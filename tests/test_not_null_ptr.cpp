@@ -21,7 +21,7 @@ protected:
 TEST_F(test_not_null_ptr, TestRawPtr)
 {
 	auto intPtr = new int(5);
-	extensions::not_null_ptr<int*> ptr(intPtr);
+	extensions::not_null_ptr<int*> ptr(intPtr, extensions::owning);
 	ASSERT_EQ(*ptr, 5);
 
 	*ptr = 10;
@@ -31,7 +31,7 @@ TEST_F(test_not_null_ptr, TestRawPtr)
 	ASSERT_FALSE(ptr == nullptr);
 
 	constexpr int* intNull = nullptr;
-	ASSERT_THROW(extensions::not_null_ptr<int*> x(intNull), std::exception);
+	ASSERT_THROW(extensions::not_null_ptr<int*> x(intNull, extensions::owning), std::exception);
 }
 
 TEST_F(test_not_null_ptr, TestRawPtrDeallocateManually)
@@ -47,7 +47,7 @@ TEST_F(test_not_null_ptr, TestRawPtrDeallocateManually)
 	ASSERT_FALSE(ptr == nullptr);
 
 	constexpr int* intNull = nullptr;
-	ASSERT_THROW(extensions::not_null_ptr<int*> x(intNull), std::exception);
+	ASSERT_THROW(extensions::not_null_ptr<int*> x(intNull, extensions::non_owning), std::exception);
 
 	delete intPtr;
 }
@@ -172,6 +172,49 @@ TEST_F(test_not_null_ptr, TestUniquePtrIsNotMovable)
 {
 	static_assert(!std::is_move_constructible_v<extensions::not_null_ptr<std::unique_ptr<int>>>);
 	static_assert(!std::is_move_assignable_v<extensions::not_null_ptr<std::unique_ptr<int>>>);
+}
+
+TEST_F(test_not_null_ptr, TestRawPtrNonOwningKeepsStackObject)
+{
+	int stackValue = 5;
+	{
+		extensions::not_null_ptr<int*> ptr(&stackValue, extensions::non_owning);
+		auto copy = ptr;
+		*copy = 10;
+	}
+
+	ASSERT_EQ(stackValue, 10);
+}
+
+TEST_F(test_not_null_ptr, TestRawPtrNonOwningDeducesPointerType)
+{
+	int stackValue = 5;
+	extensions::not_null_ptr ptr(&stackValue, extensions::non_owning);
+
+	constexpr bool deducedRawPointer = std::is_same_v<decltype(ptr), extensions::not_null_ptr<int*>>;
+
+	ASSERT_TRUE(deducedRawPointer);
+}
+
+TEST_F(test_not_null_ptr, TestRawPtrOwningDeletesOnce)
+{
+	struct destruction_counter
+	{
+		int& destroyed;
+
+		~destruction_counter()
+		{
+			++destroyed;
+		}
+	};
+
+	int destroyed = 0;
+	{
+		extensions::not_null_ptr<destruction_counter*> ptr(new destruction_counter{ destroyed }, extensions::owning);
+		auto copy = ptr;
+	}
+
+	ASSERT_EQ(destroyed, 1);
 }
 
 } // namespace framework_tests

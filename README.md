@@ -349,7 +349,8 @@ It includes optimizations to ensure minimal performance impact and supports all 
 - **Guarantees Non-Null**: Ensures the pointer is never `nullptr`.
 - **Works with Raw and Smart Pointers**: Supports raw pointers, `std::shared_ptr`, and `std::unique_ptr`.
 - **In-Place Allocation**: Supports in-place memory allocation using `make_not_null_ptr`.
-- **Raw pointer deallocation**: Supports raw pointer deallocation though custom deleter via constructor. Copies of a raw `not_null_ptr` share the ownership, the deleter is called once by the last copy.
+- **Explicit raw pointer ownership**: A raw pointer is wrapped either as owning, `not_null_ptr<T*>(ptr, extensions::owning)` or with a custom deleter, or as non-owning, `not_null_ptr<T*>(ptr, extensions::non_owning)` (equivalent to passing `nullptr`). Copies of an owning `not_null_ptr` share the ownership, the deleter is called once by the last copy.
+- **Deprecated single-argument raw constructor**: `not_null_ptr<T*>(ptr)` takes ownership and deletes `ptr` with `std::default_delete`, so wrapping the address of a stack object or of an object owned elsewhere is undefined behavior. It still compiles, with a deprecation warning; state the ownership explicitly instead.
 - **Move semantics**: A moved-from raw or `std::shared_ptr` based `not_null_ptr` keeps its pointer. `not_null_ptr<std::unique_ptr<T>>` is neither copyable nor movable, because a moved-from `std::unique_ptr` would be null.
 
 ```cpp
@@ -366,6 +367,11 @@ std::cout << "Pointer value: " << *ptr << std::endl;
 // In-place allocation
 auto ptr2 = extensions::make_not_null_ptr<int>(42);
 std::cout << "Pointer value: " << *ptr2 << std::endl;
+
+// Raw pointers state their ownership
+int stackValue = 7;
+extensions::not_null_ptr<int*> observer(&stackValue, extensions::non_owning);
+extensions::not_null_ptr<int*> owner(new int(8), extensions::owning);
 ```
 
 #### Property
@@ -938,8 +944,9 @@ It supports adding tasks and waitable tasks, ensuring efficient task execution a
 The class uses various synchronization primitives to manage the task queue and worker threads.
 
 - **Fixed-Size Thread Pool**: Manages a fixed number of worker threads to execute tasks.
-- **Task Queue**: Supports adding tasks to a queue for execution by worker threads.
-- **Waitable Tasks**: Allows adding tasks that return a future, enabling synchronization with task completion.
+- **Task Queue**: Supports adding tasks to a queue for execution by worker threads. An exception thrown by a task added with `add_task` is caught and discarded; use `add_waitable_task` to observe it.
+- **Waitable Tasks**: Allows adding tasks that return a future, enabling synchronization with task completion. An exception thrown by the task is rethrown by `future.get()`.
+- **Exceptions when queuing**: `add_task` and `add_waitable_task` propagate exceptions thrown while copying the task or allocating the queue entry; nothing is queued then.
 - **Move semantics**: Uses move semantics for tasks, ensuring efficient task management.
 
 ```cpp
@@ -980,6 +987,7 @@ The `trace` class manages a collection of trace events in a thread-safe queue, a
 - **Thread Identification**: Captures the thread ID where the trace event was created.
 - **Blocking Wait Operations**: Supports blocking wait for events with optional timeout using `std::condition_variable_any`.
 - **Producer-Consumer Pattern**: Ideal for multi-threaded logging and event processing scenarios.
+- **Nameable event type**: The events returned by `get_next_trace*` are `trace<_Data, _Enum>::event`. An event converts implicitly to `const _Data&`; moving the data out needs `static_cast<_Data&&>(std::move(event))`.
 
 ```cpp
 #include "tracing/trace.h"

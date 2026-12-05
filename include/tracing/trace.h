@@ -119,6 +119,11 @@ trace_event(_Enum, _Fmt&&, _Args&&...)
 template <constraints::format_outout _Data, constraints::enum_type _Enum>
 class trace
 {
+public:
+	/// <summary>
+	/// A trace event stored in the queue and returned by get_next_trace, get_next_trace_wait and get_next_trace_wait_for.
+	/// Moving the data out of an event requires an explicit cast: static_cast<_Data&&>(std::move(e)).
+	/// </summary>
 	class event
 	{
 	public:
@@ -181,7 +186,7 @@ class trace
 			return _data;
 		}
 
-		operator _Data&&() && noexcept
+		explicit operator _Data&&() && noexcept
 		{
 			return std::move(_data);
 		}
@@ -193,7 +198,6 @@ class trace
 		_Data _data;
 	};
 
-public:
 	virtual ~trace() = default;
 
 	template <constraints::format_view _Fmt, class... _Args>

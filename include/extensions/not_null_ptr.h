@@ -13,9 +13,37 @@ namespace janecekvit::extensions
 {
 
 /// <summary>
-/// A wrapper that ensures a pointer is never null
+/// Tag type selecting the owning raw pointer constructor of not_null_ptr.
 /// </summary>
-/// <typeparam name="T">The pointer type to wrap (raw pointer or smart pointer)</typeparam>
+struct owning_t
+{
+	explicit owning_t() = default;
+};
+
+/// <summary>
+/// Tag: the not_null_ptr takes ownership of the raw pointer and deletes it with std::default_delete when the last copy is destroyed.
+/// </summary>
+inline constexpr owning_t owning{};
+
+/// <summary>
+/// Tag type selecting the non-owning raw pointer constructor of not_null_ptr.
+/// </summary>
+struct non_owning_t
+{
+	explicit non_owning_t() = default;
+};
+
+/// <summary>
+/// Tag: the not_null_ptr only observes the raw pointer and never deletes it.
+/// </summary>
+inline constexpr non_owning_t non_owning{};
+
+/// <summary>
+/// A wrapper that ensures a pointer is never null.
+/// A raw pointer is wrapped either as owning (extensions::owning or a custom deleter) or as non-owning (extensions::non_owning or nullptr).
+/// The single-argument raw pointer constructor is deprecated: it takes ownership and deletes the pointer, which is undefined behavior for a pointer to a stack or otherwise owned object.
+/// </summary>
+/// <typeparam name="_Type">The pointer type to wrap (raw pointer or smart pointer)</typeparam>
 template <constraints::pointer_type _Type>
 class [[nodiscard]] not_null_ptr
 {
@@ -35,9 +63,32 @@ public:
 			throw exception::exception("Null pointer assignment to required_ptr");
 	}
 
-	template <typename _Fwd, typename _Deleter = std::default_delete<std::remove_pointer_t<_Type>>>
+	/// <summary>
+	/// Deprecated: wraps a raw pointer and silently takes ownership of it. Use the extensions::owning or extensions::non_owning overload.
+	/// </summary>
+	template <typename _Fwd>
 		requires std::is_pointer_v<std::decay_t<_Fwd>> && std::convertible_to<_Fwd, _Type>
-	constexpr explicit not_null_ptr(_Fwd&& ptr, _Deleter deleter = _Deleter())
+	[[deprecated("not_null_ptr(raw) deletes the pointer; pass extensions::owning, extensions::non_owning or a deleter")]] constexpr explicit not_null_ptr(_Fwd&& ptr)
+		: not_null_ptr(std::forward<_Fwd>(ptr), owning)
+	{
+	}
+
+	/// <summary>
+	/// Wraps a raw pointer and takes ownership of it: std::default_delete is called by the last copy.
+	/// </summary>
+	template <typename _Fwd>
+		requires std::is_pointer_v<std::decay_t<_Fwd>> && std::convertible_to<_Fwd, _Type>
+	constexpr explicit not_null_ptr(_Fwd&& ptr, owning_t)
+		: not_null_ptr(std::forward<_Fwd>(ptr), std::default_delete<std::remove_pointer_t<_Type>>())
+	{
+	}
+
+	/// <summary>
+	/// Wraps a raw pointer and takes ownership of it: the deleter is called by the last copy.
+	/// </summary>
+	template <typename _Fwd, typename _Deleter>
+		requires std::is_pointer_v<std::decay_t<_Fwd>> && std::convertible_to<_Fwd, _Type>
+	constexpr explicit not_null_ptr(_Fwd&& ptr, _Deleter deleter)
 		: _pointer(std::forward<_Fwd>(ptr))
 	{
 		if (!_pointer)
@@ -46,6 +97,19 @@ public:
 		_deleter = deleter_type(_pointer, std::move(deleter));
 	}
 
+	/// <summary>
+	/// Wraps a raw pointer without taking ownership: the pointer is never deleted.
+	/// </summary>
+	template <typename _Fwd>
+		requires std::is_pointer_v<std::decay_t<_Fwd>> && std::convertible_to<_Fwd, _Type>
+	constexpr explicit not_null_ptr(_Fwd&& ptr, non_owning_t)
+		: not_null_ptr(std::forward<_Fwd>(ptr), nullptr)
+	{
+	}
+
+	/// <summary>
+	/// Wraps a raw pointer without taking ownership: the pointer is never deleted. Equivalent to extensions::non_owning.
+	/// </summary>
 	template <typename _Fwd>
 		requires std::is_pointer_v<std::decay_t<_Fwd>> && std::convertible_to<_Fwd, _Type>
 	constexpr explicit not_null_ptr(_Fwd&& ptr, std::nullptr_t)
@@ -132,6 +196,10 @@ private:
 template <typename _Type>
 not_null_ptr(_Type) -> not_null_ptr<_Type>;
 
+template <typename _Type, typename _Ownership>
+	requires std::is_pointer_v<_Type>
+not_null_ptr(_Type, _Ownership) -> not_null_ptr<_Type>;
+
 template <constraints::pointer_type _Type, typename _Fwd>
 inline constexpr not_null_ptr<_Type> make_required(_Fwd&& ptr)
 {
@@ -165,7 +233,7 @@ template <typename _Pointee, typename... _Args>
 	requires(std::constructible_from<_Pointee, _Args...> && !constraints::is_shared_ptr_v<_Pointee> && !constraints::is_unique_ptr_v<_Pointee>)
 inline constexpr not_null_ptr<std::add_pointer_t<_Pointee>> make_not_null_ptr(_Args&&... args)
 {
-	return not_null_ptr<std::add_pointer_t<_Pointee>>(new _Pointee(std::forward<_Args>(args)...));
+	return not_null_ptr<std::add_pointer_t<_Pointee>>(new _Pointee(std::forward<_Args>(args)...), owning);
 }
 
 } // namespace janecekvit::extensions

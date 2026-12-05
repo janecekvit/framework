@@ -3,6 +3,7 @@
 #include <future>
 #include <gtest/gtest.h>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 
 using namespace janecekvit::thread;
@@ -85,6 +86,26 @@ TEST_F(test_async, CreateWithException)
 
 	auto result = async::create(std::move(task));
 	ASSERT_THROW(result.get(), std::exception);
+}
+
+struct throwing_copy_task
+{
+	throwing_copy_task() = default;
+
+	throwing_copy_task(const throwing_copy_task&)
+	{
+		throw std::runtime_error("copy");
+	}
+
+	void operator()() const
+	{
+	}
+};
+
+TEST_F(test_async, CreatePropagatesExceptionFromTaskCopy)
+{
+	throwing_copy_task task;
+	ASSERT_THROW((void) async::create(task), std::runtime_error);
 }
 
 } // namespace framework_tests

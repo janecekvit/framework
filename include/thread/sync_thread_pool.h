@@ -125,9 +125,15 @@ public:
 		_event.notify_all();
 	}
 
+	/// <summary>
+	/// Queues a fire-and-forget task.
+	/// Any exception thrown by the task is caught and discarded by the worker; use add_waitable_task to observe it.
+	/// </summary>
+	/// <exception cref="std::bad_alloc">The task cannot be queued.</exception>
+	/// <remarks>Exceptions thrown while copying or moving fn into the queue propagate to the caller and nothing is queued.</remarks>
 	template <typename _Fn>
 		requires std::is_invocable_v<_Fn>
-	void add_task(_Fn&& fn) noexcept
+	void add_task(_Fn&& fn)
 	{
 		std::scoped_lock lck(_lock);
 		_tasks.emplace([x = std::forward<_Fn>(fn)]() mutable
@@ -143,7 +149,11 @@ public:
 		_event.notify_one();
 	}
 
-	void add_task(std::packaged_task<void()>&& fn) noexcept
+	/// <summary>
+	/// Queues a packaged task. An exception thrown by the task is stored in the task's future.
+	/// </summary>
+	/// <exception cref="std::bad_alloc">The task cannot be queued.</exception>
+	void add_task(std::packaged_task<void()>&& fn)
 	{
 		std::scoped_lock lck(_lock);
 		_tasks.emplace([x = std::move(fn)]() mutable
@@ -153,15 +163,25 @@ public:
 		_event.notify_one();
 	}
 
+	/// <summary>
+	/// Queues a task and returns the future of its result. An exception thrown by the task is stored in the future.
+	/// </summary>
+	/// <exception cref="std::bad_alloc">The task cannot be queued.</exception>
+	/// <remarks>Exceptions thrown while copying or moving fn into the task propagate to the caller and nothing is queued.</remarks>
 	template <typename _Fn>
 		requires std::is_invocable_v<_Fn>
-	[[nodiscard]] auto add_waitable_task(_Fn&& fn) noexcept
+	[[nodiscard]] auto add_waitable_task(_Fn&& fn)
 	{
 		return add_waitable_task(std::packaged_task<std::invoke_result_t<_Fn>()>(std::forward<_Fn>(fn)));
 	}
 
+	/// <summary>
+	/// Queues a packaged task and returns its future. An exception thrown by the task is stored in the future.
+	/// </summary>
+	/// <exception cref="std::future_error">The future of the task was already retrieved, or the task has no state.</exception>
+	/// <exception cref="std::bad_alloc">The task cannot be queued.</exception>
 	template <class _R>
-	[[nodiscard]] std::future<_R> add_waitable_task(std::packaged_task<_R()>&& fn) noexcept
+	[[nodiscard]] std::future<_R> add_waitable_task(std::packaged_task<_R()>&& fn)
 	{
 		std::scoped_lock lck(_lock);
 		auto future = fn.get_future();
@@ -174,13 +194,13 @@ public:
 		return future;
 	}
 
-	size_t size() const noexcept
+	[[nodiscard]] size_t size() const noexcept
 	{
 		std::scoped_lock lck(_lock);
 		return _tasks.size();
 	}
 
-	size_t pool_size() const noexcept
+	[[nodiscard]] size_t pool_size() const noexcept
 	{
 		return _workers.size();
 	}
@@ -207,7 +227,7 @@ protected:
 		}
 	}
 
-	std::list<std::jthread> _add_workers(size_t count) noexcept
+	std::list<std::jthread> _add_workers(size_t count)
 	{
 		std::list<std::jthread> workers;
 		for (size_t counter = 0; counter < count; counter++)
