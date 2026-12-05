@@ -101,7 +101,6 @@ jobs:
         echo "CC=${{ matrix.cc }}" | Out-File -FilePath $env:GITHUB_ENV -Append
         echo "CXX=${{ matrix.cxx }}" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-    # googletest comes from FetchContent in CMakeLists.txt, so no package manager is needed.
     - name: Configure CMake
       shell: pwsh
       run: |
@@ -126,8 +125,6 @@ jobs:
       run: |
         ctest --test-dir build --build-config Release --output-on-failure --parallel --timeout 30
 
-    # Consumes framework::framework the way an external project does, both from the
-    # installed package and as an add_subdirectory subproject.
     - name: Check consumer usage
       shell: pwsh
       run: |

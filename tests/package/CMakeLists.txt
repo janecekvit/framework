@@ -1,6 +1,3 @@
-# Builds a minimal consumer of framework::framework, the way an external project uses it:
-# through find_package on an installed package, or through add_subdirectory when
-# FRAMEWORK_SOURCE_DIR points at a framework checkout.
 cmake_minimum_required(VERSION 3.25)
 project(framework_package_test LANGUAGES CXX)
 

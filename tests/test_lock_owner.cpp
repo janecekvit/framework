@@ -921,7 +921,6 @@ TEST_F(test_lock_owner, TestWaitDoesNotMoveLvaluePredicate)
 
 TEST_F(test_lock_owner, TestLockHolderConvertsToBoolOnlyExplicitly)
 {
-	// An implicit conversion lets "int count = lock;" or "lock + 1" compile silently.
 	using exclusive_holder_type = decltype(std::declval<lock_owner_debug<>&>().exclusive());
 	using concurrent_holder_type = decltype(std::declval<lock_owner_debug<>&>().concurrent());
 

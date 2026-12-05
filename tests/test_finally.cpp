@@ -140,7 +140,6 @@ TEST_F(test_finally, TestFinalActionNamedCallbacks)
 
 TEST_F(test_finally, TestFinalActionCannotBeDuplicated)
 {
-	// A copy would run the callback a second time when it leaves scope.
 	using action_type = extensions::final_action<void (*)()>;
 
 	ASSERT_FALSE(std::is_copy_constructible_v<action_type>);
