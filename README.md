@@ -61,7 +61,7 @@ include(FetchContent)
 FetchContent_Declare(
     framework
     GIT_REPOSITORY https://github.com/janecekvit/framework.git
-    GIT_TAG        <release-tag> # pin a release tag or a commit
+    GIT_TAG        v1.1.0 # pin a release tag or a commit
 )
 FetchContent_MakeAvailable(framework)
 
@@ -78,7 +78,7 @@ cmake --install framework-build --prefix <prefix>
 ```
 
 ```cmake
-find_package(framework REQUIRED)
+find_package(framework 1.1 REQUIRED)
 target_link_libraries(my_app PRIVATE framework::framework)
 ```
 

@@ -12,7 +12,7 @@ if(FRAMEWORK_SOURCE_DIR)
         message(FATAL_ERROR "The framework subproject must not build its own tests")
     endif()
 else()
-    find_package(framework REQUIRED)
+    find_package(framework 1.1 REQUIRED)
 endif()
 
 add_executable(framework_package_test main.cpp)
