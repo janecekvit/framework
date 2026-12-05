@@ -29,6 +29,7 @@ set(FRAMEWORK_HEADERS
     include/thread/sync_thread_pool.h
     include/tracing/trace.h
     include/utility/conversions.h
+    include/extensions/extension_method.h
 )
 
 add_library(framework INTERFACE)
@@ -223,6 +224,7 @@ if(PROJECT_IS_TOP_LEVEL)
             tests/test_wait_for_multiple_signals.cpp
             tests/test_not_null_ptr.cpp
             tests/test_lock_owner.cpp
+            tests/test_extension_method.cpp
         )
 
         foreach(HEADER ${FRAMEWORK_HEADERS})

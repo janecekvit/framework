@@ -27,3 +27,12 @@ Purpose:	header for compiler support
 #define JANECEKVIT_HAS_STD_FORMAT
 #define HAS_STD_FORMAT
 #endif
+
+// Empty-member optimization: MSVC ignores the standard attribute for ABI reasons and needs its own spelling
+#if defined(_MSC_VER) && __has_cpp_attribute(msvc::no_unique_address)
+#define JANECEKVIT_NO_UNIQUE_ADDRESS [[msvc::no_unique_address]]
+#elif __has_cpp_attribute(no_unique_address)
+#define JANECEKVIT_NO_UNIQUE_ADDRESS [[no_unique_address]]
+#else
+#define JANECEKVIT_NO_UNIQUE_ADDRESS
+#endif
