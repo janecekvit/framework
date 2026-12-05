@@ -11,6 +11,7 @@ This project provides a set of modern C++ utilities, including custom exception 
   - [Exception Handling](#exception-handling)
   - [Extensions](#extensions)
 	- [Cloneable](#cloneable)
+	- [Extension Methods](#extension-methods)
 	- [Extensions](#extensions-1)
 	- [Finally](#finally)
 	- [Lazy](#lazy)
@@ -202,6 +203,74 @@ std::unique_ptr<test_class> copy = original.clone();
 std::cout << "Original value: " << original.value << std::endl;
 std::cout << "Cloned value: " << copy->value << std::endl;
 ```
+
+#### Extension Methods
+This header file, `extensions/extension_method.h` brings C#-style extension methods to any type, including standard and third-party types, through `operator |`.
+`subject | extension` calls `extension(subject)` and reads left to right like `subject.Extension()`.
+
+- **`extension_method`**: Wraps one callable taking the subject. Write the extension as a single lambda.
+- **`extension_method_with_arguments`**: Wraps one callable taking the subject followed by further arguments. `extension(arguments...)` binds them after the subject and returns an `extension_method`.
+- **Composition**: `extension1 | extension2` builds a new extension that applies `extension1`, then `extension2`.
+- **Predicates**: `!extension`, `extension1 && extension2` and `extension1 || extension2` build new extensions. They combine extensions only, so the built-in operators over `bool` stay untouched, and `&&` / `||` short-circuit when the predicate is applied.
+- **Function objects**: Every extension is callable as `extension(subject)`, so it can be passed to `std::ranges` algorithms and views as a predicate or a projection.
+- **Compile-time checks**: A subject the extension does not accept removes `operator |` from overload resolution ("no match for operator|") instead of failing inside the lambda. Application is `constexpr` and propagates `noexcept`, and a stateless extension is an empty object.
+
+```cpp
+#include "extensions/extension_method.h"
+#include <algorithm>
+#include <numeric>
+#include <ranges>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using namespace janecekvit;
+
+inline constexpr extensions::extension_method trim{ [](std::string_view text) noexcept
+	{
+		const auto first = text.find_first_not_of(" \t\r\n");
+		if (first == std::string_view::npos)
+			return std::string_view{};
+
+		return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
+	} };
+
+inline constexpr extensions::extension_method is_even{ [](int value) noexcept
+	{
+		return value % 2 == 0;
+	} };
+
+inline constexpr extensions::extension_method is_positive{ [](int value) noexcept
+	{
+		return value > 0;
+	} };
+
+inline constexpr extensions::extension_method sum{ []<std::ranges::input_range _Range>(_Range&& range)
+	{
+		return std::accumulate(std::ranges::begin(range), std::ranges::end(range), std::ranges::range_value_t<_Range>{});
+	} };
+
+inline constexpr extensions::extension_method_with_arguments starts_with{ [](std::string_view text, std::string_view prefix) noexcept
+	{
+		return text.starts_with(prefix);
+	} };
+
+std::string_view word = "  hello  " | trim;                    // "hello"
+bool greeting = "  hello  " | trim | starts_with("he");        // true
+
+constexpr auto is_even_and_positive = is_even && is_positive;
+static_assert(4 | is_even_and_positive);
+
+std::vector<int> values{ -4, 1, 2, 3, 4 };
+auto count = std::ranges::count_if(values, is_even && !is_positive); // 1
+int total = values | std::views::filter(is_even) | sum;              // 2
+```
+
+Three rules to keep in mind:
+
+- **Precedence**: `|` binds tighter than `&&` and `||`. `value | is_even && is_positive` parses as `(value | is_even) && is_positive` and does not compile. Write `value | (is_even && is_positive)`.
+- **Lifetime of bound arguments**: `extension(arguments...)` decay-copies its arguments into the returned extension, so a `std::string` argument is owned by it. A non-owning argument such as `std::string_view` or `std::span` keeps pointing at its source; when you store the extension beyond the expression that builds it, bind an owning type (`starts_with(std::string{ prefix })`) or make sure the source outlives the extension.
+- **Generic extensions**: Constrain the lambda parameter with a concept or a concrete type. An unconstrained `auto` parameter with a deduced return type is instantiated while `operator |` checks its constraint, so a mismatch becomes a hard error instead of "no match for operator|". Take ranges by forwarding reference (`_Range&&`), because views such as `std::views::filter` cannot be iterated as `const`.
 
 #### Extensions
 This header file, `extensions/extensions.h` provides a set of extended methods implemented over STL containers. 
