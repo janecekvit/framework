@@ -211,7 +211,7 @@ This header file, `extensions/extension_method.h` brings C#-style extension meth
 - **`extension_method`**: Wraps one callable taking the subject. Write the extension as a single lambda.
 - **`extension_method_with_arguments`**: Wraps one callable taking the subject followed by further arguments. `extension(arguments...)` binds them after the subject and returns an `extension_method`.
 - **Composition**: `extension1 | extension2` builds a new extension that applies `extension1`, then `extension2`.
-- **Predicates**: `!extension`, `extension1 && extension2` and `extension1 || extension2` build new extensions. They combine extensions only, so the built-in operators over `bool` stay untouched, and `&&` / `||` short-circuit when the predicate is applied.
+- **Predicates**: `!extension`, `extension1 && extension2` and `extension1 || extension2` build new extensions, so a combined predicate is a value you can name and pass to algorithms without writing a lambda. They combine extensions only, so the built-in operators over `bool` stay untouched, and `&&` / `||` short-circuit when the predicate is applied.
 - **Function objects**: Every extension is callable as `extension(subject)`, so it can be passed to `std::ranges` algorithms and views as a predicate or a projection.
 - **Compile-time checks**: A subject the extension does not accept removes `operator |` from overload resolution ("no match for operator|") instead of failing inside the lambda. Application is `constexpr` and propagates `noexcept`, and a stateless extension is an empty object.
 
@@ -335,11 +335,24 @@ const person alice{ .first_name = "Alice", .last_name = "Smith", .age = 34, .ema
 std::string name = alice | full_name | to_upper;                         // "ALICE SMITH", to_upper from the strings example
 bool colleague = alice | (is_adult && has_email_domain("@example.com")); // true
 
+const auto is_external_adult = is_adult && !has_email_domain("@example.com");
+bool external = alice | is_external_adult; // false
+
 std::vector<person> people{ alice, { "Bob", "Brown", 16, "bob@mail.com" }, { "Carol", "White", 41, "carol@mail.com" } };
+auto external_adult_count = std::ranges::count_if(people, is_external_adult); // 1
 auto external_adult_names = people
-	| std::views::filter(is_adult && !has_email_domain("@example.com"))
+	| std::views::filter(is_external_adult)
 	| std::views::transform(full_name); // "Carol White"
 std::ranges::sort(people, {}, full_name); // sorted by full name
+```
+
+**Why `!`, `&&` and `||`**: `|` alone applies an extension to a subject you already have. Algorithms and views take the predicate itself, before there is any subject, and the combinators let you build that predicate from existing extensions. `is_external_adult` above is an ordinary value: name it once, then apply it with `|` or pass it to `count_if` and `filter`. Without the combinators the same predicate is a lambda written out at every use:
+
+```cpp
+std::ranges::count_if(people, [](const person& value)
+	{
+		return (value | is_adult) && !(value | has_email_domain("@example.com"));
+	});
 ```
 
 Three rules to keep in mind:
