@@ -6,6 +6,19 @@ using namespace janecekvit;
 
 namespace framework_tests
 {
+namespace
+{
+struct destruction_counter
+{
+	int& destroyed;
+
+	~destruction_counter()
+	{
+		++destroyed;
+	}
+};
+} // namespace
+
 class test_not_null_ptr : public ::testing::Test
 {
 protected:
@@ -198,16 +211,6 @@ TEST_F(test_not_null_ptr, TestRawPtrNonOwningDeducesPointerType)
 
 TEST_F(test_not_null_ptr, TestRawPtrOwningDeletesOnce)
 {
-	struct destruction_counter
-	{
-		int& destroyed;
-
-		~destruction_counter()
-		{
-			++destroyed;
-		}
-	};
-
 	int destroyed = 0;
 	{
 		extensions::not_null_ptr<destruction_counter*> ptr(new destruction_counter{ destroyed }, extensions::owning);

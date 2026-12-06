@@ -117,11 +117,10 @@ TEST_F(test_trace, TestTraceWaitFor)
 
 TEST_F(test_trace, TestEventTypeIsNameable)
 {
-	using trace_type = tracing::trace<std::wstring, test>;
-	trace_type trace;
+	tracing::trace<std::wstring, test> trace;
 	trace.create(tracing::trace_event{ test::Warning, L"Named event: {}", 1 });
 
-	std::optional<trace_type::event> evt = trace.get_next_trace();
+	std::optional<tracing::trace<std::wstring, test>::event> evt = trace.get_next_trace();
 
 	ASSERT_TRUE(evt.has_value());
 	ASSERT_EQ(evt->data(), L"Named event: 1"s);

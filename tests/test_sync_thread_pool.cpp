@@ -13,6 +13,29 @@ using namespace janecekvit::thread;
 
 namespace framework_tests
 {
+namespace
+{
+struct throwing_copy_task
+{
+	throwing_copy_task() = default;
+
+	throwing_copy_task(const throwing_copy_task&)
+	{
+		throw std::runtime_error("copy");
+	}
+
+	void operator()() const
+	{
+	}
+};
+
+struct exposed_pool : sync_thread_pool
+{
+	using sync_thread_pool::_add_workers;
+	using sync_thread_pool::sync_thread_pool;
+};
+} // namespace
+
 constexpr const size_t thread_size = 4;
 
 class test_sync_thread_pool : public ::testing::Test
@@ -171,20 +194,6 @@ TEST_F(test_sync_thread_pool, AddTaskExceptionKeepsWorkerAlive)
 	ASSERT_EQ(counter, 1);
 }
 
-struct throwing_copy_task
-{
-	throwing_copy_task() = default;
-
-	throwing_copy_task(const throwing_copy_task&)
-	{
-		throw std::runtime_error("copy");
-	}
-
-	void operator()() const
-	{
-	}
-};
-
 TEST_F(test_sync_thread_pool, AddTaskPropagatesExceptionFromTaskCopy)
 {
 	sync_thread_pool pool(thread_size);
@@ -201,12 +210,6 @@ TEST_F(test_sync_thread_pool, AddWaitableTaskPropagatesExceptionFromTaskCopy)
 
 TEST_F(test_sync_thread_pool, AddWorkersMayThrow)
 {
-	struct exposed_pool : sync_thread_pool
-	{
-		using sync_thread_pool::_add_workers;
-		using sync_thread_pool::sync_thread_pool;
-	};
-
 	ASSERT_FALSE(noexcept(std::declval<exposed_pool&>()._add_workers(thread_size)));
 }
 } // namespace framework_tests

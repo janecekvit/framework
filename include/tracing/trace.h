@@ -121,8 +121,7 @@ class trace
 {
 public:
 	/// <summary>
-	/// A trace event stored in the queue and returned by get_next_trace, get_next_trace_wait and get_next_trace_wait_for.
-	/// Moving the data out of an event requires an explicit cast: static_cast<_Data&&>(std::move(e)).
+	/// Trace event returned by get_next_trace, get_next_trace_wait and get_next_trace_wait_for
 	/// </summary>
 	class event
 	{

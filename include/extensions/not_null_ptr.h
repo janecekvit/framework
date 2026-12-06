@@ -13,37 +13,30 @@ namespace janecekvit::extensions
 {
 
 /// <summary>
-/// Tag type selecting the owning raw pointer constructor of not_null_ptr.
+/// Tag for an owning raw pointer in not_null_ptr, the last copy deletes it by std::default_delete
 /// </summary>
 struct owning_t
 {
 	explicit owning_t() = default;
 };
 
-/// <summary>
-/// Tag: the not_null_ptr takes ownership of the raw pointer and deletes it with std::default_delete when the last copy is destroyed.
-/// </summary>
 inline constexpr owning_t owning{};
 
 /// <summary>
-/// Tag type selecting the non-owning raw pointer constructor of not_null_ptr.
+/// Tag for a non-owning raw pointer in not_null_ptr, the pointer is never deleted
 /// </summary>
 struct non_owning_t
 {
 	explicit non_owning_t() = default;
 };
 
-/// <summary>
-/// Tag: the not_null_ptr only observes the raw pointer and never deletes it.
-/// </summary>
 inline constexpr non_owning_t non_owning{};
 
 /// <summary>
-/// A wrapper that ensures a pointer is never null.
-/// A raw pointer is wrapped either as owning (extensions::owning or a custom deleter) or as non-owning (extensions::non_owning or nullptr).
-/// The single-argument raw pointer constructor is deprecated: it takes ownership and deletes the pointer, which is undefined behavior for a pointer to a stack or otherwise owned object.
+/// A wrapper that ensures a pointer is never null
+/// A raw pointer states its ownership by extensions::owning, extensions::non_owning, nullptr or a custom deleter
 /// </summary>
-/// <typeparam name="_Type">The pointer type to wrap (raw pointer or smart pointer)</typeparam>
+/// <typeparam name="T">The pointer type to wrap (raw pointer or smart pointer)</typeparam>
 template <constraints::pointer_type _Type>
 class [[nodiscard]] not_null_ptr
 {
@@ -63,9 +56,6 @@ public:
 			throw exception::exception("Null pointer assignment to required_ptr");
 	}
 
-	/// <summary>
-	/// Deprecated: wraps a raw pointer and silently takes ownership of it. Use the extensions::owning or extensions::non_owning overload.
-	/// </summary>
 	template <typename _Fwd>
 		requires std::is_pointer_v<std::decay_t<_Fwd>> && std::convertible_to<_Fwd, _Type>
 	[[deprecated("not_null_ptr(raw) deletes the pointer; pass extensions::owning, extensions::non_owning or a deleter")]] constexpr explicit not_null_ptr(_Fwd&& ptr)
@@ -73,9 +63,6 @@ public:
 	{
 	}
 
-	/// <summary>
-	/// Wraps a raw pointer and takes ownership of it: std::default_delete is called by the last copy.
-	/// </summary>
 	template <typename _Fwd>
 		requires std::is_pointer_v<std::decay_t<_Fwd>> && std::convertible_to<_Fwd, _Type>
 	constexpr explicit not_null_ptr(_Fwd&& ptr, owning_t)
@@ -83,9 +70,6 @@ public:
 	{
 	}
 
-	/// <summary>
-	/// Wraps a raw pointer and takes ownership of it: the deleter is called by the last copy.
-	/// </summary>
 	template <typename _Fwd, typename _Deleter>
 		requires std::is_pointer_v<std::decay_t<_Fwd>> && std::convertible_to<_Fwd, _Type>
 	constexpr explicit not_null_ptr(_Fwd&& ptr, _Deleter deleter)
@@ -97,9 +81,6 @@ public:
 		_deleter = deleter_type(_pointer, std::move(deleter));
 	}
 
-	/// <summary>
-	/// Wraps a raw pointer without taking ownership: the pointer is never deleted.
-	/// </summary>
 	template <typename _Fwd>
 		requires std::is_pointer_v<std::decay_t<_Fwd>> && std::convertible_to<_Fwd, _Type>
 	constexpr explicit not_null_ptr(_Fwd&& ptr, non_owning_t)
@@ -107,9 +88,6 @@ public:
 	{
 	}
 
-	/// <summary>
-	/// Wraps a raw pointer without taking ownership: the pointer is never deleted. Equivalent to extensions::non_owning.
-	/// </summary>
 	template <typename _Fwd>
 		requires std::is_pointer_v<std::decay_t<_Fwd>> && std::convertible_to<_Fwd, _Type>
 	constexpr explicit not_null_ptr(_Fwd&& ptr, std::nullptr_t)

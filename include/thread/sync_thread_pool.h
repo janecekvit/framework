@@ -29,6 +29,7 @@ namespace janecekvit::thread
 
 /// <summary>
 /// Fixed sized thread pool that executes the task from the queue.
+/// An exception thrown by a task from add_task is caught and discarded, add_waitable_task stores it in the returned future.
 /// </summary>
 class sync_thread_pool
 {
@@ -125,12 +126,6 @@ public:
 		_event.notify_all();
 	}
 
-	/// <summary>
-	/// Queues a fire-and-forget task.
-	/// Any exception thrown by the task is caught and discarded by the worker; use add_waitable_task to observe it.
-	/// </summary>
-	/// <exception cref="std::bad_alloc">The task cannot be queued.</exception>
-	/// <remarks>Exceptions thrown while copying or moving fn into the queue propagate to the caller and nothing is queued.</remarks>
 	template <typename _Fn>
 		requires std::is_invocable_v<_Fn>
 	void add_task(_Fn&& fn)
@@ -149,10 +144,6 @@ public:
 		_event.notify_one();
 	}
 
-	/// <summary>
-	/// Queues a packaged task. An exception thrown by the task is stored in the task's future.
-	/// </summary>
-	/// <exception cref="std::bad_alloc">The task cannot be queued.</exception>
 	void add_task(std::packaged_task<void()>&& fn)
 	{
 		std::scoped_lock lck(_lock);
@@ -163,11 +154,6 @@ public:
 		_event.notify_one();
 	}
 
-	/// <summary>
-	/// Queues a task and returns the future of its result. An exception thrown by the task is stored in the future.
-	/// </summary>
-	/// <exception cref="std::bad_alloc">The task cannot be queued.</exception>
-	/// <remarks>Exceptions thrown while copying or moving fn into the task propagate to the caller and nothing is queued.</remarks>
 	template <typename _Fn>
 		requires std::is_invocable_v<_Fn>
 	[[nodiscard]] auto add_waitable_task(_Fn&& fn)
@@ -175,11 +161,6 @@ public:
 		return add_waitable_task(std::packaged_task<std::invoke_result_t<_Fn>()>(std::forward<_Fn>(fn)));
 	}
 
-	/// <summary>
-	/// Queues a packaged task and returns its future. An exception thrown by the task is stored in the future.
-	/// </summary>
-	/// <exception cref="std::future_error">The future of the task was already retrieved, or the task has no state.</exception>
-	/// <exception cref="std::bad_alloc">The task cannot be queued.</exception>
 	template <class _R>
 	[[nodiscard]] std::future<_R> add_waitable_task(std::packaged_task<_R()>&& fn)
 	{
