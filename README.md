@@ -11,6 +11,7 @@ This project provides a set of modern C++ utilities, including custom exception 
   - [Exception Handling](#exception-handling)
   - [Extensions](#extensions)
 	- [Cloneable](#cloneable)
+	- [Extension Methods](#extension-methods)
 	- [Extensions](#extensions-1)
 	- [Finally](#finally)
 	- [Lazy](#lazy)
@@ -202,6 +203,74 @@ std::unique_ptr<test_class> copy = original.clone();
 std::cout << "Original value: " << original.value << std::endl;
 std::cout << "Cloned value: " << copy->value << std::endl;
 ```
+
+#### Extension Methods
+This header file, `extensions/extension_method.h` brings C#-style extension methods to any type, including standard and third-party types, through `operator |`.
+`subject | extension` calls `extension(subject)` and reads left to right like `subject.Extension()`.
+
+- **`extension_method`**: Wraps one callable taking the subject. Write the extension as a single lambda.
+- **`extension_method_with_arguments`**: Wraps one callable taking the subject followed by further arguments. `extension(arguments...)` binds them after the subject and returns an `extension_method`.
+- **Composition**: `extension1 | extension2` builds a new extension that applies `extension1`, then `extension2`.
+- **Predicates**: `!extension`, `extension1 && extension2` and `extension1 || extension2` build new extensions, so a combined predicate is a value you can name and pass to algorithms without writing a lambda. They combine extensions only, so the built-in operators over `bool` stay untouched, and `&&` / `||` short-circuit when the predicate is applied.
+- **Function objects**: Every extension is callable as `extension(subject)`, so it can be passed to `std::ranges` algorithms and views as a predicate or a projection.
+- **Compile-time checks**: A subject the extension does not accept removes `operator |` from overload resolution ("no match for operator|") instead of failing inside the lambda. Application is `constexpr` and propagates `noexcept`, and a stateless extension is an empty object.
+
+Example: `person` gets "methods" without touching its definition, and its `std::string` member takes a string extension.
+
+```cpp
+#include "extensions/extension_method.h"
+#include <algorithm>
+#include <ranges>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using namespace janecekvit;
+
+struct person
+{
+	std::string name;
+	int age = 0;
+	std::string email;
+};
+
+inline constexpr extensions::extension_method trim{ [](std::string_view text) noexcept
+	{
+		const auto first = text.find_first_not_of(' ');
+		if (first == std::string_view::npos)
+			return std::string_view{};
+
+		return text.substr(first, text.find_last_not_of(' ') - first + 1);
+	} };
+
+inline constexpr extensions::extension_method is_adult{ [](const person& value) noexcept
+	{
+		return value.age >= 18;
+	} };
+
+inline constexpr extensions::extension_method_with_arguments has_email_domain{ [](const person& value, std::string_view domain) noexcept
+	{
+		return value.email.ends_with(domain);
+	} };
+
+const person alice{ "  Alice  ", 34, "alice@example.com" };
+std::string_view name = alice.name | trim; // "Alice"
+static_assert(("  Bob  " | trim) == "Bob");
+bool colleague = alice | (is_adult && has_email_domain("@example.com")); // true
+
+const auto is_external_adult = is_adult && !has_email_domain("@example.com");
+std::vector<person> people{ alice, { "Bob", 16, "bob@mail.com" }, { "Carol", 41, "carol@mail.com" } };
+auto external_adult_count = std::ranges::count_if(people, is_external_adult); // 1
+auto external_adults = people | std::views::filter(is_external_adult);        // Carol
+```
+
+`|` applies an extension to a subject you already have. `!`, `&&` and `||` build a predicate before there is any subject, so `is_external_adult` is named once and passed to `count_if` or `filter` instead of a lambda such as `[](const person& value) { return (value | is_adult) && !(value | has_email_domain("@example.com")); }`.
+
+Three rules to keep in mind:
+
+- **Precedence**: `|` binds tighter than `&&` and `||`. `alice | is_adult && has_email_domain("@example.com")` parses as `(alice | is_adult) && has_email_domain("@example.com")` and does not compile. Write `alice | (is_adult && has_email_domain("@example.com"))`.
+- **Lifetime of bound arguments**: `extension(arguments...)` decay-copies its arguments into the returned extension, so a `std::string` argument is owned by it. A non-owning argument such as `std::string_view` or `std::span` keeps pointing at its source; when you store the extension beyond the expression that builds it, bind an owning type (`has_email_domain(std::string{ domain })`) or make sure the source outlives the extension.
+- **Generic extensions**: Constrain the lambda parameter with a concept or a concrete type. An unconstrained `auto` parameter with a deduced return type is instantiated while `operator |` checks its constraint, so a mismatch becomes a hard error instead of "no match for operator|". Take ranges by forwarding reference (`_Range&&`), because views such as `std::views::filter` cannot be iterated as `const`.
 
 #### Extensions
 This header file, `extensions/extensions.h` provides a set of extended methods implemented over STL containers. 
