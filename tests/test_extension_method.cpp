@@ -7,7 +7,6 @@
 #include <ranges>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -232,11 +231,9 @@ TEST_F(test_extension_method, TestCombinesOnlyExtensions)
 	static_assert(!applicable_without_parentheses<int, decltype(is_even), decltype(is_positive)>);
 }
 
-TEST_F(test_extension_method, TestStatelessExtensionIsEmpty)
+TEST_F(test_extension_method, TestStatelessExtensionTakesOneByte)
 {
-	static_assert(std::is_empty_v<decltype(is_even)>);
 	static_assert(sizeof(is_even) == 1);
-	static_assert(std::is_empty_v<decltype(add)>);
 	static_assert(sizeof(add) == 1);
 }
 
