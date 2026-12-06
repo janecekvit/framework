@@ -10,8 +10,6 @@ Purpose:	header file contains extension methods applied through operator |
 @mailto:  <mailto:janecekvit@outlook.com>
 */
 
-#include "compatibility/compiler_support.h"
-
 #include <concepts>
 #include <functional>
 #include <tuple>
@@ -60,8 +58,8 @@ public:
 	}
 
 private:
-	JANECEKVIT_NO_UNIQUE_ADDRESS _First _first;
-	JANECEKVIT_NO_UNIQUE_ADDRESS _Second _second;
+	_First _first;
+	_Second _second;
 };
 
 template <class _Predicate>
@@ -81,7 +79,7 @@ public:
 	}
 
 private:
-	JANECEKVIT_NO_UNIQUE_ADDRESS _Predicate _predicate;
+	_Predicate _predicate;
 };
 
 template <class _First, class _Second>
@@ -102,8 +100,8 @@ public:
 	}
 
 private:
-	JANECEKVIT_NO_UNIQUE_ADDRESS _First _first;
-	JANECEKVIT_NO_UNIQUE_ADDRESS _Second _second;
+	_First _first;
+	_Second _second;
 };
 
 template <class _First, class _Second>
@@ -124,8 +122,8 @@ public:
 	}
 
 private:
-	JANECEKVIT_NO_UNIQUE_ADDRESS _First _first;
-	JANECEKVIT_NO_UNIQUE_ADDRESS _Second _second;
+	_First _first;
+	_Second _second;
 };
 
 template <class _Callable, class... _Arguments>
@@ -152,8 +150,8 @@ private:
 		return std::invoke(_callable, std::forward<_Subject>(subject), std::get<_Indexes>(_arguments)...);
 	}
 
-	JANECEKVIT_NO_UNIQUE_ADDRESS _Callable _callable;
-	JANECEKVIT_NO_UNIQUE_ADDRESS std::tuple<_Arguments...> _arguments;
+	_Callable _callable;
+	std::tuple<_Arguments...> _arguments;
 };
 } // namespace details
 
@@ -253,7 +251,7 @@ public:
 	}
 
 private:
-	JANECEKVIT_NO_UNIQUE_ADDRESS _Callable _callable;
+	_Callable _callable;
 };
 
 /// <summary>
@@ -302,7 +300,7 @@ public:
 	}
 
 private:
-	JANECEKVIT_NO_UNIQUE_ADDRESS _Callable _callable;
+	_Callable _callable;
 };
 
 /// <summary>
