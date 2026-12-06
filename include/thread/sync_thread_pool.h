@@ -29,6 +29,7 @@ namespace janecekvit::thread
 
 /// <summary>
 /// Fixed sized thread pool that executes the task from the queue.
+/// An exception thrown by a task from add_task is caught and discarded, add_waitable_task stores it in the returned future.
 /// </summary>
 class sync_thread_pool
 {
@@ -127,7 +128,7 @@ public:
 
 	template <typename _Fn>
 		requires std::is_invocable_v<_Fn>
-	void add_task(_Fn&& fn) noexcept
+	void add_task(_Fn&& fn)
 	{
 		std::scoped_lock lck(_lock);
 		_tasks.emplace([x = std::forward<_Fn>(fn)]() mutable
@@ -143,7 +144,7 @@ public:
 		_event.notify_one();
 	}
 
-	void add_task(std::packaged_task<void()>&& fn) noexcept
+	void add_task(std::packaged_task<void()>&& fn)
 	{
 		std::scoped_lock lck(_lock);
 		_tasks.emplace([x = std::move(fn)]() mutable
@@ -155,13 +156,13 @@ public:
 
 	template <typename _Fn>
 		requires std::is_invocable_v<_Fn>
-	[[nodiscard]] auto add_waitable_task(_Fn&& fn) noexcept
+	[[nodiscard]] auto add_waitable_task(_Fn&& fn)
 	{
 		return add_waitable_task(std::packaged_task<std::invoke_result_t<_Fn>()>(std::forward<_Fn>(fn)));
 	}
 
 	template <class _R>
-	[[nodiscard]] std::future<_R> add_waitable_task(std::packaged_task<_R()>&& fn) noexcept
+	[[nodiscard]] std::future<_R> add_waitable_task(std::packaged_task<_R()>&& fn)
 	{
 		std::scoped_lock lck(_lock);
 		auto future = fn.get_future();
@@ -174,13 +175,13 @@ public:
 		return future;
 	}
 
-	size_t size() const noexcept
+	[[nodiscard]] size_t size() const noexcept
 	{
 		std::scoped_lock lck(_lock);
 		return _tasks.size();
 	}
 
-	size_t pool_size() const noexcept
+	[[nodiscard]] size_t pool_size() const noexcept
 	{
 		return _workers.size();
 	}
@@ -207,7 +208,7 @@ protected:
 		}
 	}
 
-	std::list<std::jthread> _add_workers(size_t count) noexcept
+	std::list<std::jthread> _add_workers(size_t count)
 	{
 		std::list<std::jthread> workers;
 		for (size_t counter = 0; counter < count; counter++)
