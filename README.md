@@ -213,7 +213,7 @@ This header file, `extensions/extension_method.h` brings C#-style extension meth
 - **Composition**: `extension1 | extension2` builds a new extension that applies `extension1`, then `extension2`.
 - **Predicates**: `!extension`, `extension1 && extension2` and `extension1 || extension2` build new extensions, so a combined predicate is a value you can name and pass to algorithms without writing a lambda. They combine extensions only, so the built-in operators over `bool` stay untouched, and `&&` / `||` short-circuit when the predicate is applied.
 - **Function objects**: Every extension is callable as `extension(subject)`, so it can be passed to `std::ranges` algorithms and views as a predicate or a projection.
-- **Compile-time checks**: A subject the extension does not accept removes `operator |` from overload resolution ("no match for operator|") instead of failing inside the lambda. Application is `constexpr` and propagates `noexcept`, and a stateless extension takes one byte.
+- **Compile-time checks**: A subject the extension does not accept removes `operator |` from overload resolution ("no match for operator|") instead of failing inside the lambda. Application is `constexpr` and propagates `noexcept`, and a stateless extension is an empty object.
 
 Example: `person` gets "methods" without touching its definition, and its `std::string` member takes a string extension.
 
