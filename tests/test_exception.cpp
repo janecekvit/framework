@@ -1,5 +1,5 @@
-#include "compatibility/compiler_support.h"
-#include "exception/exception.h"
+#include "janecekvit/compatibility/compiler_support.h"
+#include "janecekvit/exception/exception.h"
 
 #include <gtest/gtest.h>
 

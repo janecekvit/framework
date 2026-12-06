@@ -1,4 +1,4 @@
-#include "synchronization/lock_owner.h"
+#include "janecekvit/synchronization/lock_owner.h"
 
 #include <chrono>
 #include <condition_variable>

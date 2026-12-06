@@ -1,11 +1,11 @@
-#include "extensions/cloneable.h"
+#include "janecekvit/memory/cloneable.h"
 
 #include <gtest/gtest.h>
 
 using namespace janecekvit;
 using namespace std::string_literals;
 
-struct impl : public virtual extensions::cloneable<impl>
+struct impl : public virtual memory::cloneable<impl>
 {
 	std::unique_ptr<impl> clone() const override
 	{

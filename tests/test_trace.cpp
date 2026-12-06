@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
-#include "compatibility/compiler_support.h"
+#include "janecekvit/compatibility/compiler_support.h"
 
 #if defined(HAS_STD_FORMAT)
 
-#include "tracing/trace.h"
+#include "janecekvit/tracing/trace.h"
 
 using namespace janecekvit;
 using namespace std::string_literals;

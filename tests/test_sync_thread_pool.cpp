@@ -1,4 +1,4 @@
-#include "thread/sync_thread_pool.h"
+#include "janecekvit/thread/sync_thread_pool.h"
 
 #include <future>
 #include <gtest/gtest.h>
