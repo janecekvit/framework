@@ -215,7 +215,7 @@ This header file, `extensions/extension_method.h` brings C#-style extension meth
 - **Function objects**: Every extension is callable as `extension(subject)`, so it can be passed to `std::ranges` algorithms and views as a predicate or a projection.
 - **Compile-time checks**: A subject the extension does not accept removes `operator |` from overload resolution ("no match for operator|") instead of failing inside the lambda. Application is `constexpr` and propagates `noexcept`, and a stateless extension is an empty object.
 
-Example on an own type: `person` gets "methods" without touching its definition.
+Example: `person` gets "methods" without touching its definition, and its `std::string` member takes a string extension.
 
 ```cpp
 #include "extensions/extension_method.h"
@@ -234,6 +234,15 @@ struct person
 	std::string email;
 };
 
+inline constexpr extensions::extension_method trim{ [](std::string_view text) noexcept
+	{
+		const auto first = text.find_first_not_of(' ');
+		if (first == std::string_view::npos)
+			return std::string_view{};
+
+		return text.substr(first, text.find_last_not_of(' ') - first + 1);
+	} };
+
 inline constexpr extensions::extension_method is_adult{ [](const person& value) noexcept
 	{
 		return value.age >= 18;
@@ -244,7 +253,9 @@ inline constexpr extensions::extension_method_with_arguments has_email_domain{ [
 		return value.email.ends_with(domain);
 	} };
 
-const person alice{ "Alice", 34, "alice@example.com" };
+const person alice{ "  Alice  ", 34, "alice@example.com" };
+std::string_view name = alice.name | trim; // "Alice"
+static_assert(("  Bob  " | trim) == "Bob");
 bool colleague = alice | (is_adult && has_email_domain("@example.com")); // true
 
 const auto is_external_adult = is_adult && !has_email_domain("@example.com");
@@ -255,31 +266,10 @@ auto external_adults = people | std::views::filter(is_external_adult);        //
 
 `|` applies an extension to a subject you already have. `!`, `&&` and `||` build a predicate before there is any subject, so `is_external_adult` is named once and passed to `count_if` or `filter` instead of a lambda such as `[](const person& value) { return (value | is_adult) && !(value | has_email_domain("@example.com")); }`.
 
-Standard types and numbers work the same way, at compile time too:
-
-```cpp
-inline constexpr extensions::extension_method trim{ [](std::string_view text) noexcept
-	{
-		const auto first = text.find_first_not_of(' ');
-		if (first == std::string_view::npos)
-			return std::string_view{};
-
-		return text.substr(first, text.find_last_not_of(' ') - first + 1);
-	} };
-
-inline constexpr extensions::extension_method_with_arguments clamp_between{ [](int value, int minimum, int maximum) noexcept
-	{
-		return std::clamp(value, minimum, maximum);
-	} };
-
-static_assert(("  hello  " | trim) == "hello");
-static_assert((130 | clamp_between(0, 100)) == 100);
-```
-
 Three rules to keep in mind:
 
-- **Precedence**: `|` binds tighter than `&&` and `||`. `value | is_even && is_positive` parses as `(value | is_even) && is_positive` and does not compile. Write `value | (is_even && is_positive)`.
-- **Lifetime of bound arguments**: `extension(arguments...)` decay-copies its arguments into the returned extension, so a `std::string` argument is owned by it. A non-owning argument such as `std::string_view` or `std::span` keeps pointing at its source; when you store the extension beyond the expression that builds it, bind an owning type (`starts_with(std::string{ prefix })`) or make sure the source outlives the extension.
+- **Precedence**: `|` binds tighter than `&&` and `||`. `alice | is_adult && has_email_domain("@example.com")` parses as `(alice | is_adult) && has_email_domain("@example.com")` and does not compile. Write `alice | (is_adult && has_email_domain("@example.com"))`.
+- **Lifetime of bound arguments**: `extension(arguments...)` decay-copies its arguments into the returned extension, so a `std::string` argument is owned by it. A non-owning argument such as `std::string_view` or `std::span` keeps pointing at its source; when you store the extension beyond the expression that builds it, bind an owning type (`has_email_domain(std::string{ domain })`) or make sure the source outlives the extension.
 - **Generic extensions**: Constrain the lambda parameter with a concept or a concrete type. An unconstrained `auto` parameter with a deduced return type is instantiated while `operator |` checks its constraint, so a mismatch becomes a hard error instead of "no match for operator|". Take ranges by forwarding reference (`_Range&&`), because views such as `std::views::filter` cannot be iterated as `const`.
 
 #### Extensions
