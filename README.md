@@ -215,88 +215,7 @@ This header file, `extensions/extension_method.h` brings C#-style extension meth
 - **Function objects**: Every extension is callable as `extension(subject)`, so it can be passed to `std::ranges` algorithms and views as a predicate or a projection.
 - **Compile-time checks**: A subject the extension does not accept removes `operator |` from overload resolution ("no match for operator|") instead of failing inside the lambda. Application is `constexpr` and propagates `noexcept`, and a stateless extension is an empty object.
 
-**Strings**: extensions over `std::string_view` accept string literals, `std::string` and `std::string_view` alike.
-
-```cpp
-#include "extensions/extension_method.h"
-#include <algorithm>
-#include <cctype>
-#include <string>
-#include <string_view>
-
-using namespace janecekvit;
-
-inline constexpr extensions::extension_method trim{ [](std::string_view text) noexcept
-	{
-		const auto first = text.find_first_not_of(" \t\r\n");
-		if (first == std::string_view::npos)
-			return std::string_view{};
-
-		return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
-	} };
-
-inline constexpr extensions::extension_method to_upper{ [](std::string_view text)
-	{
-		std::string result(text);
-		std::ranges::transform(result, result.begin(), [](unsigned char character)
-			{
-				return static_cast<char>(std::toupper(character));
-			});
-		return result;
-	} };
-
-inline constexpr extensions::extension_method_with_arguments starts_with{ [](std::string_view text, std::string_view prefix) noexcept
-	{
-		return text.starts_with(prefix);
-	} };
-
-inline constexpr auto normalize = trim | to_upper;
-
-std::string_view word = "  hello  " | trim;            // "hello"
-std::string loud = "  hello  " | normalize;            // "HELLO"
-bool greeting = "  hello  " | trim | starts_with("he"); // true
-```
-
-**Numbers**: extensions are `constexpr`, compose into predicates and plug into `std::ranges`.
-
-```cpp
-#include "extensions/extension_method.h"
-#include <algorithm>
-#include <numeric>
-#include <ranges>
-#include <vector>
-
-using namespace janecekvit;
-
-inline constexpr extensions::extension_method is_even{ [](int value) noexcept
-	{
-		return value % 2 == 0;
-	} };
-
-inline constexpr extensions::extension_method is_positive{ [](int value) noexcept
-	{
-		return value > 0;
-	} };
-
-inline constexpr extensions::extension_method_with_arguments clamp_between{ [](int value, int minimum, int maximum) noexcept
-	{
-		return std::clamp(value, minimum, maximum);
-	} };
-
-inline constexpr extensions::extension_method sum{ []<std::ranges::input_range _Range>(_Range&& range)
-	{
-		return std::accumulate(std::ranges::begin(range), std::ranges::end(range), std::ranges::range_value_t<_Range>{});
-	} };
-
-static_assert((130 | clamp_between(0, 100)) == 100);
-static_assert(4 | (is_even && is_positive));
-
-std::vector<int> values{ -4, 1, 2, 3, 4 };
-auto negative_even_count = std::ranges::count_if(values, is_even && !is_positive); // 1
-int even_total = values | std::views::filter(is_even) | sum;                       // 2
-```
-
-**Own types**: a struct gets "methods" without touching its definition, and the same extensions serve as predicates and projections.
+Example on an own type: `person` gets "methods" without touching its definition.
 
 ```cpp
 #include "extensions/extension_method.h"
@@ -310,16 +229,10 @@ using namespace janecekvit;
 
 struct person
 {
-	std::string first_name;
-	std::string last_name;
+	std::string name;
 	int age = 0;
 	std::string email;
 };
-
-inline constexpr extensions::extension_method full_name{ [](const person& value)
-	{
-		return value.first_name + " " + value.last_name;
-	} };
 
 inline constexpr extensions::extension_method is_adult{ [](const person& value) noexcept
 	{
@@ -331,28 +244,36 @@ inline constexpr extensions::extension_method_with_arguments has_email_domain{ [
 		return value.email.ends_with(domain);
 	} };
 
-const person alice{ .first_name = "Alice", .last_name = "Smith", .age = 34, .email = "alice@example.com" };
-std::string name = alice | full_name | to_upper;                         // "ALICE SMITH", to_upper from the strings example
+const person alice{ "Alice", 34, "alice@example.com" };
 bool colleague = alice | (is_adult && has_email_domain("@example.com")); // true
 
 const auto is_external_adult = is_adult && !has_email_domain("@example.com");
-bool external = alice | is_external_adult; // false
-
-std::vector<person> people{ alice, { "Bob", "Brown", 16, "bob@mail.com" }, { "Carol", "White", 41, "carol@mail.com" } };
+std::vector<person> people{ alice, { "Bob", 16, "bob@mail.com" }, { "Carol", 41, "carol@mail.com" } };
 auto external_adult_count = std::ranges::count_if(people, is_external_adult); // 1
-auto external_adult_names = people
-	| std::views::filter(is_external_adult)
-	| std::views::transform(full_name); // "Carol White"
-std::ranges::sort(people, {}, full_name); // sorted by full name
+auto external_adults = people | std::views::filter(is_external_adult);        // Carol
 ```
 
-**Why `!`, `&&` and `||`**: `|` alone applies an extension to a subject you already have. Algorithms and views take the predicate itself, before there is any subject, and the combinators let you build that predicate from existing extensions. `is_external_adult` above is an ordinary value: name it once, then apply it with `|` or pass it to `count_if` and `filter`. Without the combinators the same predicate is a lambda written out at every use:
+`|` applies an extension to a subject you already have. `!`, `&&` and `||` build a predicate before there is any subject, so `is_external_adult` is named once and passed to `count_if` or `filter` instead of a lambda such as `[](const person& value) { return (value | is_adult) && !(value | has_email_domain("@example.com")); }`.
+
+Standard types and numbers work the same way, at compile time too:
 
 ```cpp
-std::ranges::count_if(people, [](const person& value)
+inline constexpr extensions::extension_method trim{ [](std::string_view text) noexcept
 	{
-		return (value | is_adult) && !(value | has_email_domain("@example.com"));
-	});
+		const auto first = text.find_first_not_of(' ');
+		if (first == std::string_view::npos)
+			return std::string_view{};
+
+		return text.substr(first, text.find_last_not_of(' ') - first + 1);
+	} };
+
+inline constexpr extensions::extension_method_with_arguments clamp_between{ [](int value, int minimum, int maximum) noexcept
+	{
+		return std::clamp(value, minimum, maximum);
+	} };
+
+static_assert(("  hello  " | trim) == "hello");
+static_assert((130 | clamp_between(0, 100)) == 100);
 ```
 
 Three rules to keep in mind:
