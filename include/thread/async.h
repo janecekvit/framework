@@ -32,7 +32,7 @@ namespace janecekvit::thread::async
 /// <returns>A std::future object representing the result of the function invocation.</returns>
 template <typename _Fn, typename... Args>
 	requires std::is_invocable_r_v<std::invoke_result_t<_Fn, Args...>, _Fn, Args...>
-[[nodiscard]] std::future<std::invoke_result_t<_Fn, Args...>> create(_Fn&& fn, Args&&... args) noexcept
+[[nodiscard]] std::future<std::invoke_result_t<_Fn, Args...>> create(_Fn&& fn, Args&&... args)
 {
 	return std::async(std::launch::async, std::forward<_Fn>(fn), std::forward<Args>(args)...);
 }

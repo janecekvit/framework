@@ -115,6 +115,39 @@ TEST_F(test_trace, TestTraceWaitFor)
 	ASSERT_EQ(static_cast<size_t>(evt->priority()), static_cast<size_t>(test::Verbose));
 }
 
+TEST_F(test_trace, TestEventTypeIsNameable)
+{
+	tracing::trace<std::wstring, test> trace;
+	trace.create(tracing::trace_event{ test::Warning, L"Named event: {}", 1 });
+
+	std::optional<tracing::trace<std::wstring, test>::event> evt = trace.get_next_trace();
+
+	ASSERT_TRUE(evt.has_value());
+	ASSERT_EQ(evt->data(), L"Named event: 1"s);
+}
+
+TEST_F(test_trace, TestEventImplicitConversionKeepsData)
+{
+	tracing::trace<std::wstring, test> trace;
+	trace.create(tracing::trace_event{ test::Warning, L"Kept event: {}", 1 });
+	auto evt = trace.get_next_trace_wait();
+
+	std::wstring converted = std::move(evt);
+
+	ASSERT_EQ(evt.data(), converted);
+}
+
+TEST_F(test_trace, TestEventExplicitConversionMovesData)
+{
+	tracing::trace<std::wstring, test> trace;
+	trace.create(tracing::trace_event{ test::Warning, L"Moved event: {}", 1 });
+	auto evt = trace.get_next_trace_wait();
+
+	std::wstring moved = static_cast<std::wstring&&>(std::move(evt));
+
+	ASSERT_EQ(moved, L"Moved event: 1"s);
+}
+
 } // namespace framework_tests
 
 #endif
