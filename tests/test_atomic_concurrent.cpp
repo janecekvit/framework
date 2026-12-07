@@ -1,6 +1,6 @@
-#include "extensions/extensions.h"
-#include "storage/resource_wrapper.h"
-#include "synchronization/atomic_concurrent.h"
+#include "janecekvit/storage/resource_wrapper.h"
+#include "janecekvit/synchronization/atomic_concurrent.h"
+#include "janecekvit/utility/container.h"
 
 #include <exception>
 #include <fstream>
@@ -13,7 +13,7 @@
 #if defined(__experimental)
 
 using namespace janecekvit;
-using namespace janecekvit::experimental::synchronization;
+using namespace janecekvit::synchronization;
 
 namespace framework_tests
 {
@@ -200,7 +200,7 @@ TEST_F(test_atomic_atomic_concurrent, TestReaderAccessScope)
 			},
 			std::out_of_range);
 
-		const int number = extensions::execute_on_container(container->reader().get(), 10, [&](const int& number)
+		const int number = utility::execute_on_container(container->reader().get(), 10, [&](const int& number)
 			{
 				return number;
 			});

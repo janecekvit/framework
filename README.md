@@ -7,15 +7,19 @@ This project provides a set of modern C++ utilities, including custom exception 
 - [Introduction](#introduction)
 - [Requirements](#requirements)
 - [Installation](#installation)
+- [Header layout](#header-layout)
+- [Migrating from 1.x](#migrating-from-1x)
 - [Features](#features)
   - [Exception Handling](#exception-handling)
-  - [Extensions](#extensions)
+  - [Extension Methods](#extension-methods)
+  - [Memory](#memory)
 	- [Cloneable](#cloneable)
-	- [Extension Methods](#extension-methods)
-	- [Extensions](#extensions-1)
+	- [Not Null Pointer](#not-null-pointer)
+	- [Recast](#recast)
+  - [Utility](#utility)
+	- [Helpers](#helpers)
 	- [Finally](#finally)
 	- [Lazy](#lazy)
-	- [Not Null Pointer](#not-null-pointer)
 	- [Property](#property)
   - [Storages](#storages)
 	- [Heterogeneous Container](#heterogeneous-container)
@@ -39,7 +43,9 @@ This project provides a set of modern C++ utilities, including custom exception 
 The library offers:
 
 - **Exception Handling**: A custom exception mechanism that extends `std::exception`, providing detailed error messages with source `std::source_location`.
-- **RAII Extensions**: Various extensions for better work with RAII patterns, deferred actions or properties.
+- **Extension methods**: C#-style extension methods for any type through `operator |`.
+- **Memory**: Smart pointer helpers, including a `not_null_ptr`, a `cloneable` interface and a `recast` for `std::unique_ptr`.
+- **Utility**: Deferred actions, lazy evaluation, properties and small helpers over containers, tuples, hashes and strings.
 - **Storages**: A collection of storage classes and utilities for managing resources, including a `heterogeneous_container`, `parameter_pack` and a `resource_wrapper`.
 - **Synchronization primitives**: A collection of thread-safe concurrent containers and synchronization primitives for efficient and safe multi-threaded programming.
 - **Multi-threaded extensions**: A collection of utilities for multi-threaded programming, including a `sync_thread_pool`.
@@ -53,7 +59,7 @@ The library offers:
 
 ## Installation
 
-The library is header-only. Link the CMake target `framework::framework`; it carries the include path, the C++20 requirement and the thread library. Headers are included by component, for example `#include "synchronization/concurrent.h"`.
+The library is header-only. Link the CMake target `framework::framework`; it carries the include path, the C++20 requirement and the thread library. Include one component, for example `#include "janecekvit/synchronization/concurrent.h"`, or everything at once with `#include "janecekvit/framework.h"`.
 
 ### FetchContent
 
@@ -62,7 +68,7 @@ include(FetchContent)
 FetchContent_Declare(
     framework
     GIT_REPOSITORY https://github.com/janecekvit/framework.git
-    GIT_TAG        v1.1.0 # pin a release tag or a commit
+    GIT_TAG        v2.0.0 # pin a release tag or a commit
 )
 FetchContent_MakeAvailable(framework)
 
@@ -79,15 +85,72 @@ cmake --install framework-build --prefix <prefix>
 ```
 
 ```cmake
-find_package(framework 1.1 REQUIRED)
+find_package(framework 2.0 REQUIRED)
 target_link_libraries(my_app PRIVATE framework::framework)
 ```
+
+The headers install to `<prefix>/include/janecekvit/`. The package accepts a request for the same major version only, so `find_package(framework 1.1)` does not pick up 2.x.
+
+## Header layout
+
+Every public header lives under `include/janecekvit/<area>/<name>.h` and declares the namespace `janecekvit::<area>`. The `janecekvit/` prefix keeps the include paths apart from generic paths of other libraries, such as `utility/` or `exception/exception.h`.
+
+| Folder | Namespace | Headers |
+| --- | --- | --- |
+| `janecekvit/compatibility/` | macros only | `compiler_support.h` |
+| `janecekvit/constraints/` | `janecekvit::constraints` | `constraints.h` |
+| `janecekvit/exception/` | `janecekvit::exception` | `exception.h` |
+| `janecekvit/extensions/` | `janecekvit::extensions` | `extension_method.h` |
+| `janecekvit/memory/` | `janecekvit::memory` | `cloneable.h`, `not_null_ptr.h`, `recast.h` |
+| `janecekvit/storage/` | `janecekvit::storage` | `heterogeneous_container.h`, `parameter_pack.h`, `resource_wrapper.h` |
+| `janecekvit/synchronization/` | `janecekvit::synchronization` | `atomic_concurrent.h`, `concurrent.h`, `lock_owner.h`, `signal.h`, `wait_for_multiple_signals.h` |
+| `janecekvit/thread/` | `janecekvit::thread` | `async.h`, `sync_thread_pool.h` |
+| `janecekvit/tracing/` | `janecekvit::tracing` | `trace.h` |
+| `janecekvit/utility/` | `janecekvit::utility` | `container.h`, `conversions.h`, `finally.h`, `hash.h`, `lazy.h`, `numeric.h`, `property.h`, `tuple.h` |
+
+A nested namespace is kept only where its names would otherwise meet a standard name: `synchronization::concurrent` and `synchronization::atomic_concurrent` (containers named `map`, `vector`, ...), `thread::async` (`create` next to `std::async`), `utility::tuple` (`generate`, `print` and `operator <<` for `std::tuple`) and `utility::conversions` (`to_string`, `to_wstring`).
+
+## Migrating from 1.x
+
+Version 2.0.0 moves every header and some names, with no forwarding headers. Replace the includes once, for example in your own umbrella include, then the qualified names below. Names not listed keep their namespace.
+
+| 1.x include | 1.x name | 2.0 include | 2.0 name |
+| --- | --- | --- | --- |
+| `compatibility/compiler_support.h` | macros | `janecekvit/compatibility/compiler_support.h` | unchanged |
+| `exception/exception.h` | `janecekvit::exception::*` | `janecekvit/exception/exception.h` | unchanged |
+| `extensions/constraints.h` | `janecekvit::constraints::*` | `janecekvit/constraints/constraints.h` | unchanged |
+| `extensions/extension_method.h` | `janecekvit::extensions::extension_method`, `extension_method_with_arguments` | `janecekvit/extensions/extension_method.h` | unchanged |
+| `extensions/cloneable.h` | `janecekvit::extensions::cloneable` | `janecekvit/memory/cloneable.h` | `janecekvit::memory::cloneable` |
+| `extensions/not_null_ptr.h` | `janecekvit::extensions::not_null_ptr`, `make_not_null_ptr`, `make_required`, `owning`, `owning_t`, `non_owning`, `non_owning_t` | `janecekvit/memory/not_null_ptr.h` | `janecekvit::memory::` + same name |
+| `extensions/extensions.h` | `janecekvit::extensions::recast` | `janecekvit/memory/recast.h` | `janecekvit::memory::recast` |
+| `extensions/extensions.h` | `janecekvit::extensions::execute_on_container` | `janecekvit/utility/container.h` | `janecekvit::utility::execute_on_container` |
+| `extensions/extensions.h` | `janecekvit::extensions::tuple::generate`, `print`, `operator <<` | `janecekvit/utility/tuple.h` | `janecekvit::utility::tuple::` + same name |
+| `extensions/extensions.h` | `janecekvit::extensions::hash::combine` | `janecekvit/utility/hash.h` | `janecekvit::utility::hash_combine` |
+| `extensions/extensions.h` | `janecekvit::extensions::numeric::factorial` | `janecekvit/utility/numeric.h` | `janecekvit::utility::factorial` |
+| `extensions/finally.h` | `janecekvit::extensions::final_action`, `make_finally` | `janecekvit/utility/finally.h` | `janecekvit::utility::` + same name |
+| `extensions/lazy.h` | `janecekvit::extensions::lazy_action`, `make_lazy` | `janecekvit/utility/lazy.h` | `janecekvit::utility::` + same name |
+| `extensions/property.h` | `janecekvit::extensions::property`, `public_access`, `public_access_v` | `janecekvit/utility/property.h` | `janecekvit::utility::` + same name |
+| `utility/conversions.h` | `janecekvit::conversions::to_string`, `to_wstring` | `janecekvit/utility/conversions.h` | `janecekvit::utility::conversions::` + same name |
+| `storage/heterogeneous_container.h` | `janecekvit::storage::heterogeneous_container` | `janecekvit/storage/heterogeneous_container.h` | unchanged |
+| `storage/parameter_pack.h` | `janecekvit::storage::*` | `janecekvit/storage/parameter_pack.h` | unchanged |
+| `storage/resource_wrapper.h` | `janecekvit::storage::*` | `janecekvit/storage/resource_wrapper.h` | unchanged |
+| `synchronization/atomic_concurrent.h` | `janecekvit::experimental::synchronization::atomic_concurrent::*` | `janecekvit/synchronization/atomic_concurrent.h` | `janecekvit::synchronization::atomic_concurrent::*` (still compiled only with `__experimental` defined) |
+| `synchronization/concurrent.h` | `janecekvit::synchronization::concurrent::*` | `janecekvit/synchronization/concurrent.h` | unchanged |
+| `synchronization/lock_owner.h` | `janecekvit::synchronization::*` | `janecekvit/synchronization/lock_owner.h` | unchanged |
+| `synchronization/signal.h` | `janecekvit::synchronization::*` | `janecekvit/synchronization/signal.h` | unchanged |
+| `synchronization/wait_for_multiple_signals.h` | `janecekvit::synchronization::*` | `janecekvit/synchronization/wait_for_multiple_signals.h` | unchanged |
+| `thread/async.h` | `janecekvit::thread::async::create` | `janecekvit/thread/async.h` | unchanged |
+| `thread/sync_thread_pool.h` | `janecekvit::thread::sync_thread_pool` | `janecekvit/thread/sync_thread_pool.h` | unchanged |
+| `tracing/trace.h` | `janecekvit::tracing::*` | `janecekvit/tracing/trace.h` | unchanged |
+| none | none | `janecekvit/framework.h` | includes every header above |
+
+The installed package moves from `<prefix>/include/framework/` to `<prefix>/include/`, and `find_package(framework 1.x)` no longer accepts 2.0.
 
 ## Features
 
 ### Exception Handling
 
-This header file, `exception/exception.h` and provides a custom exception handling mechanism in C++. 
+This header file, `janecekvit/exception/exception.h` and provides a custom exception handling mechanism in C++. 
 
 It extends the standard std::exception to include detailed error messages with `std::source_location` and `std::thread::id` information.
 The `throw_exception` template class simplifies throwing exceptions with formatted messages.
@@ -97,7 +160,7 @@ The `throw_exception` template class simplifies throwing exceptions with formatt
 - **Unicode Support**: Handles both narrow and wide string formats for error messages.
 
 ```cpp
-#include "exception/exception.h"
+#include "janecekvit/exception/exception.h"
 #include <iostream>
 
 using namespace janecekvit;
@@ -129,7 +192,7 @@ catch (const std::exception& ex)
 \
 Using `throw_exception` helper
 ```cpp
-#include "exception/exception.h"
+#include "janecekvit/exception/exception.h"
 #include <iostream>
 
 using namespace janecekvit;
@@ -163,49 +226,8 @@ catch (const std::exception& ex)
 - ✅ macOS 13.3 (Ventura) or later
 - ❌ macOS < 13.3 - use pre-formatted strings instead
 
-### Extensions
-
-#### Cloneable
-This header file, `extensions/cloneable.h` provides an interface for implementing the clone pattern in C++. 
-
-It allows objects to be cloned, creating a deep copy wrapped in a smart pointer.
-
-- **Clone Pattern**: Provides a standard interface for cloning objects.
-- **Type Safety**: Ensures that the cloned object is of the same type as the original.
-- **Smart Pointers**: Uses `std::unique_ptr` to manage the lifetime of the cloned objects, ensuring proper resource management.
-
-
-```cpp
-#include "extensions/cloneable.h"
-#include <iostream>
-#include <memory>
-
-using namespace janecekvit;
-
-struct test_class : public extensions::cloneable<test_class>
-{
-	int value;
-
-	test_class(int val)
-		: value(val)
-	{
-	}
-
-	std::unique_ptr<test_class> clone() const override
-	{
-		return std::make_unique<test_class>(*this);
-	}
-};
-
-test_class original(42);
-std::unique_ptr<test_class> copy = original.clone();
-
-std::cout << "Original value: " << original.value << std::endl;
-std::cout << "Cloned value: " << copy->value << std::endl;
-```
-
-#### Extension Methods
-This header file, `extensions/extension_method.h` brings C#-style extension methods to any type, including standard and third-party types, through `operator |`.
+### Extension Methods
+This header file, `janecekvit/extensions/extension_method.h` brings C#-style extension methods to any type, including standard and third-party types, through `operator |`.
 `subject | extension` calls `extension(subject)` and reads left to right like `subject.Extension()`.
 
 - **`extension_method`**: Wraps one callable taking the subject. Write the extension as a single lambda.
@@ -218,7 +240,7 @@ This header file, `extensions/extension_method.h` brings C#-style extension meth
 Example: `person` gets "methods" without touching its definition, and its `std::string` member takes a string extension.
 
 ```cpp
-#include "extensions/extension_method.h"
+#include "janecekvit/extensions/extension_method.h"
 #include <algorithm>
 #include <ranges>
 #include <string>
@@ -272,34 +294,90 @@ Three rules to keep in mind:
 - **Lifetime of bound arguments**: `extension(arguments...)` decay-copies its arguments into the returned extension, so a `std::string` argument is owned by it. A non-owning argument such as `std::string_view` or `std::span` keeps pointing at its source; when you store the extension beyond the expression that builds it, bind an owning type (`has_email_domain(std::string{ domain })`) or make sure the source outlives the extension.
 - **Generic extensions**: Constrain the lambda parameter with a concept or a concrete type. An unconstrained `auto` parameter with a deduced return type is instantiated while `operator |` checks its constraint, so a mismatch becomes a hard error instead of "no match for operator|". Take ranges by forwarding reference (`_Range&&`), because views such as `std::views::filter` cannot be iterated as `const`.
 
-#### Extensions
-This header file, `extensions/extensions.h` provides a set of extended methods implemented over STL containers. 
-It includes utilities for container operations, type casting, tuple manipulation, numeric computations, and hash computations.
+### Memory
 
-- **Container Operations**: Provides methods for executing operations on containers using keys and callbacks.
-- **Type Casting**: Includes a method for casting std::unique_ptr to their inherited forms.
-- **Tuple Manipulation**: Offers utilities for generating sequences, printing tuples, and streaming tuples.
-- **Numeric Computations**: Includes a compile-time factorial computation.
-- **Hash Computations**: Provides methods for combining hashes of multiple values.
+#### Cloneable
+This header file, `janecekvit/memory/cloneable.h` provides an interface for implementing the clone pattern in C++. 
+
+It allows objects to be cloned, creating a deep copy wrapped in a smart pointer.
+
+- **Clone Pattern**: Provides a standard interface for cloning objects.
+- **Type Safety**: Ensures that the cloned object is of the same type as the original.
+- **Smart Pointers**: Uses `std::unique_ptr` to manage the lifetime of the cloned objects, ensuring proper resource management.
+
 
 ```cpp
-#include "extensions/extensions.h"
-#include <unordered_map>
+#include "janecekvit/memory/cloneable.h"
+#include <iostream>
+#include <memory>
+
+using namespace janecekvit;
+
+struct test_class : public memory::cloneable<test_class>
+{
+	int value;
+
+	test_class(int val)
+		: value(val)
+	{
+	}
+
+	std::unique_ptr<test_class> clone() const override
+	{
+		return std::make_unique<test_class>(*this);
+	}
+};
+
+test_class original(42);
+std::unique_ptr<test_class> copy = original.clone();
+
+std::cout << "Original value: " << original.value << std::endl;
+std::cout << "Cloned value: " << copy->value << std::endl;
+```
+
+#### Not Null Pointer
+This header file, `janecekvit/memory/not_null_ptr.h` provides simple wrapper around a pointer that ensures the contained pointer is never nullptr. 
+
+The `not_null_ptr` ensures a consistent pointer state throughout its lifetime. 
+It includes optimizations to ensure minimal performance impact and supports all common pointer operations.
+
+- **Guarantees Non-Null**: Ensures the pointer is never `nullptr`.
+- **Works with Raw and Smart Pointers**: Supports raw pointers, `std::shared_ptr`, and `std::unique_ptr`.
+- **In-Place Allocation**: Supports in-place memory allocation using `make_not_null_ptr`.
+- **Explicit raw pointer ownership**: A raw pointer is wrapped either as owning, `not_null_ptr<T*>(ptr, memory::owning)` or with a custom deleter, or as non-owning, `not_null_ptr<T*>(ptr, memory::non_owning)` (equivalent to passing `nullptr`). Copies of an owning `not_null_ptr` share the ownership, the deleter is called once by the last copy.
+- **Deprecated single-argument raw constructor**: `not_null_ptr<T*>(ptr)` takes ownership and deletes `ptr` with `std::default_delete`, so wrapping the address of a stack object or of an object owned elsewhere is undefined behavior. It still compiles, with a deprecation warning; state the ownership explicitly instead.
+- **Move semantics**: A moved-from raw or `std::shared_ptr` based `not_null_ptr` keeps its pointer. `not_null_ptr<std::unique_ptr<T>>` is neither copyable nor movable, because a moved-from `std::unique_ptr` would be null.
+
+```cpp
+#include "janecekvit/memory/not_null_ptr.h"
+#include <memory>
 #include <iostream>
 
 using namespace janecekvit;
 
-// Container operation
-std::unordered_map<int, int> mapInts;
-mapInts.emplace(5, 10);
-auto result = extensions::execute_on_container(mapInts, 5, [](int& value)
-	{
-		value += 1;
-		return value;
-	});
-std::cout << "Container operation result: " << result << std::endl;
+auto intPtr = std::make_shared<int>(5);
+memory::not_null_ptr<std::shared_ptr<int>> ptr(intPtr);
+std::cout << "Pointer value: " << *ptr << std::endl;
 
-// Type casting
+// In-place allocation
+auto ptr2 = memory::make_not_null_ptr<int>(42);
+std::cout << "Pointer value: " << *ptr2 << std::endl;
+
+// Raw pointers state their ownership
+int stackValue = 7;
+memory::not_null_ptr<int*> observer(&stackValue, memory::non_owning);
+memory::not_null_ptr<int*> owner(new int(8), memory::owning);
+```
+
+#### Recast
+This header file, `janecekvit/memory/recast.h` casts a `std::unique_ptr` to a base or derived form of its type. It throws `std::bad_cast` when the object is not of the target type, and the source keeps its object in that case.
+
+```cpp
+#include "janecekvit/memory/recast.h"
+#include <memory>
+
+using namespace janecekvit;
+
 struct Base
 {
 	virtual ~Base() = default;
@@ -311,24 +389,56 @@ struct Derived : Base
 };
 
 std::unique_ptr<Base> basePtr = std::make_unique<Derived>();
-std::unique_ptr<Derived> derivedPtr = extensions::recast<Base, Derived>(std::move(basePtr));
+std::unique_ptr<Derived> derivedPtr = memory::recast<Base, Derived>(std::move(basePtr));
+```
+
+### Utility
+
+#### Helpers
+Small helpers over STL containers, tuples, hashes and strings, one header each:
+
+- **`janecekvit/utility/container.h`**: `utility::execute_on_container` finds a key in a container and calls a callback with the found value.
+- **`janecekvit/utility/tuple.h`**: `utility::tuple::generate`, `utility::tuple::print` and `operator <<` for `std::tuple`. They stay in the nested `utility::tuple` namespace, so they do not meet `std::generate` and `std::print`, and the stream operator is opt-in.
+- **`janecekvit/utility/hash.h`**: `utility::hash_combine` combines hashes of multiple values.
+- **`janecekvit/utility/numeric.h`**: `utility::factorial` computes a factorial at compile time.
+- **`janecekvit/utility/conversions.h`**: `utility::conversions::to_string` and `utility::conversions::to_wstring` convert between narrow and wide strings and join containers. The nested namespace keeps them apart from `std::to_string` and `std::to_wstring`.
+
+```cpp
+#include "janecekvit/utility/container.h"
+#include "janecekvit/utility/hash.h"
+#include "janecekvit/utility/numeric.h"
+#include "janecekvit/utility/tuple.h"
+#include <unordered_map>
+#include <iostream>
+
+using namespace janecekvit;
+
+// Container operation
+std::unordered_map<int, int> mapInts;
+mapInts.emplace(5, 10);
+auto result = utility::execute_on_container(mapInts, 5, [](int& value)
+	{
+		value += 1;
+		return value;
+	});
+std::cout << "Container operation result: " << result << std::endl;
 
 // Tuple manipulation
 auto t = std::make_tuple(1, 2, 3);
-std::stringstream ss = extensions::tuple::print(t, ", ");
+std::stringstream ss = utility::tuple::print(t, ", ");
 std::cout << "Tuple: " << ss.str() << std::endl;
 
 // Numeric computation
-constexpr size_t factorialResult = extensions::numeric::factorial<5>::value;
+constexpr size_t factorialResult = utility::factorial<5>::value;
 std::cout << "Factorial of 5: " << factorialResult << std::endl;
 
 // Hash computation
-size_t hashValue = extensions::hash::combine(1, 2.5, std::string("test"));
+size_t hashValue = utility::hash_combine(1, 2.5, std::string("test"));
 std::cout << "Combined hash: " << hashValue << std::endl;
 ```
 
 #### Finally
-This header file, `extensions/finally.h` provide a mechanism to execute a callback function when an object goes out of scope.
+This header file, `janecekvit/utility/finally.h` provide a mechanism to execute a callback function when an object goes out of scope.
 
 It ensures that a specified callback function is executed when the scope ends, which is useful for resource cleanup.
 This is similar to the "finally" block in other programming languages and is useful for ensuring that resources are released correctly.
@@ -338,12 +448,12 @@ This is similar to the "finally" block in other programming languages and is use
 - **Type Safety**: Uses C++ concepts and type traits to ensure that the callback function is invocable.
 
 ```cpp
-#include "extensions/finally.h"
+#include "janecekvit/utility/finally.h"
 #include <fstream>
 #include <iostream>
 
 std::fstream file("test.txt", std::ios::out);
-auto cleanup = janecekvit::extensions::make_finally([&]
+auto cleanup = janecekvit::utility::make_finally([&]
 	{
 		file.close();
 		std::cout << "Cleanup code executed." << std::endl;
@@ -355,13 +465,13 @@ std::cout << "Function body." << std::endl;
 \
 Using a custom exception callback:
 ```cpp
-#include "extensions/finally.h"
+#include "janecekvit/utility/finally.h"
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
 
 std::fstream file("test.txt", std::ios::out);
-auto cleanup = janecekvit::extensions::make_finally([&]
+auto cleanup = janecekvit::utility::make_finally([&]
 	{
 		if (file.is_open())
 		{
@@ -381,7 +491,7 @@ std::cout << "Function body." << std::endl;
 ```
 
 #### Lazy
-This header file, `extensions/lazy.h` provides a lazy evaluation mechanism of stored callable functions in C++.
+This header file, `janecekvit/utility/lazy.h` provides a lazy evaluation mechanism of stored callable functions in C++.
 
 The `lazy_action` class template and the `make_lazy` function template provide a mechanism to store a callable function and its arguments, and to evaluate the function lazily when needed. 
 - **Lazy Evaluation**: Stores a callable function and its arguments, and evaluates the function only when needed.
@@ -389,7 +499,7 @@ The `lazy_action` class template and the `make_lazy` function template provide a
 - **Argument Storage**: Rvalue arguments are stored by value, lvalue arguments by reference, so the evaluation sees their current value (they must outlive the `lazy_action`).
 
 ```cpp
-#include "extensions/lazy.h"
+#include "janecekvit/utility/lazy.h"
 #include <iostream>
 
 using namespace janecekvit;
@@ -398,7 +508,7 @@ auto multiply = [](int a, int b)
 {
 	return a * b;
 };
-auto lazyMultiply = extensions::make_lazy(std::move(multiply), 2, 5);
+auto lazyMultiply = utility::make_lazy(std::move(multiply), 2, 5);
 
 // The function is not evaluated until this point
 int result = lazyMultiply();
@@ -409,42 +519,8 @@ int newResult = lazyMultiply(3, 6);
 std::cout << "New Result: " << newResult << std::endl; // Output: New Result: 18
 ```
 
-#### Not Null Pointer
-This header file, `extensions/not_null_ptr.h` provides simple wrapper around a pointer that ensures the contained pointer is never nullptr. 
-
-The `not_null_ptr` ensures a consistent pointer state throughout its lifetime. 
-It includes optimizations to ensure minimal performance impact and supports all common pointer operations.
-
-- **Guarantees Non-Null**: Ensures the pointer is never `nullptr`.
-- **Works with Raw and Smart Pointers**: Supports raw pointers, `std::shared_ptr`, and `std::unique_ptr`.
-- **In-Place Allocation**: Supports in-place memory allocation using `make_not_null_ptr`.
-- **Explicit raw pointer ownership**: A raw pointer is wrapped either as owning, `not_null_ptr<T*>(ptr, extensions::owning)` or with a custom deleter, or as non-owning, `not_null_ptr<T*>(ptr, extensions::non_owning)` (equivalent to passing `nullptr`). Copies of an owning `not_null_ptr` share the ownership, the deleter is called once by the last copy.
-- **Deprecated single-argument raw constructor**: `not_null_ptr<T*>(ptr)` takes ownership and deletes `ptr` with `std::default_delete`, so wrapping the address of a stack object or of an object owned elsewhere is undefined behavior. It still compiles, with a deprecation warning; state the ownership explicitly instead.
-- **Move semantics**: A moved-from raw or `std::shared_ptr` based `not_null_ptr` keeps its pointer. `not_null_ptr<std::unique_ptr<T>>` is neither copyable nor movable, because a moved-from `std::unique_ptr` would be null.
-
-```cpp
-#include "extensions/not_null_ptr.h"
-#include <memory>
-#include <iostream>
-
-using namespace janecekvit;
-
-auto intPtr = std::make_shared<int>(5);
-extensions::not_null_ptr<std::shared_ptr<int>> ptr(intPtr);
-std::cout << "Pointer value: " << *ptr << std::endl;
-
-// In-place allocation
-auto ptr2 = extensions::make_not_null_ptr<int>(42);
-std::cout << "Pointer value: " << *ptr2 << std::endl;
-
-// Raw pointers state their ownership
-int stackValue = 7;
-extensions::not_null_ptr<int*> observer(&stackValue, extensions::non_owning);
-extensions::not_null_ptr<int*> owner(new int(8), extensions::owning);
-```
-
 #### Property
-This header file, `extensions/property.h` aa way to define properties with customizable getter and setter functions in C++.
+This header file, `janecekvit/utility/property.h` aa way to define properties with customizable getter and setter functions in C++.
 
 It allows for controlled access to the internal value of a resource, enabling encapsulation and data hiding. 
 The visibility of the getter and setter methods can be modified using access control types.
@@ -455,13 +531,13 @@ The visibility of the getter and setter methods can be modified using access con
 - **Flexible Initialization**: Supports various ways to initialize the property, including direct value assignment and lambda functions for custom getter and setter logic.
 
 ```cpp
-#include "extensions/property.h"
+#include "janecekvit/utility/property.h"
 #include <iostream>
 
 using namespace janecekvit;
 
 int hiddenValue = 10;
-extensions::property<int> property(
+utility::property<int> property(
     [&]() -> const int& { return hiddenValue; },
     [&](const int& newValue) { hiddenValue = newValue * newValue; }
 );
@@ -474,28 +550,28 @@ std::cout << "Updated value: " << static_cast<int>(property) << std::endl;
 \
 Property visibility control in parent class
 ```cpp
-#include "extensions/property.h"
+#include "janecekvit/utility/property.h"
 
 using namespace janecekvit;
 
 struct private_property
 { // private get and set
-	extensions::property<int, private_property, private_property> value = 20;
+	utility::property<int, private_property, private_property> value = 20;
 };
 
 struct public_property
 { // public get and set
-	extensions::property<int> value = 20;
+	utility::property<int> value = 20;
 };
 
 struct public_get_property
 { // public get and private set
-	extensions::property<int, public_get_property> value = 20;
+	utility::property<int, public_get_property> value = 20;
 };
 
 struct public_set_property
 { // private get and public set
-	extensions::property<int, extensions::public_access, public_set_property> value = 20;
+	utility::property<int, utility::public_access, public_set_property> value = 20;
 };
 
 private_property privProperty;
@@ -517,7 +593,7 @@ pubSetProperty.value = 10;
 ### Storages
 
 #### Heterogeneous Container
-This header file, `storage/heterogeneous_container.h` and provides a utility for storing and managing copy-constructible objects of various types in a single container. 
+This header file, `janecekvit/storage/heterogeneous_container.h` and provides a utility for storing and managing copy-constructible objects of various types in a single container. 
 
 It implements the lazy evaluation idiom to enable processing input arguments as late as possible. 
 The container supports type-safe access to the stored objects and provides various methods for retrieving and manipulating the stored data.
@@ -529,7 +605,7 @@ The container supports type-safe access to the stored objects and provides vario
 - **User defined types**: Extended known types e.g. `storage::heterogeneous_container<my_custom_type>` to improve performance impact.
 
 ```cpp
-#include "storage/heterogeneous_container.h"
+#include "janecekvit/storage/heterogeneous_container.h"
 #include <iostream>
 #include <string>
 #include <functional>
@@ -558,7 +634,7 @@ std::cout << "Result: " << result << std::endl;
 ```
 
 #### Parameter Pack
-This header file, `storage/parameter_pack.h` and provides a utility for managing variadic arguments using the parameter pack pattern. 
+This header file, `janecekvit/storage/parameter_pack.h` and provides a utility for managing variadic arguments using the parameter pack pattern. 
 
 It implements the lazy evaluation idiom to enable processing input arguments as late as possible.
 It could be used in virtual interface functions or in functions that require a variable number of arguments.
@@ -569,7 +645,7 @@ It could be used in virtual interface functions or in functions that require a v
 - **Exception Handling**: Throws `std::invalid_argument` when the number of arguments received in `get` methods is incorrect.
 
 ```cpp
-#include "storage/parameter_pack.h"
+#include "janecekvit/storage/parameter_pack.h"
 #include <iostream>
 #include <string>
 
@@ -588,7 +664,7 @@ std::cout << "Double: " << doubleValue << std::endl;
 ```
 
 #### Resource Wrapper
-This header file, `storage/resource_wrapper.h` provides a way to manage resources by the RAII pattern, ensuring that resources are properly released when the wrapper goes out of scope. 
+This header file, `janecekvit/storage/resource_wrapper.h` provides a way to manage resources by the RAII pattern, ensuring that resources are properly released when the wrapper goes out of scope. 
 
 
 - **RAII Pattern Implementation**: The template wraps resources and ensures they are properly released using a custom deleter when the wrapper goes out of scope.
@@ -596,7 +672,7 @@ This header file, `storage/resource_wrapper.h` provides a way to manage resource
 - **Exception Handling in Destructors**: Optionally allows handling exceptions in destructors via a custom exception callback, while being cautious of the risks involved.
 
 ```cpp
-#include "storage/resource_wrapper.h"
+#include "janecekvit/storage/resource_wrapper.h"
 #include <fstream>
 #include <iostream>
 
@@ -623,7 +699,7 @@ fileWrapper.update([](std::fstream& file)
 \
 Using a custom exception callback:
 ```cpp
-#include "storage/resource_wrapper.h"
+#include "janecekvit/storage/resource_wrapper.h"
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -655,7 +731,7 @@ auto fileWrapperWithExceptionHandling = storage::resource_wrapper(
 ### Synchronization primitives
 
 #### Concurrent Data Structures
-This header file, `synchronization/concurrent.h` provides a set of thread-safe concurrent containers and synchronization mechanisms that uses RAII pattern. 
+This header file, `janecekvit/synchronization/concurrent.h` provides a set of thread-safe concurrent containers and synchronization mechanisms that uses RAII pattern. 
 
 It includes wrappers around standard STL containers to make them thread-safe and provides methods for exclusive and concurrent access to resources.
 
@@ -667,7 +743,7 @@ It provides the following key components:
 - **Debugging Support**: The build-dependent aliases track lock details (thread, time, `std::source_location`) unless `NDEBUG` or `SYNCHRONIZATION_NO_TRACKING` is defined, and switch to runtime-configurable tracking when `SYNCHRONIZATION_RUNTIME_TRACKING` is defined. These macros change the alias type, so every translation unit and library linked together must be built with the same setting; use the explicit `_debug` / `_release` / `_runtime` types to avoid the dependency.
 
 ```cpp
-#include "synchronization/concurrent.h"
+#include "janecekvit/synchronization/concurrent.h"
 #include <unordered_map>
 #include <iostream>
 
@@ -692,7 +768,7 @@ concurrent::unordered_map<int, int> resourceMapAlias;
 \
 Example for getting information about the locks in debug mode
 ```cpp
-#include "synchronization/concurrent.h"
+#include "janecekvit/synchronization/concurrent.h"
 #include <unordered_map>
 
 using namespace janecekvit::synchronization;
@@ -719,7 +795,7 @@ auto concurrentDetails = resourceMapDebug.get_concurrent_lock_details();
 \
 Example for runtime policy with enable/disable and logging
 ```cpp
-#include "synchronization/concurrent.h"
+#include "janecekvit/synchronization/concurrent.h"
 #include <unordered_map>
 #include <iostream>
 
@@ -753,7 +829,7 @@ lock_tracking_runtime::clear_logging_callback();
 ```
 
 #### Lock-owner Mechanisms
-This header file, `synchronization/lock_owner.h` provides a set of synchronizing primitives for managing thread synchronization.
+This header file, `janecekvit/synchronization/lock_owner.h` provides a set of synchronizing primitives for managing thread synchronization.
 It provides detailed information about the locks usage including the thread ID, Timestamp and `std::source_location`.
 
 It provides the following key components:
@@ -763,7 +839,7 @@ It provides the following key components:
 - **Debugging Support**: The build-dependent aliases track lock details (thread, time, `std::source_location`) unless `NDEBUG` or `SYNCHRONIZATION_NO_TRACKING` is defined, and switch to runtime-configurable tracking when `SYNCHRONIZATION_RUNTIME_TRACKING` is defined. These macros change the alias type, so every translation unit and library linked together must be built with the same setting; use the explicit `_debug` / `_release` / `_runtime` types to avoid the dependency.
 
 ```cpp
-#include "synchronization/lock_owner.h"
+#include "janecekvit/synchronization/lock_owner.h"
 
 using namespace janecekvit::synchronization;
 
@@ -785,7 +861,7 @@ bool nonThreadSafeLogic = false;
 \
 Example for getting information about the locks in debug mode
 ```cpp
-#include "synchronization/lock_owner.h"
+#include "janecekvit/synchronization/lock_owner.h"
 
 using namespace janecekvit::synchronization;
 
@@ -811,7 +887,7 @@ auto concurrentDetails = lockDebug.get_concurrent_lock_details();
 \
 Example for runtime policy with enable/disable and logging
 ```cpp
-#include "synchronization/lock_owner.h"
+#include "janecekvit/synchronization/lock_owner.h"
 #include <iostream>
 
 using namespace janecekvit::synchronization;
@@ -847,7 +923,7 @@ lock_tracking_runtime::clear_logging_callback();
 
 
 #### Signalization
-This header file, `synchronization/signal.h` provides a mechanism for thread synchronization. 
+This header file, `janecekvit/synchronization/signal.h` provides a mechanism for thread synchronization. 
 It allows threads to wait for a signal and can be configured to reset automatically after each wait or to require manual reset. 
 It supports different synchronization primitives such as `std::condition_variable_any`, `std::condition_variable`, and `std::binary_semaphore`.
 Manual reset works only with `std::condition_variable_any` and `std::condition_variable`.
@@ -861,7 +937,7 @@ Manual reset works only with `std::condition_variable_any` and `std::condition_v
 
 Using `std::condition_variable_any` and `std::condition_variable`
 ```cpp
-#include "synchronization/signal.h"
+#include "janecekvit/synchronization/signal.h"
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -888,7 +964,7 @@ t.join();
 \
 Using `std::binary_semaphore`
 ```cpp
-#include "synchronization/signal.h"
+#include "janecekvit/synchronization/signal.h"
 #include <semaphore>
 #include <thread>
 #include <chrono>
@@ -910,7 +986,7 @@ t.join();
 ```
 
 #### Wait for Multiple Signals
-This header file, `synchronization/wait_for_multiple_signals.h` provides a mechanism for waiting on multiple signals in C++. 
+This header file, `janecekvit/synchronization/wait_for_multiple_signals.h` provides a mechanism for waiting on multiple signals in C++. 
 
 It supports various synchronization primitives and allows threads to wait for multiple signals and retrieve the state of the signal that was triggered.
 It supported synchronization primitives are, `std::condition_variable_any`, `std::condition_variable` and `std::binary_semaphore`.
@@ -922,7 +998,7 @@ It supported synchronization primitives are, `std::condition_variable_any`, `std
 
 Using `std::condition_variable_any` and `std::condition_variable`
 ```cpp
-#include "synchronization/wait_for_multiple_signals.h"
+#include "janecekvit/synchronization/wait_for_multiple_signals.h"
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -955,7 +1031,7 @@ t.join();
 \
 Using `std::binary_semaphore`
 ```cpp
-#include "synchronization/wait_for_multiple_signals.h"
+#include "janecekvit/synchronization/wait_for_multiple_signals.h"
 #include <semaphore>
 #include <thread>
 #include <chrono>
@@ -985,12 +1061,12 @@ t.join();
 ### Multi-threaded Extensions
 
 #### Async
-This header file, `thread/async.h` provides a utility for creating asynchronous tasks using the C++ Standard Library's `std::async` function. 
+This header file, `janecekvit/thread/async.h` provides a utility for creating asynchronous tasks using the C++ Standard Library's `std::async` function. 
 
 It simplifies the creation of asynchronous tasks and returns a `std::future` object representing the result of the task.
 
 ```cpp
-#include "thread/async.h"
+#include "janecekvit/thread/async.h"
 #include <iostream>
 
 using namespace janecekvit::thread;
@@ -1007,7 +1083,7 @@ std::cout << "Task result: " << result << std::endl;
 
 
 #### Sync Thread Pool
-This header file, `thread/sync_thread_pool.h` provides a fixed-size thread pool that executes tasks from a queue. 
+This header file, `janecekvit/thread/sync_thread_pool.h` provides a fixed-size thread pool that executes tasks from a queue. 
 
 It supports adding tasks and waitable tasks, ensuring efficient task execution and synchronization.
 The class uses various synchronization primitives to manage the task queue and worker threads.
@@ -1019,7 +1095,7 @@ The class uses various synchronization primitives to manage the task queue and w
 - **Move semantics**: Uses move semantics for tasks, ensuring efficient task management.
 
 ```cpp
-#include "thread/sync_thread_pool.h"
+#include "janecekvit/thread/sync_thread_pool.h"
 #include <iostream>
 
 using namespace janecekvit;
@@ -1046,7 +1122,7 @@ std::cout << "Task result: " << result << std::endl;
 
 #### Tracing and Logging
 
-This header file, `tracing/trace.h`, provides a thread-safe utility for creating and managing trace events with support for blocking wait operations.
+This header file, `janecekvit/tracing/trace.h`, provides a thread-safe utility for creating and managing trace events with support for blocking wait operations.
 
 The `trace_event` class captures details about a trace event, including its priority, formatted message, `std::source_location` and `std::thread::id`.
 The `trace` class manages a collection of trace events in a thread-safe queue, allowing for adding, retrieving, and flushing events with optional blocking wait functionality.
@@ -1059,7 +1135,7 @@ The `trace` class manages a collection of trace events in a thread-safe queue, a
 - **Nameable event type**: The events returned by `get_next_trace*` are `trace<_Data, _Enum>::event`. An event converts implicitly to `const _Data&`; moving the data out needs `static_cast<_Data&&>(std::move(event))`.
 
 ```cpp
-#include "tracing/trace.h"
+#include "janecekvit/tracing/trace.h"
 #include <string>
 #include <iostream>
 

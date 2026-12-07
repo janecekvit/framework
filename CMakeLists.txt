@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Framework VERSION 1.1.0 LANGUAGES CXX)
+project(Framework VERSION 2.0.0 LANGUAGES CXX)
 
 option(FRAMEWORK_INSTALL "Generate the framework install rules" ${PROJECT_IS_TOP_LEVEL})
 
@@ -8,28 +8,33 @@ find_package(Threads REQUIRED)
 # Framework library
 
 set(FRAMEWORK_HEADERS
-    include/compatibility/compiler_support.h
-    include/exception/exception.h
-    include/extensions/cloneable.h
-    include/extensions/constraints.h
-    include/extensions/extensions.h
-    include/extensions/finally.h
-    include/extensions/property.h
-    include/extensions/lazy.h
-    include/extensions/not_null_ptr.h
-    include/storage/heterogeneous_container.h
-    include/storage/parameter_pack.h
-    include/storage/resource_wrapper.h
-    include/synchronization/signal.h
-    include/synchronization/atomic_concurrent.h
-    include/synchronization/concurrent.h
-    include/synchronization/lock_owner.h
-    include/synchronization/wait_for_multiple_signals.h
-    include/thread/async.h
-    include/thread/sync_thread_pool.h
-    include/tracing/trace.h
-    include/utility/conversions.h
-    include/extensions/extension_method.h
+    include/janecekvit/framework.h
+    include/janecekvit/compatibility/compiler_support.h
+    include/janecekvit/constraints/constraints.h
+    include/janecekvit/exception/exception.h
+    include/janecekvit/extensions/extension_method.h
+    include/janecekvit/memory/cloneable.h
+    include/janecekvit/memory/not_null_ptr.h
+    include/janecekvit/memory/recast.h
+    include/janecekvit/storage/heterogeneous_container.h
+    include/janecekvit/storage/parameter_pack.h
+    include/janecekvit/storage/resource_wrapper.h
+    include/janecekvit/synchronization/atomic_concurrent.h
+    include/janecekvit/synchronization/concurrent.h
+    include/janecekvit/synchronization/lock_owner.h
+    include/janecekvit/synchronization/signal.h
+    include/janecekvit/synchronization/wait_for_multiple_signals.h
+    include/janecekvit/thread/async.h
+    include/janecekvit/thread/sync_thread_pool.h
+    include/janecekvit/tracing/trace.h
+    include/janecekvit/utility/container.h
+    include/janecekvit/utility/conversions.h
+    include/janecekvit/utility/finally.h
+    include/janecekvit/utility/hash.h
+    include/janecekvit/utility/lazy.h
+    include/janecekvit/utility/numeric.h
+    include/janecekvit/utility/property.h
+    include/janecekvit/utility/tuple.h
 )
 
 add_library(framework INTERFACE)
@@ -212,7 +217,11 @@ if(PROJECT_IS_TOP_LEVEL)
             tests/test_property.cpp
             tests/test_signal.cpp
             tests/test_concurrent.cpp
-            tests/test_extensions.cpp
+            tests/test_container.cpp
+            tests/test_hash.cpp
+            tests/test_numeric.cpp
+            tests/test_recast.cpp
+            tests/test_tuple.cpp
             tests/test_sync_thread_pool.cpp
             tests/test_exception.cpp
             tests/test_finally.cpp
@@ -390,7 +399,7 @@ if(FRAMEWORK_INSTALL)
     install(TARGETS framework
         EXPORT frameworkTargets
         FILE_SET HEADERS
-        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/framework
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     )
 
     install(EXPORT frameworkTargets
@@ -403,12 +412,13 @@ if(FRAMEWORK_INSTALL)
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/frameworkConfig.cmake.in"
         "${CMAKE_CURRENT_BINARY_DIR}/frameworkConfig.cmake"
         INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/framework
+        PATH_VARS CMAKE_INSTALL_INCLUDEDIR
     )
 
     write_basic_package_version_file(
         "${CMAKE_CURRENT_BINARY_DIR}/frameworkConfigVersion.cmake"
         VERSION ${PROJECT_VERSION}
-        COMPATIBILITY AnyNewerVersion
+        COMPATIBILITY SameMajorVersion
         ARCH_INDEPENDENT
     )
 

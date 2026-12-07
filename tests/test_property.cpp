@@ -1,7 +1,7 @@
-#include "extensions/cloneable.h"
-#include "extensions/property.h"
-#include "storage/heterogeneous_container.h"
-#include "synchronization/concurrent.h"
+#include "janecekvit/memory/cloneable.h"
+#include "janecekvit/storage/heterogeneous_container.h"
+#include "janecekvit/synchronization/concurrent.h"
+#include "janecekvit/utility/property.h"
 
 #include <future>
 #include <gtest/gtest.h>
@@ -36,7 +36,7 @@ struct SimpleValue
 
 struct PropertyHolder
 {
-	extensions::property<SimpleValue, PropertyHolder, PropertyHolder> Value;
+	utility::property<SimpleValue, PropertyHolder, PropertyHolder> Value;
 
 	PropertyHolder()
 		: Value(0)
@@ -53,12 +53,12 @@ struct PropertyHolder
 	{
 	}
 
-	PropertyHolder(const extensions::property<SimpleValue, PropertyHolder, PropertyHolder>& value)
+	PropertyHolder(const utility::property<SimpleValue, PropertyHolder, PropertyHolder>& value)
 		: Value(value)
 	{
 	}
 
-	PropertyHolder(extensions::property<SimpleValue, PropertyHolder, PropertyHolder>&& value)
+	PropertyHolder(utility::property<SimpleValue, PropertyHolder, PropertyHolder>&& value)
 		: Value(std::move(value))
 	{
 	}
@@ -114,23 +114,23 @@ TEST_F(test_property, TestPropertyConstruction)
 	SimpleValue intHolderMove(15);
 
 	// construction tests by value
-	extensions::property<SimpleValue> value(intHolder);
+	utility::property<SimpleValue> value(intHolder);
 	ASSERT_EQ(value->Value.size(), size_t(5));
 
-	const extensions::property<SimpleValue> valueConst(intHolderConst);
+	const utility::property<SimpleValue> valueConst(intHolderConst);
 	ASSERT_EQ(valueConst->Value.size(), size_t(10));
 
-	extensions::property<SimpleValue> valueMove(std::move(intHolderMove));
+	utility::property<SimpleValue> valueMove(std::move(intHolderMove));
 	ASSERT_EQ(valueMove->Value.size(), size_t(15));
 
 	// construction tests by property
-	extensions::property<SimpleValue> valueByProperty(value);
+	utility::property<SimpleValue> valueByProperty(value);
 	ASSERT_EQ(valueByProperty->Value.size(), size_t(5));
 
-	extensions::property<SimpleValue> valueByPropertyConst(valueConst);
+	utility::property<SimpleValue> valueByPropertyConst(valueConst);
 	ASSERT_EQ(valueByPropertyConst->Value.size(), size_t(10));
 
-	extensions::property<SimpleValue> valueByPropertyMove(std::move(valueMove));
+	utility::property<SimpleValue> valueByPropertyMove(std::move(valueMove));
 	ASSERT_EQ(valueByPropertyMove->Value.size(), size_t(15));
 }
 
@@ -167,9 +167,9 @@ TEST_F(test_property, TestPropertyAssign)
 	const SimpleValue intHolderConst(10);
 	SimpleValue intHolderMove(15);
 
-	auto value = extensions::property<SimpleValue>(intHolder);
-	const auto valueConst = extensions::property<SimpleValue>(intHolderConst);
-	auto valueMove = extensions::property<SimpleValue>(std::move(intHolderMove));
+	auto value = utility::property<SimpleValue>(intHolder);
+	const auto valueConst = utility::property<SimpleValue>(intHolderConst);
+	auto valueMove = utility::property<SimpleValue>(std::move(intHolderMove));
 
 	// construction tests by property
 	auto valueCopy = value;
@@ -205,13 +205,13 @@ TEST_F(test_property, TestPropertyAssignPrivate)
 TEST_F(test_property, TestPropertyUserDefinedConversions)
 {
 	// bool conversions
-	auto valueTrue = extensions::property<int>(5);
+	auto valueTrue = utility::property<int>(5);
 	ASSERT_TRUE(static_cast<bool>(valueTrue));
-	const auto valueFalse = extensions::property<int>(0);
+	const auto valueFalse = utility::property<int>(0);
 	ASSERT_FALSE(static_cast<bool>(valueFalse));
 
 	// user defined conversions
-	auto value = extensions::property<int>(10);
+	auto value = utility::property<int>(10);
 	const int intValueConst = value;
 	const int& intRefValueConst = value;
 	int& intRefValue = value;
@@ -225,7 +225,7 @@ TEST_F(test_property, TestPropertyUserDefinedConversions)
 
 TEST_F(test_property, TestPropertyContainersMethods)
 {
-	auto value = extensions::property<std::vector<int>>(5);
+	auto value = utility::property<std::vector<int>>(5);
 	ASSERT_EQ(value.size(), size_t(5));
 	ASSERT_EQ(*value.begin(), 0);
 	ASSERT_EQ(*std::prev(value.end()), 0);
@@ -233,7 +233,7 @@ TEST_F(test_property, TestPropertyContainersMethods)
 
 TEST_F(test_property, TestPropertyArrowOperator)
 {
-	auto property = extensions::property<std::vector<int>>(std::vector<int>(5));
+	auto property = utility::property<std::vector<int>>(std::vector<int>(5));
 	property->emplace_back(10);
 	ASSERT_EQ(property->size(), size_t(6));
 
@@ -256,12 +256,12 @@ TEST_F(test_property, TestPropertyArrowOperatorPrivate)
 TEST_F(test_property, TestPropertyArrowOperatorOnPointer)
 {
 	auto vector = new std::vector<int>(5);
-	auto clean = extensions::make_finally([&]
+	auto clean = utility::make_finally([&]
 		{
 			delete vector;
 		});
 
-	auto property = extensions::property<std::vector<int>*>(vector);
+	auto property = utility::property<std::vector<int>*>(vector);
 	property->emplace_back(10);
 	ASSERT_EQ(property->size(), size_t(6));
 
@@ -288,11 +288,11 @@ TEST_F(test_property, TestPropertyArrowOperatorOnPointerPrivate)
 			return Value.operator->();
 		}
 
-		extensions::property<std::vector<int>*, PropertyHolderPtr, PropertyHolderPtr> Value;
+		utility::property<std::vector<int>*, PropertyHolderPtr, PropertyHolderPtr> Value;
 	};
 
 	auto vector = new std::vector<int>(5);
-	auto clean = extensions::make_finally([&]
+	auto clean = utility::make_finally([&]
 		{
 			delete vector;
 		});
@@ -309,7 +309,7 @@ TEST_F(test_property, TestPropertyArrowOperatorOnPointerPrivate)
 TEST_F(test_property, TestPropertyAddressMethods)
 {
 	auto intPtr = std::make_shared<int>(5);
-	extensions::property<std::shared_ptr<int>> property(intPtr);
+	utility::property<std::shared_ptr<int>> property(intPtr);
 	ASSERT_TRUE(*&property == intPtr);
 
 	const auto propertyconst = property;
@@ -327,7 +327,7 @@ TEST_F(test_property, TestPropertyAddressMethodsPrivate)
 		{
 		}
 
-		extensions::property<std::shared_ptr<SimpleValue>, PropertyHolderPtr, PropertyHolderPtr> Value;
+		utility::property<std::shared_ptr<SimpleValue>, PropertyHolderPtr, PropertyHolderPtr> Value;
 
 		const std::shared_ptr<SimpleValue>* operator&() const
 		{
@@ -346,7 +346,7 @@ TEST_F(test_property, TestPropertyWithLambda)
 {
 	struct PropertyHolderLambda
 	{
-		extensions::property<int> Value;
+		utility::property<int> Value;
 
 		PropertyHolderLambda()
 			: Value([&]() -> const int&
@@ -377,7 +377,7 @@ TEST_F(test_property, TestPropertyWithLambdaPrivate)
 {
 	struct PropertyHolderLambda
 	{
-		extensions::property<int, PropertyHolderLambda, PropertyHolderLambda> Value;
+		utility::property<int, PropertyHolderLambda, PropertyHolderLambda> Value;
 
 		PropertyHolderLambda()
 			: Value([&]() -> const int&
@@ -417,7 +417,7 @@ TEST_F(test_property, TestPropertyWithLambdaPrivate)
 TEST_F(test_property, TestPropertyWithLambdaUserDefinedConversions)
 {
 	std::vector<int> hiddenValue(10);
-	extensions::property<std::vector<int>> property([&]() -> const std::vector<int>&
+	utility::property<std::vector<int>> property([&]() -> const std::vector<int>&
 		{
 			return hiddenValue;
 		},
@@ -444,7 +444,7 @@ TEST_F(test_property, TestPropertyWithLambdaUserDefinedConversions)
 TEST_F(test_property, TestPropertyCopyKeepsAccessors)
 {
 	int hiddenValue = 1;
-	extensions::property<int> source([&]() -> const int&
+	utility::property<int> source([&]() -> const int&
 		{
 			return hiddenValue;
 		},
@@ -457,7 +457,7 @@ TEST_F(test_property, TestPropertyCopyKeepsAccessors)
 	hiddenValue = 42;
 	ASSERT_EQ(42, static_cast<int>(copy));
 
-	extensions::property<int> assigned;
+	utility::property<int> assigned;
 	assigned = source;
 	hiddenValue = 7;
 	ASSERT_EQ(7, static_cast<int>(assigned));
@@ -465,13 +465,13 @@ TEST_F(test_property, TestPropertyCopyKeepsAccessors)
 
 TEST_F(test_property, TestPropertySetLvalueAndSetter)
 {
-	extensions::property<int> value(1);
+	utility::property<int> value(1);
 	int input = 5;
 	value.set(input);
 	ASSERT_EQ(5, static_cast<int>(value));
 
 	int captured = 0;
-	value.set(extensions::property<int>::setter([&captured](const int& newValue)
+	value.set(utility::property<int>::setter([&captured](const int& newValue)
 		{
 			captured = newValue;
 		}));

@@ -1,11 +1,10 @@
-#include "extensions/finally.h"
-#include "synchronization/concurrent.h"
+#include "janecekvit/framework.h"
 
 int main()
 {
 	janecekvit::synchronization::concurrent::vector<int> shared_numbers;
 	{
-		auto cleanup = janecekvit::extensions::make_finally([&]
+		auto cleanup = janecekvit::utility::make_finally([&]
 			{
 				shared_numbers.exclusive()->push_back(1);
 			});

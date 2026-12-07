@@ -1,6 +1,6 @@
-#include "extensions/extensions.h"
-#include "storage/resource_wrapper.h"
-#include "synchronization/concurrent.h"
+#include "janecekvit/storage/resource_wrapper.h"
+#include "janecekvit/synchronization/concurrent.h"
+#include "janecekvit/utility/container.h"
 
 #include <fstream>
 #include <future>
@@ -169,7 +169,7 @@ TEST_F(test_concurrent, TestConcurrentAccessScope)
 			},
 			std::out_of_range);
 
-		const int result = extensions::execute_on_container(container.concurrent().get(), 10, [&](const int& number)
+		const int result = utility::execute_on_container(container.concurrent().get(), 10, [&](const int& number)
 			{
 				return number;
 			});

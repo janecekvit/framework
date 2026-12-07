@@ -1,4 +1,4 @@
-#include "extensions/lazy.h"
+#include "janecekvit/utility/lazy.h"
 
 #include <gtest/gtest.h>
 
@@ -22,7 +22,7 @@ TEST_F(test_lazy, TestLazyAction)
 {
 	// value by capture
 	int result = 0;
-	auto lazy_action = extensions::lazy_action<void>([&]()
+	auto lazy_action = utility::lazy_action<void>([&]()
 		{
 			result = 5;
 		});
@@ -40,7 +40,7 @@ TEST_F(test_lazy, TestLazyActionReturnValue)
 	{
 		return result;
 	};
-	auto lazy_action = extensions::lazy_action<int>(std::move(lambda));
+	auto lazy_action = utility::lazy_action<int>(std::move(lambda));
 	ASSERT_EQ(result, 0);
 	result = 5;
 	ASSERT_EQ(lazy_action(), 5);
@@ -53,7 +53,7 @@ TEST_F(test_lazy, TestLazyActionParametersDefaultValues)
 	{
 		return i + j;
 	};
-	auto lazy_action = extensions::lazy_action<int, int, int>(std::move(lambda), 5, 6);
+	auto lazy_action = utility::lazy_action<int, int, int>(std::move(lambda), 5, 6);
 	ASSERT_EQ(lazy_action(), 11);
 }
 
@@ -64,7 +64,7 @@ TEST_F(test_lazy, TestLazyActionChangedValuesByParameter)
 	{
 		return i + j;
 	};
-	auto lazy_action = extensions::lazy_action<int, int, int>(std::move(lambda), 5, 6);
+	auto lazy_action = utility::lazy_action<int, int, int>(std::move(lambda), 5, 6);
 	ASSERT_EQ(lazy_action(5, 9), 14); // throw out old values
 }
 
@@ -72,7 +72,7 @@ TEST_F(test_lazy, TestLazyMethod)
 {
 	// value by capture
 	int result = 0;
-	auto lazy_action = extensions::lazy_action<void>([&]()
+	auto lazy_action = utility::lazy_action<void>([&]()
 		{
 			result = 5;
 		});
@@ -90,7 +90,7 @@ TEST_F(test_lazy, TestLazyMethodReturnValue)
 	{
 		return result;
 	};
-	auto lazy_action = extensions::make_lazy(std::move(lambda));
+	auto lazy_action = utility::make_lazy(std::move(lambda));
 	ASSERT_EQ(result, 0);
 	result = 5;
 	ASSERT_EQ(lazy_action(), 5);
@@ -103,7 +103,7 @@ TEST_F(test_lazy, TestLazyMethodParametersDefaultValues)
 	{
 		return i + j;
 	};
-	auto lazy_action = extensions::make_lazy(std::move(lambda), 5, 6);
+	auto lazy_action = utility::make_lazy(std::move(lambda), 5, 6);
 	ASSERT_EQ(lazy_action(), 11);
 }
 
@@ -114,7 +114,7 @@ TEST_F(test_lazy, TestLazyMethodChangedValuesByParameter)
 	{
 		return i + j;
 	};
-	auto lazy_action = extensions::make_lazy(std::move(lambda), 5, 6);
+	auto lazy_action = utility::make_lazy(std::move(lambda), 5, 6);
 	ASSERT_EQ(lazy_action(5, 9), 14); // throw out old values
 }
 
@@ -122,7 +122,7 @@ TEST_F(test_lazy, TestLazyLvalueArguments)
 {
 	int first = 1;
 	int second = 2;
-	auto action = extensions::make_lazy([](int a, int b)
+	auto action = utility::make_lazy([](int a, int b)
 		{
 			return a + b;
 		},

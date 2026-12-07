@@ -1,4 +1,4 @@
-#include "storage/resource_wrapper.h"
+#include "janecekvit/storage/resource_wrapper.h"
 
 #include <fstream>
 #include <gtest/gtest.h>

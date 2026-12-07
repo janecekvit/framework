@@ -1,4 +1,4 @@
-#include "synchronization/wait_for_multiple_signals.h"
+#include "janecekvit/synchronization/wait_for_multiple_signals.h"
 
 #include <chrono>
 #include <future>

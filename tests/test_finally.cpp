@@ -1,4 +1,4 @@
-#include "extensions/finally.h"
+#include "janecekvit/utility/finally.h"
 
 #include <gtest/gtest.h>
 
@@ -22,7 +22,7 @@ TEST_F(test_finally, TestFinallyAction)
 {
 	int result = 0;
 	{
-		auto finally = extensions::final_action([&]()
+		auto finally = utility::final_action([&]()
 			{
 				result = 5;
 			});
@@ -38,7 +38,7 @@ TEST_F(test_finally, TestFinallyActionWithException)
 	int result = 0;
 	bool bExceptionThrow = false;
 	{
-		auto finally = extensions::final_action([&]()
+		auto finally = utility::final_action([&]()
 			{
 				result = 5;
 				throw std::runtime_error("HH");
@@ -64,7 +64,7 @@ TEST_F(test_finally, TestFinallyMethod)
 {
 	int result = 0;
 	{
-		auto finally = extensions::make_finally([&]()
+		auto finally = utility::make_finally([&]()
 			{
 				result = 5;
 			});
@@ -80,7 +80,7 @@ TEST_F(test_finally, TestFinallyMethodWithException)
 	int result = 0;
 	bool bExceptionThrow = false;
 	{
-		auto finally = extensions::make_finally([&]()
+		auto finally = utility::make_finally([&]()
 			{
 				result = 5;
 				throw std::runtime_error("HH");
@@ -106,7 +106,7 @@ TEST_F(test_finally, TestFinallyNonStdException)
 {
 	int result = 0;
 	{
-		auto finally = extensions::make_finally([&]()
+		auto finally = utility::make_finally([&]()
 			{
 				result = 5;
 				throw 1;
@@ -131,7 +131,7 @@ TEST_F(test_finally, TestFinalActionNamedCallbacks)
 	};
 
 	{
-		extensions::final_action action(callback, onException);
+		utility::final_action action(callback, onException);
 	}
 
 	ASSERT_EQ(5, result);
@@ -140,7 +140,7 @@ TEST_F(test_finally, TestFinalActionNamedCallbacks)
 
 TEST_F(test_finally, TestFinalActionCannotBeDuplicated)
 {
-	using action_type = extensions::final_action<void (*)()>;
+	using action_type = utility::final_action<void (*)()>;
 
 	ASSERT_FALSE(std::is_copy_constructible_v<action_type>);
 	ASSERT_FALSE(std::is_copy_assignable_v<action_type>);
