@@ -1,518 +1,253 @@
-#include "janecekvit/storage/resource_wrapper.h"
 #include "janecekvit/synchronization/atomic_concurrent.h"
-#include "janecekvit/utility/container.h"
+#include "janecekvit/utility/finally.h"
 
-#include <exception>
-#include <fstream>
+#include <chrono>
 #include <future>
 #include <gtest/gtest.h>
-#include <iostream>
-#include <string>
+#include <latch>
+#include <stdexcept>
 #include <thread>
+#include <vector>
 
-#if defined(__experimental)
-
-using namespace janecekvit;
 using namespace janecekvit::synchronization;
 
 namespace framework_tests
 {
 namespace
 {
-constexpr size_t iteration_count = 500000;
+constexpr std::chrono::seconds wait_timeout(10);
 
-[[nodiscard]] std::unique_ptr<atomic_concurrent::unordered_map<int, int>> prepare_testing_data()
+template <class _Owner>
+concept opens_writer = requires(_Owner& owner) {
+	owner.writer();
+};
+
+template <class _Policy>
+::testing::AssertionResult concurrent_updates_keep_every_increment()
 {
-	auto container = std::make_unique<atomic_concurrent::unordered_map<int, int>>();
-	container->writer()->emplace(5, 5);
+	constexpr int thread_count = 8;
+	constexpr int increments_per_thread = 2000;
 
-	auto scope = container->writer();
-	scope->emplace(10, 10);
-	scope->emplace(15, 15);
+	atomic_concurrent::resource_owner<int, _Policy> counter(0);
+	std::latch start_gate(thread_count);
+	{
+		std::vector<std::jthread> workers;
+		workers.reserve(thread_count);
+		for (int worker_index = 0; worker_index < thread_count; worker_index++)
+		{
+			workers.emplace_back([&]()
+				{
+					start_gate.arrive_and_wait();
+					for (int increment = 0; increment < increments_per_thread; increment++)
+						counter.update([](int& value)
+							{
+								value++;
+							});
+				});
+		}
+	}
 
-	return container;
+	const int total = *counter.read();
+	if (total != thread_count * increments_per_thread)
+		return ::testing::AssertionFailure() << "total " << total << " instead of " << thread_count * increments_per_thread;
+
+	return ::testing::AssertionSuccess();
 }
 
-[[nodiscard]] std::unique_ptr<atomic_concurrent::resource_owner<int>> prepare_counter()
+template <class _Policy>
+::testing::AssertionResult throwing_update_publishes_nothing()
 {
-	auto container = std::make_unique<atomic_concurrent::resource_owner<int>>();
-	container->writer()--;
+	atomic_concurrent::resource_owner<std::vector<int>, _Policy> owner(std::vector<int>{ 1, 2 });
+	const auto before = owner.read();
 
-	auto scope = container->writer();
-	scope++;
-	scope++;
+	try
+	{
+		owner.update([](std::vector<int>& numbers)
+			{
+				numbers.emplace_back(3);
+				if (numbers.size() == 3)
+					throw std::runtime_error("rejected");
+			});
+		return ::testing::AssertionFailure() << "update did not rethrow";
+	}
+	catch (const std::runtime_error&)
+	{
+	}
 
-	return container;
+	if (owner.read() != before)
+		return ::testing::AssertionFailure() << "a throwing update published a new snapshot";
+
+	owner.update([](std::vector<int>& numbers)
+		{
+			numbers.emplace_back(4);
+		});
+	if (*owner.read() != std::vector<int>{ 1, 2, 4 })
+		return ::testing::AssertionFailure() << "the owner did not accept an update after a throwing one";
+
+	return ::testing::AssertionSuccess();
 }
+
+class writer_on_unwind
+{
+public:
+	explicit writer_on_unwind(atomic_concurrent::resource_owner<int>& owner)
+		: _owner(owner)
+	{
+	}
+
+	writer_on_unwind(const writer_on_unwind&) = delete;
+	writer_on_unwind(writer_on_unwind&&) = delete;
+	writer_on_unwind& operator=(const writer_on_unwind&) = delete;
+	writer_on_unwind& operator=(writer_on_unwind&&) = delete;
+
+	~writer_on_unwind()
+	{
+		auto handle = _owner.writer();
+		*handle = 7;
+	}
+
+private:
+	atomic_concurrent::resource_owner<int>& _owner;
+};
 } // namespace
 
 class test_atomic_concurrent : public ::testing::Test
 {
 };
 
-TEST_F(test_atomic_concurrent, TestContainerAliases)
+TEST_F(test_atomic_concurrent, ReaderKeepsItsSnapshotAfterUpdate)
 {
-	auto uset = atomic_concurrent::unordered_set<int>();
-	auto umultiset = atomic_concurrent::unordered_multiset<int>();
-	auto umap = atomic_concurrent::unordered_map<int, int>();
-	auto umultimap = atomic_concurrent::unordered_multimap<int, int>();
-	auto set = atomic_concurrent::set<int>();
-	auto multiset = atomic_concurrent::multiset<int>();
-	auto map = atomic_concurrent::map<int, int>();
-	auto multimap = atomic_concurrent::multimap<int, int>();
-	auto list = atomic_concurrent::list<int>();
-	auto vector = atomic_concurrent::vector<int>();
-	auto stack = atomic_concurrent::stack<int>();
-	auto queue = atomic_concurrent::queue<int>();
-	auto functor = atomic_concurrent::functor<int()>();
+	atomic_concurrent::vector<int> owner(std::vector<int>{ 1, 2, 3 });
+	const auto snapshot = owner.read();
 
-	atomic_concurrent::resource_owner<std::array<int, 4>> array_owner;
-	auto size = array_owner.writer().size();
-	ASSERT_EQ(size, 4);
-}
-
-TEST_F(test_atomic_concurrent, TestWriterAccessDirect)
-{
-	atomic_concurrent::unordered_map<int, int> container;
-	container.writer()->emplace(5, 5);
-	ASSERT_EQ(container.writer()->at(5), 5);
-}
-
-TEST_F(test_atomic_concurrent, TestWriterAccessScope)
-{
-	auto&& container = prepare_testing_data();
-
-	{
-		ASSERT_TRUE(container->is_writer_free());
-
-		auto optional_scope = container->try_to_acquire_writer();
-		ASSERT_TRUE(optional_scope.has_value());
-
-		ASSERT_FALSE(container->is_writer_free());
-
-		auto scope = std::move(optional_scope.value());
-		scope[5] = 10;
-		scope[10] = 15;
-		scope[15] = 20;
-	}
-
-	auto scope = container->writer();
-
-	ASSERT_EQ(scope->at(5), 10);
-	ASSERT_EQ(scope->at(10), 15);
-	ASSERT_EQ(scope->at(15), 20);
-	ASSERT_THROW(
+	owner.update([](std::vector<int>& numbers)
 		{
-			std::ignore = scope->at(20);
-		},
-		std::out_of_range);
-}
-
-TEST_F(test_atomic_concurrent, TestWriterAccessMultipleThreads)
-{
-	auto&& container = prepare_counter();
-	ASSERT_EQ(static_cast<int>(container->writer()), 1);
-	auto thread1 = std::jthread([&]()
-		{
-			for (size_t i = 0; i < iteration_count; i++)
-			{
-				auto&& writer = container->writer();
-				writer++;
-			}
+			numbers.emplace_back(4);
 		});
 
-	auto thread2 = std::jthread([&]()
+	ASSERT_EQ(*snapshot, (std::vector<int>{ 1, 2, 3 }));
+	ASSERT_EQ(*owner.read(), (std::vector<int>{ 1, 2, 3, 4 }));
+}
+
+TEST_F(test_atomic_concurrent, UpdateReturnsThePublishedSnapshot)
+{
+	atomic_concurrent::resource_owner<int, atomic_concurrent::optimistic> owner(5);
+
+	const auto published = owner.update([](int& value)
 		{
-			for (size_t i = 0; i < iteration_count; i++)
-			{
-				auto&& writer = container->writer();
-				writer++;
-			}
+			value *= 2;
 		});
 
-	thread1.join();
-	thread2.join();
-	ASSERT_EQ(static_cast<int>(iteration_count) * 2 + 1, static_cast<int>(container->writer()));
+	ASSERT_EQ(published, owner.read());
+	ASSERT_EQ(*published, 10);
 }
 
-TEST_F(test_atomic_concurrent, TestReaderAccessDirect)
+TEST_F(test_atomic_concurrent, SingleWriterUpdatesKeepEveryIncrement)
 {
-	auto&& container = prepare_testing_data();
-
-	ASSERT_EQ(container->reader()->at(5), 5);
-	ASSERT_EQ(container->reader()->at(10), 10);
+	ASSERT_TRUE(concurrent_updates_keep_every_increment<atomic_concurrent::single_writer>());
 }
 
-TEST_F(test_atomic_concurrent, TestReaderAccessScope)
+TEST_F(test_atomic_concurrent, OptimisticUpdatesKeepEveryIncrement)
 {
-	auto&& container = prepare_testing_data();
+	ASSERT_TRUE(concurrent_updates_keep_every_increment<atomic_concurrent::optimistic>());
+}
+
+TEST_F(test_atomic_concurrent, SingleWriterThrowingUpdatePublishesNothing)
+{
+	ASSERT_TRUE(throwing_update_publishes_nothing<atomic_concurrent::single_writer>());
+}
+
+TEST_F(test_atomic_concurrent, OptimisticThrowingUpdatePublishesNothing)
+{
+	ASSERT_TRUE(throwing_update_publishes_nothing<atomic_concurrent::optimistic>());
+}
+
+TEST_F(test_atomic_concurrent, WriterPublishesOnScopeExit)
+{
+	atomic_concurrent::unordered_map<int, int> owner;
+	const auto before = owner.read();
 	{
-		auto scope = container->reader();
-		auto scope2 = container->reader();
-		auto scope3 = container->reader();
-
-		ASSERT_EQ(scope->at(5), 5);
-		ASSERT_EQ(scope->at(10), 10);
-		ASSERT_EQ(scope->at(15), 15);
-		ASSERT_THROW(
-			{
-				std::ignore = scope->at(20);
-			},
-			std::out_of_range);
-
-		ASSERT_EQ(scope2->at(5), 5);
-		ASSERT_EQ(scope2->at(10), 10);
-		ASSERT_EQ(scope2->at(15), 15);
-		ASSERT_THROW(
-			{
-				std::ignore = scope2->at(20);
-			},
-			std::out_of_range);
-		ASSERT_EQ(scope3->at(5), 5);
-		ASSERT_EQ(scope3->at(10), 10);
-		ASSERT_EQ(scope3->at(15), 15);
-		ASSERT_THROW(
-			{
-				std::ignore = scope3->at(20);
-			},
-			std::out_of_range);
-
-		const int result = utility::execute_on_container(container->reader().get(), 10, [&](const int& number)
-			{
-				return number;
-			});
-
-		ASSERT_EQ(result, 10);
+		auto handle = owner.writer();
+		handle->emplace(1, 10);
+		handle->emplace(2, 20);
+		ASSERT_TRUE(owner.read()->empty());
 	}
 
-	{
-		auto first_access = container->reader();
-		ASSERT_EQ(container->reader()->at(10), 10);
-		auto second_access = container->reader();
-	}
+	ASSERT_TRUE(before->empty());
+	ASSERT_EQ(owner.read()->size(), 2u);
+	ASSERT_EQ(owner.read()->at(2), 20);
 }
 
-TEST_F(test_atomic_concurrent, TestReaderAccessMultipleThreads)
+TEST_F(test_atomic_concurrent, WriterDiscardsCopyWhenExceptionUnwinds)
 {
-	auto&& container = prepare_counter();
-	ASSERT_EQ(static_cast<int>(container->reader()), 1);
-	auto thread1 = std::jthread([&]()
+	atomic_concurrent::resource_owner<int> owner(1);
+
+	ASSERT_THROW(
 		{
-			for (size_t i = 0; i < iteration_count; i++)
-			{
-				auto&& reader = container->reader();
-				[[maybe_unused]] int value = reader;
-			}
+			auto handle = owner.writer();
+			*handle = 2;
+			throw std::runtime_error("abandon the edit");
+		},
+		std::runtime_error);
+
+	ASSERT_EQ(*owner.read(), 1);
+	owner.update([](int& value)
+		{
+			value = 3;
+		});
+	ASSERT_EQ(*owner.read(), 3);
+}
+
+TEST_F(test_atomic_concurrent, WriterOpenedDuringUnwindingPublishesOnNormalExit)
+{
+	atomic_concurrent::resource_owner<int> owner(1);
+
+	ASSERT_THROW(
+		{
+			writer_on_unwind unwinding_guard(owner);
+			throw std::runtime_error("unwind");
+		},
+		std::runtime_error);
+
+	ASSERT_EQ(*owner.read(), 7);
+}
+
+TEST_F(test_atomic_concurrent, ReaderProceedsWhileWriterHandleIsHeld)
+{
+	atomic_concurrent::resource_owner<int> owner(1);
+	std::promise<void> writer_opened;
+	auto writer_opened_future = writer_opened.get_future();
+	std::latch release_writer(1);
+
+	std::jthread writer_thread([&]()
+		{
+			auto handle = owner.writer();
+			*handle = 2;
+			writer_opened.set_value();
+			release_writer.wait();
+		});
+	std::future<int> reader_result;
+	auto release_guard = janecekvit::utility::make_finally([&]()
+		{
+			release_writer.count_down();
 		});
 
-	auto thread2 = std::jthread([&]()
+	ASSERT_EQ(writer_opened_future.wait_for(wait_timeout), std::future_status::ready);
+	reader_result = std::async(std::launch::async, [&]()
 		{
-			[[maybe_unused]] auto&& outer_reader = container->reader();
-			for (size_t i = 0; i < iteration_count; i++)
-			{
-				[[maybe_unused]] auto&& reader = container->reader();
-			}
+			return *owner.read();
 		});
-
-	thread1.join();
-	thread2.join();
-	ASSERT_EQ(static_cast<int>(container->reader()), 1);
+	ASSERT_EQ(reader_result.wait_for(wait_timeout), std::future_status::ready);
+	ASSERT_EQ(reader_result.get(), 1);
 }
 
-TEST_F(test_atomic_concurrent, TestIterators)
+TEST_F(test_atomic_concurrent, OnlySingleWriterOpensWriterHandle)
 {
-	auto&& container = prepare_testing_data();
-	auto begin = container->writer()->begin();
-	auto end = container->writer()->end();
-	auto size = container->writer()->size();
+	using single_writer_owner = atomic_concurrent::resource_owner<int, atomic_concurrent::single_writer>;
+	using optimistic_owner = atomic_concurrent::resource_owner<int, atomic_concurrent::optimistic>;
 
-	ASSERT_EQ(size, 3);
-	ASSERT_NE(begin, end);
-	container->writer()->emplace(20, 20);
-
-	auto const_begin = container->reader()->begin();
-	auto const_end = container->reader()->end();
-	size = container->reader()->size();
-	ASSERT_NE(const_begin, const_end);
-	ASSERT_EQ(size, 4);
-
-	{
-		auto scope_begin = container->writer()->begin();
-		scope_begin->second++;
-		ASSERT_EQ(scope_begin->second, 6);
-	}
-}
-
-TEST_F(test_atomic_concurrent, TestRangeLoop)
-{
-	int result = 0;
-	auto&& container = prepare_testing_data();
-
-	for (auto&& item : container->writer())
-	{
-		result += 5;
-		ASSERT_EQ(item.first, result);
-	}
-
-	result = 0;
-	for (auto&& item : container->reader())
-	{
-		result += 5;
-		ASSERT_EQ(item.first, result);
-	}
-}
-
-TEST_F(test_atomic_concurrent, TestWriterAccessSynchroAsync)
-{
-	auto&& container = prepare_testing_data();
-
-	std::promise<void> promise;
-	auto future = promise.get_future();
-
-	auto async_task = std::async(std::launch::async, [&]()
-		{
-			int expected_value = 5;
-			for (auto&& item : container->writer())
-			{
-				ASSERT_EQ(item.second, expected_value);
-				expected_value += 5;
-				item.second += 1;
-			}
-			promise.set_value();
-		});
-
-	ASSERT_EQ(future.wait_for(std::chrono::seconds(10)), std::future_status::ready);
-
-	int expected_value = 6;
-	for (auto&& item : container->writer())
-	{
-		ASSERT_EQ(item.second, expected_value);
-		expected_value += 5;
-		item.second -= 1;
-	}
-
-	async_task.get();
-}
-
-TEST_F(test_atomic_concurrent, TestIndexOperator)
-{
-	auto&& container = atomic_concurrent::vector<int>();
-
-	{
-		auto scope = container.writer();
-		ASSERT_THROW(
-			{
-				[[maybe_unused]] auto result = scope->at(20);
-			},
-			std::out_of_range);
-
-		scope->resize(5);
-		scope[0] = 25;
-	}
-
-	{
-		auto scope = container.reader();
-		ASSERT_EQ(scope[0], 25);
-	}
-}
-
-TEST_F(test_atomic_concurrent, TestFunctionCallOperator)
-{
-	auto&& container = prepare_testing_data();
-	{
-		auto scope = container->writer();
-		scope().emplace(30, 30);
-		scope().emplace(35, 35);
-
-		ASSERT_EQ(scope[30], 30);
-		ASSERT_EQ(scope[35], 35);
-	}
-
-	{
-		auto scope = container->reader();
-		auto scope2 = container->reader();
-		ASSERT_EQ(scope().at(30), 30);
-		ASSERT_EQ(scope2().at(35), 35);
-	}
-}
-
-TEST_F(test_atomic_concurrent, TestSwapSemantics)
-{
-	auto&& container = prepare_testing_data();
-
-	std::unordered_map<int, int> other_container;
-	other_container.emplace(30, 30);
-	other_container.emplace(35, 35);
-
-	auto scope = container->writer();
-	scope.swap(other_container);
-
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = scope->at(5);
-		},
-		std::out_of_range);
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = scope->at(10);
-		},
-		std::out_of_range);
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = scope->at(15);
-		},
-		std::out_of_range);
-	ASSERT_EQ(scope[30], 30);
-	ASSERT_EQ(scope[35], 35);
-
-	ASSERT_EQ(other_container[5], 5);
-	ASSERT_EQ(other_container[10], 10);
-	ASSERT_EQ(other_container[15], 15);
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = other_container.at(30);
-		},
-		std::out_of_range);
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = other_container.at(35);
-		},
-		std::out_of_range);
-}
-
-TEST_F(test_atomic_concurrent, TestMoveSemantics)
-{
-	auto&& container = prepare_testing_data();
-	auto&& scope = container->writer();
-	auto other_container = scope.move();
-
-	ASSERT_EQ(scope.size(), 0);
-	ASSERT_EQ(other_container[5], 5);
-	ASSERT_EQ(other_container[10], 10);
-	ASSERT_EQ(other_container[15], 15);
-}
-
-TEST_F(test_atomic_concurrent, TestSetSemantics)
-{
-	auto&& container = prepare_testing_data();
-
-	std::unordered_map<int, int> other_container;
-	other_container.emplace(30, 30);
-	other_container.emplace(35, 35);
-
-	auto scope = container->writer();
-	scope.set(std::move(other_container));
-
-	ASSERT_EQ(scope[30], 30);
-	ASSERT_EQ(scope[35], 35);
-
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = scope->at(5);
-		},
-		std::out_of_range);
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = scope->at(10);
-		},
-		std::out_of_range);
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = scope->at(15);
-		},
-		std::out_of_range);
-
-	ASSERT_EQ(other_container.size(), 0);
-}
-
-TEST_F(test_atomic_concurrent, TestGetSemantics)
-{
-	auto&& container = prepare_testing_data();
-	{
-		auto scope = container->writer();
-		scope.get().emplace(30, 30);
-		scope.get().emplace(35, 35);
-
-		ASSERT_EQ(scope[30], 30);
-		ASSERT_EQ(scope[35], 35);
-	}
-
-	{
-		auto scope = container->reader();
-		auto scope2 = container->reader();
-		ASSERT_EQ(scope.get().at(30), 30);
-		ASSERT_EQ(scope2.get().at(35), 35);
-	}
-}
-
-TEST_F(test_atomic_concurrent, TestUserDefinedConversion)
-{
-	int call_count = 0;
-	auto&& container = prepare_testing_data();
-	auto take_mutable = [&](std::unordered_map<int, int>&)
-	{
-		call_count++;
-	};
-
-	auto take_const = [&](const std::unordered_map<int, int>&)
-	{
-		call_count++;
-	};
-
-	take_mutable(container->writer());
-	take_const(container->writer());
-	static_assert(!std::is_convertible_v<decltype(container->reader()), std::unordered_map<int, int>&>);
-	take_const(container->reader());
-
-	ASSERT_EQ(call_count, 3);
-}
-
-TEST_F(test_atomic_concurrent, TestFunctor)
-{
-	int call_count = 0;
-	atomic_concurrent::functor<void()> counting_functor = std::function<void()>([&]()
-		{
-			call_count++;
-		});
-
-	counting_functor.writer().get()();
-	counting_functor.writer().get()();
-	counting_functor.reader().get()();
-
-	ASSERT_EQ(3, call_count);
-}
-
-TEST_F(test_atomic_concurrent, TestConcurrentConstraints)
-{
-	atomic_concurrent::list<int> numbers = std::list<int>{
-		1,
-		2,
-		3,
-		4,
-		5
-	};
-}
-
-TEST_F(test_atomic_concurrent, FetchAdd)
-{
-	constexpr size_t loop_count = 500000;
-	auto&& counter = std::atomic<size_t>(0);
-	auto thread1 = std::jthread([&]()
-		{
-			for (size_t i = 0; i < loop_count; i++)
-				counter++;
-		});
-
-	auto thread2 = std::jthread([&]()
-		{
-			for (size_t i = 0; i < loop_count; i++)
-				counter++;
-		});
-	thread1.join();
-	thread2.join();
-	ASSERT_EQ(loop_count * 2, counter.load());
+	ASSERT_TRUE(opens_writer<single_writer_owner>);
+	ASSERT_FALSE(opens_writer<optimistic_owner>);
 }
 
 } // namespace framework_tests
-
-#endif

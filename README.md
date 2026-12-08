@@ -27,6 +27,7 @@ This project provides a set of modern C++ utilities, including custom exception 
 	- [Resource Wrapper](#resource-wrapper)
   - [Synchronization primitives](#synchronization-primitives)
 	- [Concurrent Data Structures](#concurrent-data-structures)
+	- [Copy-on-Write Snapshots](#copy-on-write-snapshots)
 	- [Lock-owner Mechanisms](#lock-owner-mechanisms)
 	- [Signalization](#signalization)
 	- [Wait for Multiple Signals](#wait-for-multiple-signals)
@@ -134,7 +135,7 @@ Version 2.0.0 moves every header and some names, with no forwarding headers. Rep
 | `storage/heterogeneous_container.h` | `janecekvit::storage::heterogeneous_container` | `janecekvit/storage/heterogeneous_container.h` | unchanged |
 | `storage/parameter_pack.h` | `janecekvit::storage::*` | `janecekvit/storage/parameter_pack.h` | unchanged |
 | `storage/resource_wrapper.h` | `janecekvit::storage::*` | `janecekvit/storage/resource_wrapper.h` | unchanged |
-| `synchronization/atomic_concurrent.h` | `janecekvit::experimental::synchronization::atomic_concurrent::*` | `janecekvit/synchronization/atomic_concurrent.h` | `janecekvit::synchronization::atomic_concurrent::*` (still compiled only with `__experimental` defined) |
+| `synchronization/atomic_concurrent.h` | `janecekvit::experimental::synchronization::atomic_concurrent::*` | `janecekvit/synchronization/atomic_concurrent.h` | `janecekvit::synchronization::atomic_concurrent::*`, rebuilt as a copy-on-write snapshot owner (see [Copy-on-Write Snapshots](#copy-on-write-snapshots)); no longer behind `__experimental` |
 | `synchronization/concurrent.h` | `janecekvit::synchronization::concurrent::*` | `janecekvit/synchronization/concurrent.h` | unchanged |
 | `synchronization/lock_owner.h` | `janecekvit::synchronization::*` | `janecekvit/synchronization/lock_owner.h` | unchanged |
 | `synchronization/signal.h` | `janecekvit::synchronization::*` | `janecekvit/synchronization/signal.h` | unchanged |
@@ -826,6 +827,47 @@ concurrent::resource_owner_runtime<std::unordered_map<int, int>> resourceMap;
 // Disable tracking and clear logging
 lock_tracking_runtime::disable_tracking();
 lock_tracking_runtime::clear_logging_callback();
+```
+
+#### Copy-on-Write Snapshots
+The header `janecekvit/synchronization/atomic_concurrent.h` provides `atomic_concurrent::resource_owner<T, WritePolicy>`, an owner for read-mostly data. Readers never wait for a writer's work: `read()` returns a `std::shared_ptr<const T>` snapshot that stays unchanged for as long as the reader holds it. Every write copies the whole `T`, edits the copy and publishes it as the new snapshot.
+
+- **`single_writer`** (default): writers are serialized by a mutex. Write through the RAII handle `writer()`, which publishes its copy when it leaves its scope, but not when an exception unwinds the scope, or through `update(callable)`.
+- **`optimistic`**: many writers, only through `update(callable)`. Each attempt copies the current snapshot, applies the callable and publishes with a compare-and-swap; on a conflict it retries on the newer snapshot, so no update is lost. The callable may run more than once and must have no side effects. `writer()` does not compile for this policy.
+- Publication uses `std::atomic<std::shared_ptr<const T>>` where the standard library has it (`JANECEKVIT_HAS_ATOMIC_SHARED_PTR`), otherwise a short internal mutex around the pointer (libc++). Neither is lock-free on MSVC, libstdc++ or libc++: a read is a very short critical section around the reference count and the pointer swap, never a wait for a writer's copy or callable.
+- A write costs a full copy of `T`, so the owner pays off when reads dominate and `T` is small or rarely written. For a large `T` written often, `concurrent::resource_owner` (a shared mutex) stays cheaper.
+
+```cpp
+#include "janecekvit/synchronization/atomic_concurrent.h"
+#include <iostream>
+#include <string>
+#include <unordered_map>
+
+using namespace janecekvit::synchronization;
+
+atomic_concurrent::unordered_map<std::string, int> settings;
+
+// Writer handle: the edits become visible together when the scope ends
+{
+	auto handle = settings.writer();
+	handle->emplace("timeout", 30);
+	handle->emplace("retries", 3);
+}
+
+// Reader: a consistent snapshot, unaffected by later writes
+auto snapshot = settings.read();
+settings.update([](std::unordered_map<std::string, int>& values)
+	{
+		values["timeout"] = 60;
+	});
+std::cout << snapshot->at("timeout") << " " << settings.read()->at("timeout") << std::endl; // 30 60
+
+// Many writers without a writer lock
+atomic_concurrent::resource_owner<int, atomic_concurrent::optimistic> counter(0);
+counter.update([](int& value)
+	{
+		value++;
+	});
 ```
 
 #### Lock-owner Mechanisms
