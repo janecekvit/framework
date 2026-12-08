@@ -6,7 +6,7 @@
 namespace janecekvit::utility
 {
 /// <summary>
-/// Hash compute mechanism used to provide unique hash from set of input values
+/// The std::hash of value; ends the recursion of the variadic overload.
 /// </summary>
 template <class _T>
 constexpr size_t hash_combine(const _T& value)
@@ -15,7 +15,7 @@ constexpr size_t hash_combine(const _T& value)
 }
 
 /// <summary>
-/// Hash compute mechanism used to provide unique hash from set of input values
+/// Combines the std::hash values of all arguments into one hash, in the manner of boost::hash_combine; the order of the arguments matters.
 /// </summary>
 template <class _T, class... _Args>
 constexpr size_t hash_combine(const _T& value, const _Args&... args)

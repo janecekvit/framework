@@ -1,5 +1,4 @@
 #include <gtest/gtest.h>
-
 #define __legacy
 #include "janecekvit/storage/parameter_pack.h"
 
@@ -23,7 +22,6 @@ class derived : public virtual interface
 public:
 	derived() = default;
 	virtual ~derived() = default;
-
 	virtual int do_something() final override
 	{
 		return 1111;
@@ -36,7 +34,6 @@ protected:
 	void SetUp() override
 	{
 	}
-
 	void TearDown() override
 	{
 	}
@@ -55,7 +52,6 @@ TEST_F(test_parameter_pack, TestParameterPackCxx17)
 	ASSERT_EQ(iNumber2, 333);
 	ASSERT_EQ(*pNumber, *intPtr);
 	ASSERT_EQ(777, *pShared);
-
 	delete intPtr;
 }
 
@@ -77,15 +73,11 @@ TEST_F(test_parameter_pack, TestParameterPackCxx11)
 	ASSERT_EQ(iNumber2, 333);
 	ASSERT_EQ(*pNumber, *intPtr);
 	ASSERT_EQ(777, *pShared);
-
 	delete intPtr;
 }
 
 TEST_F(test_parameter_pack, TestNestedParameterPack)
 {
-	// This test verifies that copy/move constructors prevent infinite recursion
-	// when parameter_pack is passed to another parameter_pack constructor
-
 	auto pack1 = storage::parameter_pack(42, "hello"s, 3.14);
 	ASSERT_EQ(pack1.size(), 3);
 
@@ -96,7 +88,6 @@ TEST_F(test_parameter_pack, TestNestedParameterPack)
 	auto pack3 = storage::parameter_pack(std::move(temp));
 	ASSERT_EQ(pack3.size(), 2);
 
-	// verify that pack still contains original values
 	auto&& [val1, val2, val3] = pack1.get_pack<int, std::string, double>();
 	ASSERT_EQ(val1, 42);
 	ASSERT_EQ(val2, "hello"s);
@@ -129,6 +120,7 @@ TEST_F(test_parameter_pack, TestParameterPackCopySemantics)
 	ASSERT_EQ(b, 20);
 	ASSERT_EQ(c, 30);
 }
+
 TEST_F(test_parameter_pack, TestParameterPackCopyMoveSemantics)
 {
 	auto pack3 = storage::parameter_pack("test"s, 99);
@@ -140,4 +132,5 @@ TEST_F(test_parameter_pack, TestParameterPackCopyMoveSemantics)
 	ASSERT_EQ(str, "test"s);
 	ASSERT_EQ(num, 99);
 }
+
 } // namespace framework_tests

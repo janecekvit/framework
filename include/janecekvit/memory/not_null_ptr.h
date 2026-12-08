@@ -13,7 +13,7 @@ namespace janecekvit::memory
 {
 
 /// <summary>
-/// Tag for an owning raw pointer in not_null_ptr, the last copy deletes it by std::default_delete
+/// Tag for an owning raw pointer in not_null_ptr: the last copy deletes it by std::default_delete.
 /// </summary>
 struct owning_t
 {
@@ -23,7 +23,7 @@ struct owning_t
 inline constexpr owning_t owning{};
 
 /// <summary>
-/// Tag for a non-owning raw pointer in not_null_ptr, the pointer is never deleted
+/// Tag for a non-owning raw pointer in not_null_ptr: the pointer is never deleted.
 /// </summary>
 struct non_owning_t
 {
@@ -33,10 +33,9 @@ struct non_owning_t
 inline constexpr non_owning_t non_owning{};
 
 /// <summary>
-/// A wrapper that ensures a pointer is never null
-/// A raw pointer states its ownership by memory::owning, memory::non_owning, nullptr or a custom deleter
+/// Raw or smart pointer that is never null.
+/// A raw pointer states its ownership by memory::owning, memory::non_owning, nullptr or a custom deleter.
 /// </summary>
-/// <typeparam name="T">The pointer type to wrap (raw pointer or smart pointer)</typeparam>
 template <constraints::pointer_type _Type>
 class [[nodiscard]] not_null_ptr
 {
@@ -170,7 +169,6 @@ private:
 	deleter_type _deleter;
 };
 
-// Deduction guide
 template <typename _Type>
 not_null_ptr(_Type) -> not_null_ptr<_Type>;
 

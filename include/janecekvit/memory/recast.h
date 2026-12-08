@@ -10,12 +10,9 @@
 namespace janecekvit::memory
 {
 /// <summary>
-/// Method cast the _From type in std::unique_ptr to their inherited forms
+/// Moves the ownership of the object to a std::unique_ptr of its base or derived type.
+/// Throws std::bad_cast when the object is not a _To; item then keeps the object.
 /// </summary>
-/// <typeparam name="_From">The type of the original pointer</typeparam>
-/// <typeparam name="_To">The type of the target pointer</typeparam>
-/// <param name="item">The unique pointer to be re-casted</param>
-/// <returns>returns the re-casted memory-safe pointer</returns>
 template <class _From, class _To>
 [[nodiscard]] constexpr std::unique_ptr<_To> recast(std::unique_ptr<_From>&& item)
 	requires(std::derived_from<_To, _From> || std::derived_from<_From, _To>) && (!std::is_same_v<_From, _To>)

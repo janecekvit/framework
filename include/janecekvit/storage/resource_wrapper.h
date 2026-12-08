@@ -18,23 +18,13 @@ Purpose:	header file contains RAII pattern
 
 namespace janecekvit::storage
 {
-/// <summary>
-/// The wrapper implemented own deleter that gains functionality to release all used resources correctly.
-/// Ensure that deleter's body can be called multiple times to handle deallocations of the same resource in case of CopyConstructible methods of this wrapper are used.
-/// Exceptions thrown by the deleter are caught; std::exception based ones are passed to the optional exception callback.
-/// </summary>
-/// <example>
-/// <code>
-/// auto oWrapperFile = resource_wrapper<std::fstream>(std::fstream("Test", std::ios::binary), [](std::fstream& i)
-/// {
-///		i.close();
-/// });
-///	bool open = oWrapperFile->is_open();
-/// </code>
-/// </example>
 template <typename _Type>
 concept is_default_exception_callback = std::is_same_v<_Type, constraints::default_exception_callback>;
 
+/// <summary>
+/// RAII wrapper that runs the deleter on the resource when the last copy of the wrapper releases it.
+/// Deleter exceptions are swallowed; std::exception based ones go to the optional exception callback.
+/// </summary>
 template <class _Resource, class _ResourceDeleter = std::function<void(_Resource&)>, class _ExceptionCallback = constraints::default_exception_callback>
 class resource_wrapper
 {

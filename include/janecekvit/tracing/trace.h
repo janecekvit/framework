@@ -16,6 +16,9 @@
 namespace janecekvit::tracing
 {
 
+/// <summary>
+/// Formatted trace message with its priority, the calling thread and the call site.
+/// </summary>
 template <constraints::format_outout _FmtOutput, constraints::enum_type _Enum, constraints::format_view _Fmt, class... _Args>
 class trace_event
 {
@@ -24,7 +27,6 @@ public:
 		: _priority(priority)
 		, _thread(thread)
 		, _srcl(srcl)
-
 	{
 		try
 		{
@@ -101,7 +103,7 @@ private:
 };
 
 /// <summary>
-/// User-defined deduction guide CTAD for trace_event using std::string as input format.
+/// Deduces a std::string trace_event from a narrow format string.
 /// </summary>
 template <constraints::enum_type _Enum, constraints::format_view _Fmt, class... _Args>
 	requires constraints::format_string_view<_Fmt>
@@ -109,19 +111,22 @@ trace_event(_Enum, _Fmt&&, _Args&&...)
 	-> trace_event<std::string, _Enum, _Fmt, _Args...>;
 
 /// <summary>
-/// User-defined deduction guide CTAD for trace_event using std::wstring as input format.
+/// Deduces a std::wstring trace_event from a wide format string.
 /// </summary>
 template <constraints::enum_type _Enum, constraints::format_view _Fmt, class... _Args>
 	requires constraints::format_wstring_view<_Fmt>
 trace_event(_Enum, _Fmt&&, _Args&&...)
 	-> trace_event<std::wstring, _Enum, _Fmt, _Args...>;
 
+/// <summary>
+/// Thread-safe queue of trace events; consumers take them in the order they were created.
+/// </summary>
 template <constraints::format_outout _Data, constraints::enum_type _Enum>
 class trace
 {
 public:
 	/// <summary>
-	/// Trace event returned by get_next_trace, get_next_trace_wait and get_next_trace_wait_for
+	/// Trace event returned by get_next_trace, get_next_trace_wait and get_next_trace_wait_for.
 	/// </summary>
 	class event
 	{

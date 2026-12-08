@@ -7,9 +7,8 @@ namespace janecekvit::utility
 {
 
 /// <summary>
-/// final_action implements finally semantics in C++.
-/// Use it to release correctly resource when scope ends.
-/// When custom exception callback is set, exceptions can be cached during object's destruction
+/// Calls the callback when the scope ends. The destructor swallows every exception the callback throws;
+/// a std::exception goes to the exception callback first when one is set.
 /// </summary>
 template <std::invocable _F, class _E = constraints::default_exception_callback>
 class [[nodiscard]] final_action final
@@ -53,23 +52,17 @@ private:
 	const _E _exception_callback{};
 };
 
-///// <summary>
-///// User defined deduction guide CTAD for final_action using default exception callback
-///// </summary>
 template <std::invocable _F>
 final_action(_F&&)
 	-> final_action<_F, constraints::default_exception_callback>;
 
-///// <summary>
-///// User-defined deduction guide CTAD for final_action using custom exception callback
-///// </summary>
 template <std::invocable _F, class _E>
 	requires std::invocable<_E, const std::exception&>
 final_action(_F&&, _E&&)
 	-> final_action<_F, _E>;
 
 /// <summary>
-/// make_finally wraps final_action to easily call it
+/// Creates a final_action that calls callback when the scope ends.
 /// </summary>
 template <std::invocable _F>
 [[nodiscard]] decltype(auto) make_finally(_F&& callback)
@@ -78,7 +71,7 @@ template <std::invocable _F>
 }
 
 /// <summary>
-/// make_finally wraps final_action to easily call it.
+/// Creates a final_action that calls callback when the scope ends and passes a std::exception it throws to exception_callback.
 /// </summary>
 template <std::invocable _F, class _E>
 [[nodiscard]] decltype(auto) make_finally(_F&& callback, _E&& exception_callback)

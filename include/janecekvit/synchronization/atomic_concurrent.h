@@ -37,8 +37,7 @@ template <class _Type>
 class resource_owner;
 
 /// <summary>
-/// Class implements wrapper for exclusive use of input resource.
-/// Input resource is locked for exclusive use, can be modified by one accessors.
+/// Writes a private copy of the owner's resource and publishes it when the writer is destroyed.
 /// </summary>
 template <class _Type>
 class resource_writer
@@ -50,8 +49,6 @@ public:
 	{
 		const auto&& oldType = _owner->_get_value();
 		_resource = std::make_shared<_Type>(*oldType);
-
-		//_resource->push_exclusive_lock_details(std::move(srcl));
 	}
 
 	constexpr resource_writer(const resource_writer& other) noexcept = delete;
@@ -155,8 +152,7 @@ private:
 };
 
 /// <summary>
-/// Class implements wrapper for concurrent use of input resource.
-/// Input resource is locked for concurrent use only. cannot be modified, but more accessors can read input resource.
+/// Reads the snapshot of the owner's resource taken when the reader was created.
 /// </summary>
 template <class _Type>
 class resource_reader
@@ -167,7 +163,6 @@ public:
 		, _owner(owner)
 		, _srcl(std::move(srcl))
 	{
-		//_resource->push_concurrent_lock_details(std::move(srcl));
 	}
 
 	constexpr resource_reader(const resource_reader& other) noexcept = delete;
@@ -246,30 +241,8 @@ private:
 };
 
 /// <summary>
-/// Class implements wrapper that gains thread-safe concurrent or exclusive access to the input resource.
-/// Each access method creates unique holder object that owns access to input resource for the scope.
-/// Wrapper owns input resource for whole lifetime and can be extended Only by holder objects.
+/// Owns a resource as an atomic shared_ptr: readers take snapshots, one writer at a time publishes a new copy.
 /// </summary>
-/// <example>
-/// <code>
-///  concurrent::resource_owner<std::unordered_map<int, int>> oMap; //Can be concurrent::unordered_map<int, int> oMap;
-///
-/// // exclusive access with lifetime of one operation
-/// oMap.exclusive()->emplace(5, 3);
-/// { // exclusive access with extended lifetime for more that only one
-///		auto oScope = oMap.exclusive();
-///		oScope->emplace(6, 4);
-///	} // exclusive access ends
-///
-/// // concurrent access with lifetime of one operation
-/// auto iResult = oMap.concurrent()->at(5);
-///
-/// { // concurrent access with extended lifetime for more that only one
-///		auto oScope = oMap.concurrent();
-///		auto iResultScope = oScope->at(6);
-///	} // concurrent access ends
-/// </code>
-/// </example>
 template <class _Type>
 class resource_owner
 {
@@ -356,8 +329,6 @@ private:
 	std::stop_source _stopSource;
 	std::condition_variable_any _writerSignal;
 };
-
-/// Pre-defined conversions ///
 
 template <class... _Args>
 using list = resource_owner<std::list<_Args...>>;

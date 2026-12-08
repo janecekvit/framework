@@ -29,24 +29,23 @@ Purpose:	header file contains set of extended constraints to describe stl contai
 #include <typeindex>
 #include <variant>
 
-/// Namespace owns set of extended constraints to describe stl containers
 namespace janecekvit::constraints
 {
 /// <summary>
-/// default exception callback for exception handling
+/// Tag for final_action without an exception callback.
 /// </summary>
 class default_exception_callback
 {
 };
 
 /// <summary>
-/// helper structure to determine if template type <_T> is always false
+/// Always false; makes a static_assert in a discarded if constexpr branch depend on a template parameter.
 /// </summary>
 template <typename>
 inline constexpr bool always_false_v = false;
 
 /// <summary>
-/// Helper structures to determine if template type <_T> is std::shared_ptr
+/// Whether _T is a std::shared_ptr.
 /// </summary>
 template <class _T>
 struct is_shared_ptr_helper : std::false_type
@@ -66,7 +65,7 @@ template <class _T>
 constexpr bool is_shared_ptr_v = is_shared_ptr<_T>::value;
 
 /// <summary>
-/// Helper structures to determine if template type <_T> is std::weak_ptr
+/// Whether _T is a std::weak_ptr.
 /// </summary>
 template <class _T>
 struct is_weak_ptr_helper : std::false_type
@@ -86,7 +85,7 @@ template <class _T>
 constexpr bool is_weak_ptr_v = is_weak_ptr<_T>::value;
 
 /// <summary>
-/// Helper structures to determine if template type <_T> is std::unique_ptr
+/// Whether _T is a std::unique_ptr with any deleter.
 /// </summary>
 template <class _T>
 struct is_unique_ptr_helper : std::false_type
@@ -107,7 +106,7 @@ template <class _T>
 constexpr bool is_unique_ptr_v = is_unique_ptr<_T>::value;
 
 /// <summary>
-/// Helper structures to determine if template type <_T> is pointer type (raw ptr, shared_ptr, unique_ptr)
+/// Whether _T is a raw pointer, a std::shared_ptr or a std::unique_ptr.
 /// </summary>
 template <class _T>
 struct is_any_pointer : std::disjunction<is_shared_ptr<_T>, is_unique_ptr<_T>, std::is_pointer<_T>>
@@ -118,7 +117,7 @@ template <class _T>
 constexpr bool is_any_pointer_v = is_any_pointer<_T>::value;
 
 /// <summary>
-/// Helper structures to determine if template type <_T> is std::pair
+/// Whether the type is a std::pair.
 /// </summary>
 template <class... _Args>
 struct is_pair_helper : std::false_type
@@ -138,7 +137,7 @@ template <class _T>
 constexpr bool is_pair_v = is_pair<_T>::value;
 
 /// <summary>
-/// Helper structures to determine if template type <_T> thats is container with associative find
+/// Whether _T has a member find(_U) comparable with end(), as associative containers and strings do.
 /// </summary>
 template <class _T, class _U, class = void>
 struct is_foundable_helper : std::false_type
@@ -158,7 +157,7 @@ template <class _T, class _U>
 constexpr bool is_foundable_v = is_foundable<_T, _U>::value;
 
 /// <summary>
-/// Helper structures to determine if template type <_T> thats is container with associative find
+/// Whether _T has begin(), end() and size().
 /// </summary>
 template <class _T, class = void, class = void, class = void>
 struct is_container_helper : std::false_type
@@ -179,7 +178,7 @@ template <class _T>
 constexpr bool is_container_v = is_container<_T>::value;
 
 /// <summary>
-/// Helper structures to determine if template type <_T> thats is concurrent container with associative find
+/// Whether _T has concurrent() and exclusive() accessors, as synchronization::concurrent containers do.
 /// </summary>
 template <class _T, class = void, class = void>
 struct is_concurrent_container_helper : std::false_type
@@ -200,7 +199,7 @@ template <class _T>
 constexpr bool is_concurrent_container_v = is_concurrent_container<_T>::value;
 
 /// <summary>
-/// Helper structures to determine if template type <_T> is iterator
+/// Whether _T satisfies std::input_or_output_iterator.
 /// </summary>
 template <class _T>
 struct is_iterator : std::bool_constant<std::input_or_output_iterator<typename std::remove_cv<_T>::type>>
@@ -211,7 +210,7 @@ template <class _T>
 constexpr bool is_iterator_v = is_iterator<_T>::value;
 
 /// <summary>
-/// Helper structures to determine if template type <_T> is tuple
+/// Whether _T is a std::tuple.
 /// </summary>
 template <typename _T>
 struct is_tuple : std::false_type
@@ -227,7 +226,7 @@ template <typename _T>
 constexpr bool is_tuple_v = is_tuple<_T>::value;
 
 /// <summary>
-/// Helper structures to determine if template type <_T> is in std::tuple
+/// Whether _T is one of the element types of the std::tuple _Tuple.
 /// </summary>
 template <typename _T, typename _Tuple>
 struct is_type_in_tuple;
@@ -241,7 +240,7 @@ template <typename _T, typename _Tuple>
 constexpr bool is_type_in_tuple_v = is_type_in_tuple<_T, _Tuple>::value;
 
 /// <summary>
-/// Helper structures to determine if template type <_T> is in std::variant
+/// Whether _T is one of the alternatives of the std::variant _Variant.
 /// </summary>
 template <typename _T, typename _Variant>
 struct is_type_in_variant;
@@ -255,7 +254,7 @@ template <typename _T, typename _Variant>
 inline constexpr bool is_type_in_variant_v = is_type_in_variant<_T, _Variant>::value;
 
 /// <summary>
-/// Helper structures to unite two std::variants if template type <_T> is in std::variant
+/// The std::variant of the alternatives of both variants, each alternative once, in order of first appearance.
 /// </summary>
 template <class... _Args>
 struct unify_variant;
@@ -281,7 +280,7 @@ template <class _Variant1, class _Variant2>
 using unify_variant_t = typename unify_variant<_Variant1, _Variant2>::type;
 
 /// <summary>
-/// Helper structures to determine if template type <_T> is initializer_list
+/// Whether _T is a std::initializer_list.
 /// </summary>
 template <typename _T>
 struct is_initializer_list : std::false_type
@@ -297,7 +296,7 @@ template <typename _T>
 constexpr bool is_initializer_list_v = is_initializer_list<_T>::value;
 
 /// <summary>
-/// Helper structures to determine if template type <_T> is explicitly convertible
+/// Whether _T converts to _U only explicitly: _U is constructible from _T, but _T does not convert to _U implicitly.
 /// </summary>
 template <class _T, class _U>
 struct is_explicitly_convertible : std::integral_constant<bool, std::is_constructible_v<_U, _T> && !std::is_convertible_v<std::decay_t<_T>, _U>>
@@ -307,6 +306,9 @@ struct is_explicitly_convertible : std::integral_constant<bool, std::is_construc
 template <class _T, class _U>
 constexpr bool is_explicitly_convertible_v = is_explicitly_convertible<_T, _U>::value;
 
+/// <summary>
+/// Whether decayed _T converts implicitly to _U and is not _U itself.
+/// </summary>
 template <class _T, class _U>
 constexpr bool is_convertible_v = std::is_convertible_v<std::decay_t<_T>, _U> && !std::is_same_v<std::decay_t<_T>, _U>;
 

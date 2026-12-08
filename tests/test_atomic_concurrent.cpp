@@ -36,27 +36,20 @@ protected:
 		auto container = std::make_unique<atomic_concurrent::unordered_map<int, int>>();
 		container->writer()->emplace(5, 5); // Writer access with lifetime of one operation
 
-		// Writer access with extended lifetime for more that only one
 		auto scope = container->writer();
 		scope->emplace(10, 10);
 		scope->emplace(15, 15);
-
 		return container;
 	}
-
 	[[nodiscard]] static std::unique_ptr<atomic_concurrent::resource_owner<int>> _prepare_testing_data_perf_test()
 	{
 		auto container = std::make_unique<atomic_concurrent::resource_owner<int>>();
 		container->writer()--; // writer access with lifetime of one operation
-
-		// writer access with extended lifetime for more that only one
 		auto scope = container->writer();
 		scope++;
 		scope++;
-
 		return container;
 	}
-
 	template <class _Func>
 	void _catch_all_exceptions_thow_std_exception(_Func&& callback)
 	{
@@ -85,7 +78,6 @@ TEST_F(test_atomic_atomic_concurrent, TestContainerAliases)
 	auto vector = atomic_concurrent::vector<int>();
 	auto stack = atomic_concurrent::stack<int>();
 	auto queue = atomic_concurrent::queue<int>();
-	// auto array	   = atomic_concurrent::array<int, 4>();
 	auto functor = atomic_concurrent::functor<int()>();
 
 	atomic_concurrent::resource_owner<std::array<int, 4>> oArray;
@@ -119,7 +111,6 @@ TEST_F(test_atomic_atomic_concurrent, TestWriterAccessScope)
 	}
 
 	auto scope = container->writer();
-	// auto scope2 = container->writer(); this create hang
 
 	ASSERT_EQ(scope->at(5), 10);
 	ASSERT_EQ(scope->at(10), 15);
@@ -208,7 +199,6 @@ TEST_F(test_atomic_atomic_concurrent, TestReaderAccessScope)
 		ASSERT_EQ(number, 10);
 
 	} // Reader access ends, release all scopes
-
 	{ // Reader access with scope
 		auto oAccess = container->reader();
 		ASSERT_EQ(container->reader()->at(10), 10);
@@ -245,11 +235,6 @@ TEST_F(test_atomic_atomic_concurrent, TestReaderAccessMultipleThreads)
 
 TEST_F(test_atomic_atomic_concurrent, TestIterators)
 {
-	// No [[nodiscard]] attribute
-	// container->writer();
-	// container->reader();
-
-	// Test iterators
 	auto&& container = _prepare_testing_data();
 	auto begin = container->writer()->begin();
 	auto end = container->writer()->end();
@@ -267,8 +252,6 @@ TEST_F(test_atomic_atomic_concurrent, TestIterators)
 
 	{ // begin const
 		auto begin = container->writer()->begin();
-
-		// beginConst->second++; //atomic_concurrent
 		begin->second++; // Writer
 		ASSERT_EQ(begin->second, 6);
 	}
@@ -306,7 +289,6 @@ TEST_F(test_atomic_atomic_concurrent, TestWriterAccessSynchroAsync)
 			{
 				ASSERT_EQ(item.second, i);
 				i += 5;
-
 				item.second += 1;
 			}
 		});
@@ -329,7 +311,6 @@ TEST_F(test_atomic_atomic_concurrent, TestIndexOperator)
 {
 	auto&& container = atomic_concurrent::vector<int>();
 
-	// Index operators on unordered map
 	{
 		auto scope = container.writer();
 		ASSERT_THROW(
@@ -493,7 +474,6 @@ TEST_F(test_atomic_atomic_concurrent, TestUserDefinedConversion)
 
 	testLambda(container->writer());
 	testLambdaConst(container->writer());
-	// testLambda(container->reader()); //-> cannot be done due constless
 	testLambdaConst(container->reader());
 
 	ASSERT_EQ(iCalls, 3);
@@ -523,8 +503,6 @@ TEST_F(test_atomic_atomic_concurrent, TestConccurentConstraints)
 		4,
 		5
 	};
-
-	// ContainerTest(listNumbers);
 }
 
 TEST_F(test_atomic_atomic_concurrent, FechAdd)

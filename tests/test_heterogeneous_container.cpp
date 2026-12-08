@@ -19,7 +19,6 @@ protected:
 	void SetUp() override
 	{
 	}
-
 	void TearDown() override
 	{
 	}
@@ -30,32 +29,26 @@ public:
 #else
 	constexpr static const size_t N = 100'000'000;
 #endif // DEBUG
-
 	struct unknown_type_test
 	{
 		int _value = 0;
-
 		unknown_type_test(int value)
 			: _value(value)
 		{
 		}
-
 		constexpr int operator()()
 		{
 			return _value;
 		}
-
 		constexpr operator int() const
 		{
 			return _value;
 		}
-
 		constexpr operator int&()
 		{
 			return _value;
 		}
 	};
-
 	std::list<int> ToList(const std::list<std::reference_wrapper<unknown_type_test>>& values)
 	{
 		std::list<int> result;
@@ -63,7 +56,6 @@ public:
 			result.emplace_back((int) value.get());
 		return result;
 	}
-
 	std::list<int> ToList(const std::list<std::reference_wrapper<const unknown_type_test>>& values)
 	{
 		std::list<int> result;
@@ -71,7 +63,6 @@ public:
 			result.emplace_back((int) value.get());
 		return result;
 	}
-
 	template <typename _T>
 	std::list<_T> ToList(const std::list<std::reference_wrapper<const _T>>& values)
 	{
@@ -80,7 +71,6 @@ public:
 			result.emplace_back(value);
 		return result;
 	}
-
 	std::list<std::string> ToList(const std::list<std::reference_wrapper<const char*>>& values)
 	{
 		std::list<std::string> result;
@@ -88,7 +78,6 @@ public:
 			result.emplace_back(value);
 		return result;
 	}
-
 	template <typename _T>
 	std::list<_T> ToList(const std::list<std::reference_wrapper<_T>>& values)
 	{
@@ -97,31 +86,26 @@ public:
 			result.emplace_back(value);
 		return result;
 	}
-
 	storage::heterogeneous_container<> InitializeHeterogeneousContainer()
 	{
 		std::function<void(int&)> fnCallbackInt = [](int& i)
 		{
 			i += 10;
 		};
-
 		std::function<void(int&)> fnCallbackInt2 = [](int& i)
 		{
 			i += 20;
 		};
-
 		std::function<std::string(std::string&&)> fnCallbackString = [](std::string&& s)
 		{
 			s += "123";
 			return s;
 		};
-
 		std::function<std::string(std::string&&)> fnCallbackString2 = [](std::string&& s)
 		{
 			s += "456";
 			return s;
 		};
-
 		return storage::heterogeneous_container(25, 331, 1.1, "string"s, "kase"s, std::make_tuple(25.1, 333.1), fnCallbackInt, fnCallbackInt2, fnCallbackString, fnCallbackString2, unknown_type_test(5), unknown_type_test(10));
 	}
 };
@@ -210,7 +194,6 @@ TEST_F(test_heterogeneous_container, TestFirst)
 	ASSERT_EQ(container.first<std::string>(), "XXX"s);
 	ASSERT_EQ((int) container.first<unknown_type_test>(), 100);
 
-	// no item
 	ASSERT_THROW(
 		{
 			std::ignore = container.first<float>();
@@ -225,7 +208,6 @@ TEST_F(test_heterogeneous_container, TestFirstConst)
 	ASSERT_EQ(container.first<std::string>(), "string"s);
 	ASSERT_EQ((int) container.first<unknown_type_test>(), 5);
 
-	// no item
 	ASSERT_THROW(
 		{
 			std::ignore = container.first<float>();
@@ -270,7 +252,6 @@ TEST_F(test_heterogeneous_container, TestGetConst)
 	ASSERT_EQ(container.get<int>(1), 331);
 	ASSERT_EQ((int) container.get<unknown_type_test>(1), 10);
 
-	// out of range
 	ASSERT_THROW(
 		{
 			std::ignore = container.get<int>(2);
@@ -325,7 +306,6 @@ TEST_F(test_heterogeneous_container, TestCallMethods)
 {
 	auto container = InitializeHeterogeneousContainer();
 
-	// Test call methods
 	int result = 5;
 	container.call_first<std::function<void(int&)>>(result);
 	ASSERT_EQ(15, result);
@@ -352,14 +332,12 @@ TEST_F(test_heterogeneous_container, TestCallMethods)
 	auto listResults = container.call_all<std::function<std::string(std::string&&)>>("Test ");
 	ASSERT_EQ(listResults, (std::list<std::string>{ "Test 123", "Test 456" }));
 
-	// Test size and reset (1)
 	ASSERT_EQ(container.size<std::function<void(int&)>>(), size_t(2));
 	ASSERT_EQ(container.contains<std::function<void(int&)>>(), true);
 
 	ASSERT_EQ(container.size<std::function<std::string(std::string&&)>>(), size_t(2));
 	ASSERT_EQ(container.contains<std::function<std::string(std::string&&)>>(), true);
 
-	// Test size and reset (2)
 	container.clear<std::function<void(int&)>>();
 
 	ASSERT_EQ(container.size<std::function<void(int&)>>(), size_t(0));
@@ -368,7 +346,6 @@ TEST_F(test_heterogeneous_container, TestCallMethods)
 	ASSERT_EQ(container.size<std::function<std::string(std::string&&)>>(), size_t(2));
 	ASSERT_EQ(container.contains<std::function<std::string(std::string&&)>>(), true);
 
-	// Test size and reset (3)
 	container.clear();
 
 	ASSERT_EQ(container.size<std::function<void(int&)>>(), size_t(0));
@@ -392,7 +369,6 @@ TEST_F(test_heterogeneous_container, TestContainerInClass)
 
 			m_pContainer = std::make_unique<storage::heterogeneous_container<>>(fnCallbackInt);
 		}
-
 		virtual ~TestHeterogeneousContainer() = default;
 
 		int call()
@@ -406,7 +382,6 @@ TEST_F(test_heterogeneous_container, TestContainerInClass)
 		std::unique_ptr<storage::heterogeneous_container<>> m_pContainer = nullptr;
 	};
 
-	// Test container in nested class
 	TestHeterogeneousContainer oTestContainer;
 	ASSERT_EQ(10, oTestContainer.call());
 }
@@ -538,13 +513,11 @@ TEST_F(test_heterogeneous_container, TestMoveSemantics)
 	auto c1 = InitializeHeterogeneousContainer();
 	ASSERT_EQ(c1.size<int>(), 2);
 
-	// Move constructor
 	auto c2 = std::move(c1);
 	ASSERT_EQ(c2.size<int>(), 2);
 	ASSERT_EQ(ToList(c2.get<int>()), (std::list<int>{ 25, 331 }));
 	ASSERT_EQ(c1.size<int>(), 0);
 
-	// Move assignment
 	storage::heterogeneous_container<> c3;
 	c3 = std::move(c2);
 	ASSERT_EQ(c3.size<int>(), 2);

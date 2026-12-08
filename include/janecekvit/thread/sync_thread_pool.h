@@ -28,8 +28,8 @@ namespace janecekvit::thread
 #if defined(HAS_JTHREAD)
 
 /// <summary>
-/// Fixed sized thread pool that executes the task from the queue.
-/// An exception thrown by a task from add_task is caught and discarded, add_waitable_task stores it in the returned future.
+/// Fixed-size thread pool that runs queued tasks.
+/// An exception thrown by a task from add_task is caught and discarded; add_waitable_task stores it in the returned future.
 /// </summary>
 class sync_thread_pool
 {
@@ -43,6 +43,7 @@ public:
 		struct callable_base
 		{
 			virtual ~callable_base() = default;
+
 			virtual void operator()() = 0;
 		};
 
@@ -170,11 +171,11 @@ public:
 			{
 				x();
 			});
-
 		_event.notify_one();
 		return future;
 	}
 
+	/// <returns>The number of queued tasks that no worker has taken yet.</returns>
 	[[nodiscard]] size_t size() const noexcept
 	{
 		std::scoped_lock lck(_lock);

@@ -21,11 +21,9 @@ protected:
 	void SetUp() override
 	{
 	}
-
 	void TearDown() override
 	{
 	}
-
 	std::mutex m_conditionMtx;
 	std::shared_mutex m_testMtx;
 
@@ -36,11 +34,9 @@ public:
 			{
 				task();
 			});
-
 		std::this_thread::yield();
 		return future;
 	}
-
 	template <typename T, bool R>
 	void WaitForChange(synchronization::signal<T, R>& signal)
 	{
@@ -48,7 +44,6 @@ public:
 		while (signal.is_signalized() && oldSignalNumber == signal.get_signal_version())
 			std::this_thread::yield();
 	}
-
 	void WaitForTasks(std::list<std::reference_wrapper<std::future<void>>> tasks)
 	{
 		for (auto&& task : tasks)
@@ -77,8 +72,6 @@ TEST_F(test_signal, PersistentState_ConditionVariable)
 
 	ASSERT_FALSE(s.is_signalized());
 	ASSERT_EQ(1, s.get_signal_version());
-
-	// result
 	ASSERT_EQ(1, woke_up_counter.load());
 }
 
@@ -102,8 +95,6 @@ TEST_F(test_signal, PersistentState_Semaphore)
 
 	ASSERT_FALSE(s.is_signalized());
 	ASSERT_EQ(1, s.get_signal_version());
-
-	// result
 	ASSERT_EQ(1, woke_up_counter.load());
 }
 
@@ -136,7 +127,6 @@ TEST_F(test_signal, AutoReset_ConditionVariable)
 	ASSERT_EQ(2, s.get_signal_version());
 	ASSERT_FALSE(s.is_signalized());
 
-	// result
 	WaitForTasks({ task1, task2 });
 	ASSERT_EQ(2, woke_up_counter.load());
 }
@@ -169,7 +159,6 @@ TEST_F(test_signal, AutoReset_Semaphore)
 	ASSERT_EQ(2, s.get_signal_version());
 	ASSERT_FALSE(s.is_signalized());
 
-	// result
 	WaitForTasks({ task1, task2 });
 	ASSERT_EQ(2, woke_up_counter.load());
 }
@@ -197,11 +186,8 @@ TEST_F(test_signal, ManualReset_ConditionVariable)
 
 	ASSERT_EQ(1, s.get_signal_version());
 	ASSERT_TRUE(s.is_signalized()); // still signalized - no manual reset
-
-	// result
 	ASSERT_EQ(2, woke_up_counter.load());
 }
-
 TEST_F(test_signal, ManualResetWithReset_ConditionVariable)
 {
 	synchronization::signal<std::condition_variable_any, true> s;
@@ -212,24 +198,17 @@ TEST_F(test_signal, ManualResetWithReset_ConditionVariable)
 		s.wait(mtxQueueLock);
 		woke_up_counter.fetch_add(1, std::memory_order_acq_rel);
 	};
-
 	ASSERT_FALSE(s.is_signalized());
 	ASSERT_EQ(0, s.get_signal_version());
 	ASSERT_EQ(0, s.get_reset_version());
-
 	auto task1 = AddTask(callback);
-
 	s.signalize();
 	WaitForTasks({ task1 });
-
 	ASSERT_EQ(1, s.get_signal_version());
 	ASSERT_TRUE(s.is_signalized()); // still signalized - no manual reset
 	ASSERT_EQ(0, s.get_reset_version());
-
-	// result
 	ASSERT_EQ(1, woke_up_counter.load());
 
-	// Reset sequence
 	s.reset();
 
 	ASSERT_EQ(1, s.get_signal_version());
@@ -245,8 +224,6 @@ TEST_F(test_signal, ManualResetWithReset_ConditionVariable)
 	ASSERT_EQ(2, s.get_signal_version());
 	ASSERT_TRUE(s.is_signalized());
 	ASSERT_EQ(1, s.get_reset_version());
-
-	// result
 	ASSERT_EQ(3, woke_up_counter.load());
 }
 
@@ -273,6 +250,7 @@ TEST_F(test_signal, SignalizeAll_ConditionVariable)
 		std::this_thread::yield();
 
 	{
+		// Both waiters released the mutex inside wait, so both are blocked before signalize_all.
 		std::lock_guard<std::mutex> lock(m_conditionMtx); // both waiters released the lock inside wait
 	}
 
@@ -282,8 +260,6 @@ TEST_F(test_signal, SignalizeAll_ConditionVariable)
 	ASSERT_FALSE(s.is_signalized());
 
 	WaitForTasks({ task1, task2 });
-
-	// result
 	ASSERT_EQ(2, woke_up_counter.load());
 }
 
@@ -323,8 +299,6 @@ TEST_F(test_signal, WaitPredicate_ConditionVariable)
 
 	ASSERT_FALSE(s.is_signalized());
 	ASSERT_EQ(1, s.get_signal_version());
-
-	// result
 	ASSERT_EQ(2, woke_up_counter.load());
 }
 
@@ -360,8 +334,6 @@ TEST_F(test_signal, WaitPredicate_Semaphore)
 
 	ASSERT_FALSE(s.is_signalized());
 	ASSERT_EQ(1, s.get_signal_version());
-
-	// result
 	ASSERT_EQ(2, woke_up_counter.load());
 }
 

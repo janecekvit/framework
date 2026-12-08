@@ -9,7 +9,6 @@
 #include <tuple>
 #include <type_traits>
 
-// Conditional constexpr for C++23 features
 #if __cplusplus >= 202302L
 #define CONSTEXPR_CPP23 constexpr
 #else
@@ -20,13 +19,8 @@ namespace janecekvit::storage
 {
 
 /// <summary>
-/// parameter pack class can forward input Variadic argument's list to the any object for future processing
-/// parameter pack implement lazy evaluation idiom to enable processing input arguments as late as possible
-/// Packed parameters can be retrieved from pack by out parameters for C++14 and below
-/// Packed parameters can be retrieved from pack by return value through std::tuple for C++17 and above
+/// Type-erased list of values of any copyable types, read back later as a std::tuple.
 /// </summary>
-/// <exception cref="std::invalid_argument">When bad number of arguments received in Get methods.</exception>
-
 class parameter_pack
 {
 public:
@@ -46,6 +40,9 @@ public:
 		_insert(std::forward<_Args>(args)...);
 	}
 
+	/// <summary>
+	/// Returns copies of the packed values; throws std::invalid_argument when their count or a type does not match _Args.
+	/// </summary>
 	template <class... _Args>
 	[[nodiscard]] CONSTEXPR_CPP23 std::tuple<_Args...> get_pack() const
 	{
@@ -123,7 +120,6 @@ private:
 class parameter_pack_legacy
 {
 private:
-	// Helper base class used as wrapper to hold any type described by derived parameter<_T> class
 	class parameter_base
 	{
 	public:
@@ -133,13 +129,11 @@ private:
 		const _T& get() const; // Method is implemented after parameter derived class, to gain ability to operate with it
 	};
 
-	// Helper derived class used as container of any input type.
 	template <class _T>
 	class parameter : public virtual parameter_base
 	{
 	public:
 		virtual ~parameter() = default;
-
 		parameter(const _T& oValue)
 			: m_oValue(oValue)
 		{
@@ -154,7 +148,6 @@ private:
 		_T m_oValue = {};
 	};
 
-	// Main class
 public:
 	using Parameters = std::list<std::shared_ptr<parameter_base>>;
 	parameter_pack_legacy() = default;
@@ -221,7 +214,6 @@ protected:
 	Parameters _arguments;
 };
 
-// Core method: create dynamic_cast instead of virtual cast to get type what allocated in derived class
 template <class _T>
 const _T& storage::parameter_pack_legacy::parameter_base::get() const
 {

@@ -7,6 +7,10 @@
 
 namespace janecekvit::utility::conversions
 {
+/// <summary>
+/// Converts a wide string to a multibyte string in the current C locale.
+/// </summary>
+/// <returns>The converted string, or an empty string when a character cannot be converted.</returns>
 inline std::string to_string(const std::wstring& str)
 {
     if (str.empty())
@@ -28,21 +32,22 @@ inline std::string to_string(const std::wstring& str)
 #else
     std::mbstate_t state = std::mbstate_t();
     const wchar_t* data = str.data();
-    size_t len = std::wcsrtombs(nullptr, &data, 0, &state);
-    
-    if (len == static_cast<size_t>(-1))
-        return {}; // conversion error
+	size_t len = std::wcsrtombs(nullptr, &data, 0, &state);
+	if (len == static_cast<size_t>(-1))
+		return {}; // conversion error
 
-    std::vector<char> buffer(len + 1);
-    
-    state = std::mbstate_t();
-    data = str.data();
-    std::wcsrtombs(buffer.data(), &data, len, &state);
-    
-    return std::string(buffer.data(), len);
+	std::vector<char> buffer(len + 1);
+	state = std::mbstate_t();
+	data = str.data();
+	std::wcsrtombs(buffer.data(), &data, len, &state);
+	return std::string(buffer.data(), len);
 #endif
 }
 
+/// <summary>
+/// Converts a multibyte string in the current C locale to a wide string.
+/// </summary>
+/// <returns>The converted string, or an empty string when the input is not a valid multibyte sequence.</returns>
 inline std::wstring to_wstring(const std::string& str)
 {
     if (str.empty())
@@ -65,22 +70,21 @@ inline std::wstring to_wstring(const std::string& str)
 
     std::mbstate_t state = std::mbstate_t();
     const char* data = str.data();
-    size_t len = std::mbsrtowcs(nullptr, &data, 0, &state);
-    
-    if (len == static_cast<size_t>(-1))
-        return {}; // conversion error
+	size_t len = std::mbsrtowcs(nullptr, &data, 0, &state);
+	if (len == static_cast<size_t>(-1))
+		return {}; // conversion error
 
-    std::vector<wchar_t> buffer(len + 1);
-    
-    state = std::mbstate_t();
-    data = str.data();
-    std::mbsrtowcs(buffer.data(), &data, len, &state);
-    
-    return std::wstring(buffer.data(), len);
-
+	std::vector<wchar_t> buffer(len + 1);
+	state = std::mbstate_t();
+	data = str.data();
+	std::mbsrtowcs(buffer.data(), &data, len, &state);
+	return std::wstring(buffer.data(), len);
 #endif
 }
 
+/// <summary>
+/// Joins the items of the container, each converted to _String, with ", ".
+/// </summary>
 template <constraints::string_type _String, class _Container>
 	requires constraints::is_container_v<_Container>
 _String to_string(const _Container& container)
@@ -94,6 +98,9 @@ _String to_string(const _Container& container)
 		});
 }
 
+/// <summary>
+/// Joins the items of the concurrent container with ", " under its shared lock.
+/// </summary>
 template <constraints::string_type _String, class _Container>
 	requires constraints::is_concurrent_container_v<_Container>
 _String to_string(const _Container& container)
