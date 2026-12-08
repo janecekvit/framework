@@ -32,8 +32,8 @@ TEST_F(test_tuple, TestTupleGenerate)
 
 TEST_F(test_tuple, TestTuplePrint)
 {
-	auto oStream = utility::tuple::print(std::make_tuple(1, 2, 3, "1", "10"), std::string(", "));
-	ASSERT_EQ(oStream.str(), std::string("1, 2, 3, 1, 10, "));
+	auto stream = utility::tuple::print(std::make_tuple(1, 2, 3, "1", "10"), std::string(", "));
+	ASSERT_EQ(stream.str(), std::string("1, 2, 3, 1, 10, "));
 }
 
 } // namespace framework_tests

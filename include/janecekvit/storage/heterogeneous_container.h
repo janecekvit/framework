@@ -39,18 +39,18 @@ public:
 	class bad_access : public exception::exception
 	{
 	public:
-		bad_access(const std::type_info& type_info, const std::string& error, std::source_location&& srcl = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
-#if defined(HAS_STD_FORMAT)
-			: exception::exception(std::move(srcl), std::move(thread), "heterogeneous_container: {} with type: {}", error, type_info.name())
+		bad_access(const std::type_info& type_info, const std::string& error, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
+			: exception::exception(std::move(location), std::move(thread), "heterogeneous_container: {} with type: {}", error, type_info.name())
 #else
-			: exception::exception("heterogeneous_container: " + error + " with type: " + type_info.name(), std::move(srcl), std::move(thread))
+			: exception::exception("heterogeneous_container: " + error + " with type: " + type_info.name(), std::move(location), std::move(thread))
 #endif
 			, _type_info(type_info)
 		{
 		}
 
-		bad_access(const std::type_info& type_info, const std::exception& ex, std::source_location&& srcl = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
-			: bad_access(type_info, std::string(ex.what()), std::move(srcl), std::move(thread))
+		bad_access(const std::type_info& type_info, const std::exception& ex, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
+			: bad_access(type_info, std::string(ex.what()), std::move(location), std::move(thread))
 		{
 		}
 
@@ -262,8 +262,8 @@ public:
 		else
 		{
 			size_t total = 0;
-			for (const auto& [key, vec] : _values)
-				total += vec.size();
+			for (const auto& [key, items] : _values)
+				total += items.size();
 			return total;
 		}
 	}
@@ -332,48 +332,48 @@ public:
 		requires std::is_invocable_r_v<std::invoke_result_t<_Func, _Args...>, _Func, _Args...>
 	constexpr decltype(auto) call_first(_Args&&... args) const
 	{
-		auto&& oFunc = first<_Func>();
-		return std::invoke(oFunc, std::forward<_Args>(args)...);
+		auto&& function = first<_Func>();
+		return std::invoke(function, std::forward<_Args>(args)...);
 	}
 
 	template <class _Func, class... _Args>
 		requires std::is_invocable_r_v<std::invoke_result_t<_Func, _Args...>, _Func, _Args...>
 	constexpr decltype(auto) call(size_t position, _Args&&... args) const
 	{
-		auto&& oFunc = get<_Func>(position);
-		return std::invoke(oFunc, std::forward<_Args>(args)...);
+		auto&& function = get<_Func>(position);
+		return std::invoke(function, std::forward<_Args>(args)...);
 	}
 
 	template <class _Func, class... _Args>
 		requires std::is_invocable_r_v<std::invoke_result_t<_Func, _Args...>, _Func, _Args...>
 	constexpr decltype(auto) call_all(_Args&&... args) const
 	{
-		using RetType = std::invoke_result_t<_Func, _Args...>;
+		using result_type = std::invoke_result_t<_Func, _Args...>;
 		const auto& functions = _get_storage_by_find<_Func>();
-		size_t index = 0;
-		auto invoke = [&](const item& element) -> RetType
+		size_t invoked = 0;
+		auto invoke = [&](const item& element) -> result_type
 		{
-			const auto& func = _get_item<_Func>(element);
-			if (++index == functions.size())
-				return std::invoke(func, std::forward<_Args>(args)...);
+			const auto& function = _get_item<_Func>(element);
+			if (++invoked == functions.size())
+				return std::invoke(function, std::forward<_Args>(args)...);
 
 			if constexpr (std::is_invocable_v<const _Func&, std::remove_reference_t<_Args>&...>)
-				return std::invoke(func, args...);
+				return std::invoke(function, args...);
 			else
-				return std::invoke(func, _forward_copy<_Args>(args)...);
+				return std::invoke(function, _forward_copy<_Args>(args)...);
 		};
 
-		if constexpr (std::is_void_v<RetType>)
+		if constexpr (std::is_void_v<result_type>)
 		{
-			for (auto&& func : functions)
-				invoke(func);
+			for (auto&& element : functions)
+				invoke(element);
 		}
 		else
 		{
-			std::list<RetType> oList = {};
-			for (auto&& func : functions)
-				oList.emplace_back(invoke(func));
-			return oList;
+			std::list<result_type> results = {};
+			for (auto&& element : functions)
+				results.emplace_back(invoke(element));
+			return results;
 		}
 	}
 
@@ -416,9 +416,9 @@ private:
 			using _T = std::decay_t<decltype(value)>;
 			if constexpr (constraints::is_tuple_v<_T>)
 			{
-				std::apply([&](auto&&... tupleArgs)
+				std::apply([&](auto&&... tuple_args)
 					{
-						_insert(std::forward<decltype(tupleArgs)>(tupleArgs)...);
+						_insert(std::forward<decltype(tuple_args)>(tuple_args)...);
 					},
 					std::forward<decltype(value)>(value));
 			}

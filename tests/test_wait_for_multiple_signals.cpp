@@ -1,7 +1,7 @@
 #include "janecekvit/synchronization/wait_for_multiple_signals.h"
 
 #include <chrono>
-#include <future>
+#include <condition_variable>
 #include <gtest/gtest.h>
 #include <semaphore>
 #include <shared_mutex>
@@ -35,7 +35,7 @@ void CompareStatuses(const TestEnum& expected, const TestEnum& actual)
 	ASSERT_EQ(static_cast<size_t>(expected), static_cast<size_t>(actual));
 }
 
-TEST_F(test_wait_for_multiple_signals, Con_SimpleWait)
+TEST_F(test_wait_for_multiple_signals, ConditionVariableSimpleWait)
 {
 	synchronization::wait_for_multiple_signals<TestEnum, std::condition_variable> wait;
 	wait.signalize(TestEnum::ack);
@@ -57,7 +57,7 @@ TEST_F(test_wait_for_multiple_signals, Con_SimpleWait)
 	}
 }
 
-TEST_F(test_wait_for_multiple_signals, Sem_SimpleWait)
+TEST_F(test_wait_for_multiple_signals, SemaphoreSimpleWait)
 {
 	synchronization::wait_for_multiple_signals<TestEnum> wait;
 	wait.signalize(TestEnum::ack);
@@ -73,7 +73,7 @@ TEST_F(test_wait_for_multiple_signals, Sem_SimpleWait)
 	CompareStatuses(TestEnum::exit, status);
 }
 
-TEST_F(test_wait_for_multiple_signals, Con_WaitFor)
+TEST_F(test_wait_for_multiple_signals, ConditionVariableWaitFor)
 {
 	synchronization::wait_for_multiple_signals<TestEnum, std::condition_variable> wait;
 	wait.signalize(TestEnum::ack);
@@ -97,7 +97,7 @@ TEST_F(test_wait_for_multiple_signals, Con_WaitFor)
 	}
 }
 
-TEST_F(test_wait_for_multiple_signals, Sem_WaitFor)
+TEST_F(test_wait_for_multiple_signals, SemaphoreWaitFor)
 {
 	synchronization::wait_for_multiple_signals<TestEnum> wait;
 	wait.signalize(TestEnum::ack);
@@ -119,7 +119,7 @@ TEST_F(test_wait_for_multiple_signals, Sem_WaitFor)
 	}
 }
 
-TEST_F(test_wait_for_multiple_signals, Con_WaitUntil)
+TEST_F(test_wait_for_multiple_signals, ConditionVariableWaitUntil)
 {
 	synchronization::wait_for_multiple_signals<TestEnum, std::condition_variable> wait;
 	wait.signalize(TestEnum::ack);
@@ -143,7 +143,7 @@ TEST_F(test_wait_for_multiple_signals, Con_WaitUntil)
 	}
 }
 
-TEST_F(test_wait_for_multiple_signals, Sem_WaitUntil)
+TEST_F(test_wait_for_multiple_signals, SemaphoreWaitUntil)
 {
 	synchronization::wait_for_multiple_signals<TestEnum> wait;
 	wait.signalize(TestEnum::ack);

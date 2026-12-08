@@ -77,8 +77,8 @@ private: // private set
 		class _TModifier = _SetterAccess,
 		std::enable_if_t<!public_access_v<_TModifier> && std::is_same_v<std::invoke_result_t<std::decay_t<_GetterFwd>>, const_resource> && std::is_invocable_r_v<void, _SetterFwd, const _Resource&>, int> = 0>
 	constexpr property(_GetterFwd&& get, _SetterFwd&& set)
-		: _getter(std::forward<getter>(get))
-		, _setter(std::forward<setter>(set))
+		: _getter(std::forward<_GetterFwd>(get))
+		, _setter(std::forward<_SetterFwd>(set))
 	{
 	}
 

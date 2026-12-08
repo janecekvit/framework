@@ -118,23 +118,23 @@ TEST_F(test_finally, TestFinallyNonStdException)
 TEST_F(test_finally, TestFinalActionNamedCallbacks)
 {
 	int result = 0;
-	bool exceptionHandled = false;
+	bool exception_handled = false;
 	auto callback = [&]()
 	{
 		result = 5;
 		throw std::runtime_error("HH");
 	};
-	auto onException = [&](const std::exception&)
+	auto on_exception = [&](const std::exception&)
 	{
-		exceptionHandled = true;
+		exception_handled = true;
 	};
 
 	{
-		utility::final_action action(callback, onException);
+		utility::final_action action(callback, on_exception);
 	}
 
 	ASSERT_EQ(5, result);
-	ASSERT_TRUE(exceptionHandled);
+	ASSERT_TRUE(exception_handled);
 }
 
 TEST_F(test_finally, TestFinalActionCannotBeDuplicated)

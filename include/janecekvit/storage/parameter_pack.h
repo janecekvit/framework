@@ -168,8 +168,8 @@ public:
 		if (_arguments.size() != sizeof...(_Args))
 			throw std::invalid_argument("Bad number of input arguments!");
 
-		auto tempArgs = _arguments;
-		_deserialize(tempArgs, args...);
+		auto remaining_arguments = _arguments;
+		_deserialize(remaining_arguments, args...);
 	}
 
 protected:

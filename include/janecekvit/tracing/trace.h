@@ -5,7 +5,7 @@
 #include "janecekvit/synchronization/concurrent.h"
 #include "janecekvit/utility/conversions.h"
 
-#if defined(HAS_STD_FORMAT)
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
 
 #include <chrono>
 #include <format>
@@ -23,10 +23,10 @@ template <constraints::format_outout _FmtOutput, constraints::enum_type _Enum, c
 class trace_event
 {
 public:
-	trace_event(_Enum priority, _Fmt&& format, _Args&&... args, std::source_location srcl = std::source_location::current(), std::thread::id thread = std::this_thread::get_id())
+	trace_event(_Enum priority, _Fmt&& format, _Args&&... args, std::source_location location = std::source_location::current(), std::thread::id thread = std::this_thread::get_id())
 		: _priority(priority)
 		, _thread(thread)
-		, _srcl(srcl)
+		, _location(location)
 	{
 		try
 		{
@@ -35,7 +35,7 @@ public:
 			else
 				_data = std::vformat(format, std::make_format_args(args...));
 		}
-		catch (const std::exception& ex)
+		catch (const std::exception& format_error)
 		{
 			using namespace std::string_literals;
 			const std::vector<std::string> indexes = { std::type_index(typeid(_Args)).name()... };
@@ -44,14 +44,14 @@ public:
 			if constexpr (constraints::format_wstring_view<_FmtOutput>)
 			{
 				_data += L"Unexpected exception: ";
-				_data += utility::conversions::to_wstring(ex.what());
+				_data += utility::conversions::to_wstring(format_error.what());
 				_data += L"\nType arguments: ";
 				_data += utility::conversions::to_wstring(indexSerialized);
 			}
 			else
 			{
 				_data += "Unexpected exception: ";
-				_data += ex.what();
+				_data += format_error.what();
 				_data += "\nType arguments: ";
 				_data += indexSerialized;
 			}
@@ -77,12 +77,12 @@ public:
 
 	operator const std::source_location&() const& noexcept
 	{
-		return _srcl;
+		return _location;
 	}
 
 	operator std::source_location() && noexcept
 	{
-		return _srcl;
+		return _location;
 	}
 
 	constexpr operator const _FmtOutput&() const& noexcept
@@ -98,7 +98,7 @@ public:
 private:
 	_Enum _priority;
 	std::thread::id _thread;
-	std::source_location _srcl;
+	std::source_location _location;
 	_FmtOutput _data;
 };
 
@@ -132,11 +132,11 @@ public:
 	{
 	public:
 		template <constraints::format_view _Fmt, class... _Args>
-		event(trace_event<_Data, _Enum, _Fmt, _Args...>&& e)
-			: _priority(e)
-			, _thread(e)
-			, _srcl(e)
-			, _data(e)
+		event(trace_event<_Data, _Enum, _Fmt, _Args...>&& source_event)
+			: _priority(source_event)
+			, _thread(source_event)
+			, _location(source_event)
+			, _data(source_event)
 		{
 		}
 
@@ -152,7 +152,7 @@ public:
 
 		const std::source_location& source_location() const& noexcept
 		{
-			return _srcl;
+			return _location;
 		}
 
 		const _Data& data() const& noexcept
@@ -177,12 +177,12 @@ public:
 
 		operator const std::source_location&() const& noexcept
 		{
-			return _srcl;
+			return _location;
 		}
 
 		operator std::source_location&&() && noexcept
 		{
-			return std::move(_srcl);
+			return std::move(_location);
 		}
 
 		operator const _Data&() const& noexcept
@@ -198,7 +198,7 @@ public:
 	private:
 		_Enum _priority;
 		std::thread::id _thread;
-		std::source_location _srcl;
+		std::source_location _location;
 		_Data _data;
 	};
 
@@ -255,18 +255,18 @@ public:
 	}
 
 protected:
-	virtual void _process(event&& e)
+	virtual void _process(event&& new_event)
 	{
-		_traceQueue.exclusive()->emplace_back(std::move(e));
+		_traceQueue.exclusive()->emplace_back(std::move(new_event));
 		_event.notify_one();
 	}
 
 	template <class _Scope>
 	static event _pop_front(_Scope& scope)
 	{
-		auto e = std::move(scope->front());
+		auto front_event = std::move(scope->front());
 		scope->pop_front();
-		return e;
+		return front_event;
 	}
 
 protected:

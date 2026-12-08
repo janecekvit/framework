@@ -313,22 +313,22 @@ template <class _T, class _U>
 constexpr bool is_convertible_v = std::is_convertible_v<std::decay_t<_T>, _U> && !std::is_same_v<std::decay_t<_T>, _U>;
 
 template <class _Condition, class _Lock>
-concept condition_variable_notify = requires(_Condition& cv, _Lock& lock) {
+concept condition_variable_notify = requires(_Condition& condition, _Lock& lock) {
 	{
-		cv.notify_one()
+		condition.notify_one()
 	} noexcept;
 	{
-		cv.notify_all()
+		condition.notify_all()
 	} noexcept;
 	{
-		cv.wait(lock)
+		condition.wait(lock)
 	};
 };
 
 template <class _Condition, class _Lock, class _Predicate>
-concept condition_variable_pred = condition_variable_notify<_Condition, _Lock> && requires(_Condition& cv, _Lock& lock, _Predicate&& pred) {
+concept condition_variable_pred = condition_variable_notify<_Condition, _Lock> && requires(_Condition& condition, _Lock& lock, _Predicate&& predicate) {
 	{
-		cv.wait(lock, std::move(pred))
+		condition.wait(lock, std::move(predicate))
 	};
 };
 
@@ -361,10 +361,10 @@ concept binary_semaphore_type = std::is_same_v<std::binary_semaphore, _Semaphore
 
 template <typename _Type>
 concept pointer_type = is_any_pointer_v<_Type> ||
-					   requires(_Type t) {
-						   { *t } -> std::convertible_to<typename std::remove_reference<decltype(*t)>::type&>;
-						   { t.operator->() } -> std::convertible_to<typename std::remove_reference<decltype(*t)>::type*>;
-						   { static_cast<bool>(t) } -> std::convertible_to<bool>;
+					   requires(_Type pointer) {
+						   { *pointer } -> std::convertible_to<typename std::remove_reference<decltype(*pointer)>::type&>;
+						   { pointer.operator->() } -> std::convertible_to<typename std::remove_reference<decltype(*pointer)>::type*>;
+						   { static_cast<bool>(pointer) } -> std::convertible_to<bool>;
 					   };
 
 template <typename _Type>

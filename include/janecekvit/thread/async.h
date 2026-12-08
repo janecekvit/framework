@@ -26,11 +26,11 @@ namespace janecekvit::thread::async
 /// Runs fn with args on a new thread (std::launch::async).
 /// </summary>
 /// <returns>The future of the result; its destructor blocks until the task finishes.</returns>
-template <typename _Fn, typename... Args>
-	requires std::is_invocable_r_v<std::invoke_result_t<_Fn, Args...>, _Fn, Args...>
-[[nodiscard]] std::future<std::invoke_result_t<_Fn, Args...>> create(_Fn&& fn, Args&&... args)
+template <typename _Fn, typename... _Args>
+	requires std::is_invocable_r_v<std::invoke_result_t<_Fn, _Args...>, _Fn, _Args...>
+[[nodiscard]] std::future<std::invoke_result_t<_Fn, _Args...>> create(_Fn&& fn, _Args&&... args)
 {
-	return std::async(std::launch::async, std::forward<_Fn>(fn), std::forward<Args>(args)...);
+	return std::async(std::launch::async, std::forward<_Fn>(fn), std::forward<_Args>(args)...);
 }
 
 } // namespace janecekvit::thread::async

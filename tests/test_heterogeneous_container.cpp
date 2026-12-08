@@ -1,7 +1,7 @@
 #include "janecekvit/storage/heterogeneous_container.h"
 
 #include <any>
-#include <fstream>
+#include <functional>
 #include <gtest/gtest.h>
 #include <iostream>
 #include <numeric>
@@ -313,11 +313,11 @@ TEST_F(test_heterogeneous_container, TestCallMethods)
 	container.call<std::function<void(int&)>>(1, result);
 	ASSERT_EQ(35, result);
 
-	std::string sResult = container.call_first<std::function<std::string(std::string&&)>>("Test ");
-	ASSERT_EQ("Test 123"s, sResult);
+	std::string text_result = container.call_first<std::function<std::string(std::string&&)>>("Test ");
+	ASSERT_EQ("Test 123"s, text_result);
 
-	sResult = container.call<std::function<std::string(std::string&&)>>(1, "Test ");
-	ASSERT_EQ("Test 456"s, sResult);
+	text_result = container.call<std::function<std::string(std::string&&)>>(1, "Test ");
+	ASSERT_EQ("Test 456"s, text_result);
 
 	ASSERT_THROW(
 		{
@@ -329,8 +329,8 @@ TEST_F(test_heterogeneous_container, TestCallMethods)
 	container.call_all<std::function<void(int&)>>(result);
 	ASSERT_EQ(30, result);
 
-	auto listResults = container.call_all<std::function<std::string(std::string&&)>>("Test ");
-	ASSERT_EQ(listResults, (std::list<std::string>{ "Test 123", "Test 456" }));
+	auto results = container.call_all<std::function<std::string(std::string&&)>>("Test ");
+	ASSERT_EQ(results, (std::list<std::string>{ "Test 123", "Test 456" }));
 
 	ASSERT_EQ(container.size<std::function<void(int&)>>(), size_t(2));
 	ASSERT_EQ(container.contains<std::function<void(int&)>>(), true);
@@ -546,11 +546,11 @@ TEST_F(test_heterogeneous_container, TestIteratorIncrementEdgeCases)
 {
 	storage::heterogeneous_container<> container(1, 2, 3);
 
-	auto it = container.begin();
+	auto position = container.begin();
 	int count = 0;
-	while (it != container.end())
+	while (position != container.end())
 	{
-		++it;
+		++position;
 		count++;
 	}
 	ASSERT_EQ(count, 3);

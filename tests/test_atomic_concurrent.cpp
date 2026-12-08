@@ -80,8 +80,8 @@ TEST_F(test_atomic_atomic_concurrent, TestContainerAliases)
 	auto queue = atomic_concurrent::queue<int>();
 	auto functor = atomic_concurrent::functor<int()>();
 
-	atomic_concurrent::resource_owner<std::array<int, 4>> oArray;
-	auto size = oArray.writer().size();
+	atomic_concurrent::resource_owner<std::array<int, 4>> array_owner;
+	auto size = array_owner.writer().size();
 	ASSERT_EQ(size, 4);
 }
 
@@ -99,12 +99,12 @@ TEST_F(test_atomic_atomic_concurrent, TestWriterAccessScope)
 	{
 		ASSERT_TRUE(container->is_writer_free());
 
-		auto optScope = container->try_to_acquire_writer();
-		ASSERT_TRUE(optScope.has_value());
+		auto optional_scope = container->try_to_acquire_writer();
+		ASSERT_TRUE(optional_scope.has_value());
 
 		ASSERT_FALSE(container->is_writer_free());
 
-		auto scope = std::move(optScope.value());
+		auto scope = std::move(optional_scope.value());
 		scope[5] = 10;
 		scope[10] = 15;
 		scope[15] = 20;
@@ -202,7 +202,7 @@ TEST_F(test_atomic_atomic_concurrent, TestReaderAccessScope)
 	{ // Reader access with scope
 		auto oAccess = container->reader();
 		ASSERT_EQ(container->reader()->at(10), 10);
-		auto oAccess2 = container->reader();
+		auto second_access = container->reader();
 	}
 }
 
@@ -353,12 +353,12 @@ TEST_F(test_atomic_atomic_concurrent, TestSwapSemantics)
 {
 	auto&& container = _prepare_testing_data();
 
-	std::unordered_map<int, int> tmpContainer;
-	tmpContainer.emplace(30, 30);
-	tmpContainer.emplace(35, 35);
+	std::unordered_map<int, int> other_container;
+	other_container.emplace(30, 30);
+	other_container.emplace(35, 35);
 
 	auto scope = container->writer();
-	scope.swap(tmpContainer);
+	scope.swap(other_container);
 
 	ASSERT_THROW(
 		{
@@ -378,17 +378,17 @@ TEST_F(test_atomic_atomic_concurrent, TestSwapSemantics)
 	ASSERT_EQ(scope[30], 30);
 	ASSERT_EQ(scope[35], 35);
 
-	ASSERT_EQ(tmpContainer[5], 5);
-	ASSERT_EQ(tmpContainer[10], 10);
-	ASSERT_EQ(tmpContainer[15], 15);
+	ASSERT_EQ(other_container[5], 5);
+	ASSERT_EQ(other_container[10], 10);
+	ASSERT_EQ(other_container[15], 15);
 	ASSERT_THROW(
 		{
-			[[maybe_unused]] auto result = tmpContainer.at(30);
+			[[maybe_unused]] auto result = other_container.at(30);
 		},
 		std::out_of_range);
 	ASSERT_THROW(
 		{
-			[[maybe_unused]] auto result = tmpContainer.at(35);
+			[[maybe_unused]] auto result = other_container.at(35);
 		},
 		std::out_of_range);
 }
@@ -397,24 +397,24 @@ TEST_F(test_atomic_atomic_concurrent, TestMoveSemantics)
 {
 	auto&& container = _prepare_testing_data();
 	auto&& scope = container->writer();
-	auto tmpContainer = scope.move();
+	auto other_container = scope.move();
 
 	ASSERT_EQ(scope.size(), 0);
-	ASSERT_EQ(tmpContainer[5], 5);
-	ASSERT_EQ(tmpContainer[10], 10);
-	ASSERT_EQ(tmpContainer[15], 15);
+	ASSERT_EQ(other_container[5], 5);
+	ASSERT_EQ(other_container[10], 10);
+	ASSERT_EQ(other_container[15], 15);
 }
 
 TEST_F(test_atomic_atomic_concurrent, TestSetSemantics)
 {
 	auto&& container = _prepare_testing_data();
 
-	std::unordered_map<int, int> tmpContainer;
-	tmpContainer.emplace(30, 30);
-	tmpContainer.emplace(35, 35);
+	std::unordered_map<int, int> other_container;
+	other_container.emplace(30, 30);
+	other_container.emplace(35, 35);
 
 	auto scope = container->writer();
-	scope.set(std::move(tmpContainer));
+	scope.set(std::move(other_container));
 
 	ASSERT_EQ(scope[30], 30);
 	ASSERT_EQ(scope[35], 35);
@@ -435,7 +435,7 @@ TEST_F(test_atomic_atomic_concurrent, TestSetSemantics)
 		},
 		std::out_of_range);
 
-	ASSERT_EQ(tmpContainer.size(), 0);
+	ASSERT_EQ(other_container.size(), 0);
 }
 
 TEST_F(test_atomic_atomic_concurrent, TestGetSemantics)
@@ -481,22 +481,22 @@ TEST_F(test_atomic_atomic_concurrent, TestUserDefinedConversion)
 
 TEST_F(test_atomic_atomic_concurrent, TestFunctor)
 {
-	int iNumber = 0;
-	atomic_concurrent::functor<void()> fnTest = std::function<void()>([&]()
+	int call_count = 0;
+	atomic_concurrent::functor<void()> counting_functor = std::function<void()>([&]()
 		{
-			iNumber++;
+			call_count++;
 		});
 
-	fnTest.writer().get()();
-	fnTest.writer().get()();
-	fnTest.reader().get()();
+	counting_functor.writer().get()();
+	counting_functor.writer().get()();
+	counting_functor.reader().get()();
 
-	ASSERT_EQ(3, iNumber);
+	ASSERT_EQ(3, call_count);
 }
 
 TEST_F(test_atomic_atomic_concurrent, TestConccurentConstraints)
 {
-	atomic_concurrent::list<int> listNumbers = std::list<int>{
+	atomic_concurrent::list<int> numbers = std::list<int>{
 		1,
 		2,
 		3,

@@ -51,7 +51,7 @@ public:
 	}
 };
 
-TEST_F(test_signal, PersistentState_ConditionVariable)
+TEST_F(test_signal, PersistentStateConditionVariable)
 {
 	synchronization::signal<std::condition_variable_any> s;
 	std::atomic<int> woke_up_counter = 0;
@@ -75,7 +75,7 @@ TEST_F(test_signal, PersistentState_ConditionVariable)
 	ASSERT_EQ(1, woke_up_counter.load());
 }
 
-TEST_F(test_signal, PersistentState_Semaphore)
+TEST_F(test_signal, PersistentStateSemaphore)
 {
 	synchronization::signal<std::binary_semaphore> s;
 	std::atomic<int> woke_up_counter = 0;
@@ -98,7 +98,7 @@ TEST_F(test_signal, PersistentState_Semaphore)
 	ASSERT_EQ(1, woke_up_counter.load());
 }
 
-TEST_F(test_signal, AutoReset_ConditionVariable)
+TEST_F(test_signal, AutoResetConditionVariable)
 {
 	synchronization::signal<std::condition_variable_any> s;
 	std::atomic<int> woke_up_counter = 0;
@@ -131,7 +131,7 @@ TEST_F(test_signal, AutoReset_ConditionVariable)
 	ASSERT_EQ(2, woke_up_counter.load());
 }
 
-TEST_F(test_signal, AutoReset_Semaphore)
+TEST_F(test_signal, AutoResetSemaphore)
 {
 	synchronization::signal<std::binary_semaphore> s;
 	std::atomic<int> woke_up_counter = 0;
@@ -163,7 +163,7 @@ TEST_F(test_signal, AutoReset_Semaphore)
 	ASSERT_EQ(2, woke_up_counter.load());
 }
 
-TEST_F(test_signal, ManualReset_ConditionVariable)
+TEST_F(test_signal, ManualResetConditionVariable)
 {
 	synchronization::signal<std::condition_variable_any, true> s;
 	std::atomic<int> woke_up_counter = 0;
@@ -227,7 +227,7 @@ TEST_F(test_signal, ManualResetWithReset_ConditionVariable)
 	ASSERT_EQ(3, woke_up_counter.load());
 }
 
-TEST_F(test_signal, SignalizeAll_ConditionVariable)
+TEST_F(test_signal, SignalizeAllConditionVariable)
 {
 	synchronization::signal<std::condition_variable_any> s;
 	std::atomic<int> woke_up_counter = 0;
@@ -263,7 +263,7 @@ TEST_F(test_signal, SignalizeAll_ConditionVariable)
 	ASSERT_EQ(2, woke_up_counter.load());
 }
 
-TEST_F(test_signal, WaitPredicate_ConditionVariable)
+TEST_F(test_signal, WaitPredicateConditionVariable)
 {
 	synchronization::signal<std::condition_variable_any> s;
 	std::atomic<int> woke_up_counter = 0;
@@ -302,7 +302,7 @@ TEST_F(test_signal, WaitPredicate_ConditionVariable)
 	ASSERT_EQ(2, woke_up_counter.load());
 }
 
-TEST_F(test_signal, WaitPredicate_Semaphore)
+TEST_F(test_signal, WaitPredicateSemaphore)
 {
 	synchronization::signal<std::binary_semaphore> s;
 	std::atomic<int> woke_up_counter = 0;
@@ -337,7 +337,7 @@ TEST_F(test_signal, WaitPredicate_Semaphore)
 	ASSERT_EQ(2, woke_up_counter.load());
 }
 
-TEST_F(test_signal, WaitForPredicate_ConditionVariable)
+TEST_F(test_signal, WaitForPredicateConditionVariable)
 {
 	synchronization::signal<std::condition_variable_any> s;
 	std::unique_lock<std::mutex> mtxQueueLock(m_conditionMtx);
@@ -353,7 +353,7 @@ TEST_F(test_signal, WaitForPredicate_ConditionVariable)
 	ASSERT_TRUE(s.wait_for(mtxQueueLock, 0ms));
 }
 
-TEST_F(test_signal, WaitForPredicate_Semaphore)
+TEST_F(test_signal, WaitForPredicateSemaphore)
 {
 	synchronization::signal<std::binary_semaphore> s;
 
@@ -368,7 +368,7 @@ TEST_F(test_signal, WaitForPredicate_Semaphore)
 	ASSERT_TRUE(s.wait_for(0ms));
 }
 
-TEST_F(test_signal, WaitUntilPredicate_ConditionVariable)
+TEST_F(test_signal, WaitUntilPredicateConditionVariable)
 {
 	synchronization::signal<std::condition_variable_any> s;
 	std::unique_lock<std::mutex> mtxQueueLock(m_conditionMtx);
@@ -384,7 +384,7 @@ TEST_F(test_signal, WaitUntilPredicate_ConditionVariable)
 	ASSERT_TRUE(s.wait_until(mtxQueueLock, std::chrono::steady_clock::now()));
 }
 
-TEST_F(test_signal, WaitUntilPredicate_Semaphore)
+TEST_F(test_signal, WaitUntilPredicateSemaphore)
 {
 	synchronization::signal<std::binary_semaphore> s;
 
@@ -399,7 +399,7 @@ TEST_F(test_signal, WaitUntilPredicate_Semaphore)
 	ASSERT_TRUE(s.wait_until(std::chrono::steady_clock::now()));
 }
 
-TEST_F(test_signal, NoLostWakeup_ConditionVariable)
+TEST_F(test_signal, NoLostWakeupConditionVariable)
 {
 	auto runRounds = [](auto& s, std::mutex& mtx)
 	{
@@ -428,7 +428,7 @@ TEST_F(test_signal, NoLostWakeup_ConditionVariable)
 	ASSERT_TRUE(runRounds(plainSignal, m_conditionMtx));
 }
 
-TEST_F(test_signal, SignalizeTwice_Semaphore)
+TEST_F(test_signal, SignalizeTwiceSemaphore)
 {
 	synchronization::signal<std::binary_semaphore> s;
 	s.signalize();
@@ -438,7 +438,7 @@ TEST_F(test_signal, SignalizeTwice_Semaphore)
 	ASSERT_FALSE(s.wait_for(10ms));
 }
 
-TEST_F(test_signal, ManualResetDoesNotReleaseWaiter_ConditionVariable)
+TEST_F(test_signal, ManualResetDoesNotReleaseWaiterConditionVariable)
 {
 	synchronization::signal<std::condition_variable_any, true> s;
 	std::atomic<bool> waiting = false;
@@ -460,7 +460,7 @@ TEST_F(test_signal, ManualResetDoesNotReleaseWaiter_ConditionVariable)
 	ASSERT_FALSE(task.get());
 }
 
-TEST_F(test_signal, ManualResetSignalizeThenResetReleasesWaiter_ConditionVariable)
+TEST_F(test_signal, ManualResetSignalizeThenResetReleasesWaiterConditionVariable)
 {
 	synchronization::signal<std::condition_variable_any, true> s;
 	std::atomic<bool> waiting = false;
@@ -488,7 +488,7 @@ TEST_F(test_signal, ManualResetSignalizeThenResetReleasesWaiter_ConditionVariabl
 	ASSERT_EQ(std::future_status::ready, status);
 }
 
-TEST_F(test_signal, LvaluePredicateIsNotMoved_ConditionVariable)
+TEST_F(test_signal, LvaluePredicateIsNotMovedConditionVariable)
 {
 	synchronization::signal<std::condition_variable_any> s;
 	std::unique_lock<std::mutex> lock(m_conditionMtx);

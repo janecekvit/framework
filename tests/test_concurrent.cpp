@@ -62,8 +62,8 @@ TEST_F(test_concurrent, TestContainerAliases)
 	auto queue = concurrent::queue<int>();
 	auto functor = concurrent::functor<int()>();
 
-	concurrent::resource_owner<std::array<int, 4>> oArray;
-	auto size = oArray.exclusive().size();
+	concurrent::resource_owner<std::array<int, 4>> array_owner;
+	auto size = array_owner.exclusive().size();
 	ASSERT_EQ(size, 4);
 }
 
@@ -170,7 +170,7 @@ TEST_F(test_concurrent, TestConcurrentAccessScope)
 	{ // concurrent access with scope
 		auto oAccess = container.concurrent();
 		ASSERT_EQ(container.concurrent()->at(10), 10);
-		auto oAccess2 = container.concurrent();
+		auto second_access = container.concurrent();
 	}
 }
 
@@ -183,7 +183,7 @@ TEST_F(test_concurrent, TestConcurrentAccessMultipleThreads)
 			for (size_t i = 0; i < IterationCount; i++)
 			{
 				auto&& scope = container.concurrent();
-				[[maybe_unused]] int val = scope;
+				[[maybe_unused]] int value = scope;
 			}
 		});
 
@@ -192,7 +192,7 @@ TEST_F(test_concurrent, TestConcurrentAccessMultipleThreads)
 			for (size_t i = 0; i < IterationCount; i++)
 			{
 				auto&& scope = container.concurrent();
-				[[maybe_unused]] int val = scope;
+				[[maybe_unused]] int value = scope;
 			}
 		});
 
@@ -253,11 +253,11 @@ TEST_F(test_concurrent, TestExclusiveAccessSynchroAsync)
 
 	auto async_task = std::async(std::launch::async, [&]()
 		{
-			int i = 5;
+			int expected_value = 5;
 			for (auto&& item : container.exclusive())
 			{
-				ASSERT_EQ(item.second, i);
-				i += 5;
+				ASSERT_EQ(item.second, expected_value);
+				expected_value += 5;
 				item.second += 1;
 			}
 			promise.set_value();
@@ -265,11 +265,11 @@ TEST_F(test_concurrent, TestExclusiveAccessSynchroAsync)
 
 	future.wait();
 
-	int i = 6;
+	int expected_value = 6;
 	for (auto&& item : container.exclusive())
 	{
-		ASSERT_EQ(item.second, i);
-		i += 5;
+		ASSERT_EQ(item.second, expected_value);
+		expected_value += 5;
 		item.second -= 1;
 	}
 
@@ -322,12 +322,12 @@ TEST_F(test_concurrent, TestSwapSemantics)
 {
 	auto container = _prepare_testing_data();
 
-	std::map<int, int> tmpContainer;
-	tmpContainer.emplace(30, 30);
-	tmpContainer.emplace(35, 35);
+	std::map<int, int> other_container;
+	other_container.emplace(30, 30);
+	other_container.emplace(35, 35);
 
 	auto scope = container.exclusive();
-	scope.swap(tmpContainer);
+	scope.swap(other_container);
 
 	ASSERT_THROW(
 		{
@@ -347,17 +347,17 @@ TEST_F(test_concurrent, TestSwapSemantics)
 	ASSERT_EQ(scope[30], 30);
 	ASSERT_EQ(scope[35], 35);
 
-	ASSERT_EQ(tmpContainer[5], 5);
-	ASSERT_EQ(tmpContainer[10], 10);
-	ASSERT_EQ(tmpContainer[15], 15);
+	ASSERT_EQ(other_container[5], 5);
+	ASSERT_EQ(other_container[10], 10);
+	ASSERT_EQ(other_container[15], 15);
 	ASSERT_THROW(
 		{
-			[[maybe_unused]] auto result = tmpContainer.at(30);
+			[[maybe_unused]] auto result = other_container.at(30);
 		},
 		std::out_of_range);
 	ASSERT_THROW(
 		{
-			[[maybe_unused]] auto result = tmpContainer.at(35);
+			[[maybe_unused]] auto result = other_container.at(35);
 		},
 		std::out_of_range);
 }
@@ -366,24 +366,24 @@ TEST_F(test_concurrent, TestMoveSemantics)
 {
 	auto container = _prepare_testing_data();
 	auto&& scope = container.exclusive();
-	auto tmpContainer = scope.move();
+	auto other_container = scope.move();
 
 	ASSERT_EQ(scope.size(), 0);
-	ASSERT_EQ(tmpContainer[5], 5);
-	ASSERT_EQ(tmpContainer[10], 10);
-	ASSERT_EQ(tmpContainer[15], 15);
+	ASSERT_EQ(other_container[5], 5);
+	ASSERT_EQ(other_container[10], 10);
+	ASSERT_EQ(other_container[15], 15);
 }
 
 TEST_F(test_concurrent, TestSetSemantics)
 {
 	auto container = _prepare_testing_data();
 
-	std::map<int, int> tmpContainer;
-	tmpContainer.emplace(30, 30);
-	tmpContainer.emplace(35, 35);
+	std::map<int, int> other_container;
+	other_container.emplace(30, 30);
+	other_container.emplace(35, 35);
 
 	auto scope = container.exclusive();
-	scope.set(std::move(tmpContainer));
+	scope.set(std::move(other_container));
 
 	ASSERT_EQ(scope[30], 30);
 	ASSERT_EQ(scope[35], 35);
@@ -404,7 +404,7 @@ TEST_F(test_concurrent, TestSetSemantics)
 		},
 		std::out_of_range);
 
-	ASSERT_EQ(tmpContainer.size(), 0);
+	ASSERT_EQ(other_container.size(), 0);
 }
 
 TEST_F(test_concurrent, TestGetSemantics)
@@ -586,31 +586,31 @@ TEST_F(test_concurrent, TestReassign)
 		},
 		std::system_error);
 
-	auto scopeRead(container.concurrent());
+	auto read_scope(container.concurrent());
 	ASSERT_THROW(
 		{
-			scopeRead.lock();
+			read_scope.lock();
 		},
 		std::system_error);
-	ASSERT_EQ(scopeRead().at(15), 15);
-	scopeRead.unlock();
+	ASSERT_EQ(read_scope().at(15), 15);
+	read_scope.unlock();
 	ASSERT_THROW(
 		{
-			scopeRead.unlock();
+			read_scope.unlock();
 		},
 		std::system_error);
 
-	scopeRead = container.concurrent();
+	read_scope = container.concurrent();
 	ASSERT_THROW(
 		{
-			scopeRead.lock();
+			read_scope.lock();
 		},
 		std::system_error);
-	ASSERT_EQ(scopeRead().at(15), 15);
-	scopeRead.unlock();
+	ASSERT_EQ(read_scope().at(15), 15);
+	read_scope.unlock();
 	ASSERT_THROW(
 		{
-			scopeRead.unlock();
+			read_scope.unlock();
 		},
 		std::system_error);
 }
@@ -667,34 +667,34 @@ TEST_F(test_concurrent, TestDebugLocksInformation)
 	{ // exclusive
 		ASSERT_FALSE(container.get_exclusive_lock_details().has_value());
 		{
-			[[maybe_unused]] auto&& oScope = container.exclusive();
+			[[maybe_unused]] auto&& scope = container.exclusive();
 			ASSERT_TRUE(container.get_exclusive_lock_details().has_value());
 		}
 
 		ASSERT_FALSE(container.get_exclusive_lock_details().has_value());
-		auto&& oScope = container.exclusive();
+		auto&& scope = container.exclusive();
 		ASSERT_TRUE(container.get_exclusive_lock_details().has_value());
-		oScope.unlock();
+		scope.unlock();
 		ASSERT_FALSE(container.get_exclusive_lock_details().has_value());
-		oScope.lock();
+		scope.lock();
 		ASSERT_TRUE(container.get_exclusive_lock_details().has_value());
 	}
 
 	{ // concurrent
 		ASSERT_TRUE(container.get_concurrent_lock_details().empty());
 		{
-			[[maybe_unused]] auto&& oScope = container.concurrent();
-			[[maybe_unused]] auto&& oScope2 = container.concurrent();
+			[[maybe_unused]] auto&& first_scope = container.concurrent();
+			[[maybe_unused]] auto&& second_scope = container.concurrent();
 
 			ASSERT_EQ((size_t) 2, container.get_concurrent_lock_details().size());
 		}
 
 		ASSERT_TRUE(container.get_concurrent_lock_details().empty());
-		auto&& oScope = container.concurrent();
+		auto&& scope = container.concurrent();
 		ASSERT_FALSE(container.get_concurrent_lock_details().empty());
-		oScope.unlock();
+		scope.unlock();
 		ASSERT_TRUE(container.get_concurrent_lock_details().empty());
-		oScope.lock();
+		scope.lock();
 		ASSERT_FALSE(container.get_concurrent_lock_details().empty());
 	}
 }

@@ -3,7 +3,7 @@
 #include "janecekvit/synchronization/concurrent.h"
 #include "janecekvit/utility/property.h"
 
-#include <future>
+#include <cstddef>
 #include <gtest/gtest.h>
 #include <iostream>
 #include <string>
@@ -196,21 +196,21 @@ TEST_F(test_property, TestPropertyAssignPrivate)
 
 TEST_F(test_property, TestPropertyUserDefinedConversions)
 {
-	auto valueTrue = utility::property<int>(5);
-	ASSERT_TRUE(static_cast<bool>(valueTrue));
-	const auto valueFalse = utility::property<int>(0);
-	ASSERT_FALSE(static_cast<bool>(valueFalse));
+	auto true_value = utility::property<int>(5);
+	ASSERT_TRUE(static_cast<bool>(true_value));
+	const auto false_value = utility::property<int>(0);
+	ASSERT_FALSE(static_cast<bool>(false_value));
 
 	auto value = utility::property<int>(10);
-	const int intValueConst = value;
-	const int& intRefValueConst = value;
-	int& intRefValue = value;
-	int intMoveValue = std::move(value);
+	const int copied = value;
+	const int& const_reference = value;
+	int& reference = value;
+	int moved = std::move(value);
 
-	ASSERT_EQ(intValueConst, 10);
-	ASSERT_EQ(intRefValueConst, 10);
-	ASSERT_EQ(intRefValue, 10);
-	ASSERT_EQ(intMoveValue, 10);
+	ASSERT_EQ(copied, 10);
+	ASSERT_EQ(const_reference, 10);
+	ASSERT_EQ(reference, 10);
+	ASSERT_EQ(moved, 10);
 }
 
 TEST_F(test_property, TestPropertyContainersMethods)
@@ -420,8 +420,8 @@ TEST_F(test_property, TestPropertyWithLambdaUserDefinedConversions)
 	ASSERT_EQ((int) property.size(), 10);
 	ASSERT_EQ((int) hiddenValue.size(), 10);
 
-	std::vector<int>& vec = property;
-	vec.emplace_back(1);
+	std::vector<int>& items = property;
+	items.emplace_back(1);
 
 	ASSERT_EQ((int) property.size(), 11);
 	ASSERT_EQ((int) hiddenValue.size(), 11);

@@ -54,8 +54,8 @@ public:
 	{
 	}
 
-	constexpr exclusive_resource_holder(resource_owner_base<_Type, _Policy>& owner, std::source_location&& srcl) noexcept
-		: base_type(owner, std::move(srcl), typeid(_Type))
+	constexpr exclusive_resource_holder(resource_owner_base<_Type, _Policy>& owner, std::source_location&& location) noexcept
+		: base_type(owner, std::move(location), typeid(_Type))
 		, _owner(&owner)
 	{
 	}
@@ -175,8 +175,8 @@ public:
 	{
 	}
 
-	constexpr concurrent_resource_holder(resource_owner_base<_Type, _Policy>& owner, std::source_location&& srcl) noexcept
-		: base_type(owner, std::move(srcl), typeid(_Type))
+	constexpr concurrent_resource_holder(resource_owner_base<_Type, _Policy>& owner, std::source_location&& location) noexcept
+		: base_type(owner, std::move(location), typeid(_Type))
 		, _owner(&owner)
 	{
 	}
@@ -285,18 +285,18 @@ public:
 		return exclusive_resource_holder<_Type, _Policy>(*this);
 	}
 
-	[[nodiscard]] constexpr auto exclusive(std::source_location srcl = std::source_location::current()) noexcept
+	[[nodiscard]] constexpr auto exclusive(std::source_location location = std::source_location::current()) noexcept
 		requires(_Policy::is_compile_time && _Policy::should_track())
 	{
-		return exclusive_resource_holder<_Type, _Policy>(*this, std::move(srcl));
+		return exclusive_resource_holder<_Type, _Policy>(*this, std::move(location));
 	}
 
-	[[nodiscard]] auto exclusive(std::source_location srcl = std::source_location::current()) noexcept
+	[[nodiscard]] auto exclusive(std::source_location location = std::source_location::current()) noexcept
 		requires(!_Policy::is_compile_time)
 	{
 		if (_Policy::should_track())
 		{
-			return exclusive_resource_holder<_Type, _Policy>(*this, std::move(srcl));
+			return exclusive_resource_holder<_Type, _Policy>(*this, std::move(location));
 		}
 		return exclusive_resource_holder<_Type, _Policy>(*this);
 	}
@@ -307,18 +307,18 @@ public:
 		return concurrent_resource_holder<_Type, _Policy>(const_cast<resource_owner_base<_Type, _Policy>&>(*this));
 	}
 
-	[[nodiscard]] constexpr auto concurrent(std::source_location srcl = std::source_location::current()) const noexcept
+	[[nodiscard]] constexpr auto concurrent(std::source_location location = std::source_location::current()) const noexcept
 		requires(_Policy::is_compile_time && _Policy::should_track())
 	{
-		return concurrent_resource_holder<_Type, _Policy>(const_cast<resource_owner_base<_Type, _Policy>&>(*this), std::move(srcl));
+		return concurrent_resource_holder<_Type, _Policy>(const_cast<resource_owner_base<_Type, _Policy>&>(*this), std::move(location));
 	}
 
-	[[nodiscard]] auto concurrent(std::source_location srcl = std::source_location::current()) const noexcept
+	[[nodiscard]] auto concurrent(std::source_location location = std::source_location::current()) const noexcept
 		requires(!_Policy::is_compile_time)
 	{
 		if (_Policy::should_track())
 		{
-			return concurrent_resource_holder<_Type, _Policy>(const_cast<resource_owner_base<_Type, _Policy>&>(*this), std::move(srcl));
+			return concurrent_resource_holder<_Type, _Policy>(const_cast<resource_owner_base<_Type, _Policy>&>(*this), std::move(location));
 		}
 		return concurrent_resource_holder<_Type, _Policy>(const_cast<resource_owner_base<_Type, _Policy>&>(*this));
 	}

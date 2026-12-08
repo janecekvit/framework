@@ -33,22 +33,22 @@ public:
 
 	virtual ~signal() = default;
 
-	template <class _TLock>
-	void wait(_TLock& lock) const
+	template <class _Lock>
+	void wait(_Lock& lock) const
 		requires constraints::condition_variable_type<_SyncPrimitive>
 	{
 		wait(lock, _no_predicate);
 	}
 
-	template <class _TLock, class _PredicateType>
-	void wait(_TLock& lock, _PredicateType&& pred) const
-		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_PredicateType>
+	template <class _Lock, class _Predicate>
+	void wait(_Lock& lock, _Predicate&& predicate) const
+		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate>
 	{
 		const auto initial_version = _get_initial_version();
 
-		_wait(lock, [this, initial_version, predicate = std::forward<_PredicateType>(pred)]() -> bool
+		_wait(lock, [this, initial_version, user_predicate = std::forward<_Predicate>(predicate)]() -> bool
 			{
-				return predicate() || _check_signal(initial_version);
+				return user_predicate() || _check_signal(initial_version);
 			});
 	}
 
@@ -58,81 +58,81 @@ public:
 		wait(_no_predicate);
 	}
 
-	template <class _PredicateType>
-	void wait(_PredicateType&& pred) const
-		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_PredicateType>
+	template <class _Predicate>
+	void wait(_Predicate&& predicate) const
+		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
 	{
 		const auto initial_version = _get_initial_version();
 
-		while (!(pred() || _check_signal(initial_version)))
+		while (!(predicate() || _check_signal(initial_version)))
 			_primitive.acquire();
 	}
 
-	template <class _TLock, class TRep, class TPeriod>
-	[[nodiscard]] bool wait_for(_TLock& lock, const std::chrono::duration<TRep, TPeriod>& rel_time) const
+	template <class _Lock, class _Rep, class _Period>
+	[[nodiscard]] bool wait_for(_Lock& lock, const std::chrono::duration<_Rep, _Period>& rel_time) const
 		requires constraints::condition_variable_type<_SyncPrimitive>
 	{
 		return wait_until(lock, std::chrono::steady_clock::now() + rel_time, _no_predicate);
 	}
 
-	template <class _TLock, class TRep, class TPeriod, class _PredicateType>
-	[[nodiscard]] bool wait_for(_TLock& lock, const std::chrono::duration<TRep, TPeriod>& rel_time, _PredicateType&& pred) const
-		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_PredicateType>
+	template <class _Lock, class _Rep, class _Period, class _Predicate>
+	[[nodiscard]] bool wait_for(_Lock& lock, const std::chrono::duration<_Rep, _Period>& rel_time, _Predicate&& predicate) const
+		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate>
 	{
-		return wait_until(lock, std::chrono::steady_clock::now() + rel_time, std::forward<_PredicateType>(pred));
+		return wait_until(lock, std::chrono::steady_clock::now() + rel_time, std::forward<_Predicate>(predicate));
 	}
 
-	template <class TRep, class TPeriod>
-	[[nodiscard]] bool wait_for(const std::chrono::duration<TRep, TPeriod>& rel_time) const
+	template <class _Rep, class _Period>
+	[[nodiscard]] bool wait_for(const std::chrono::duration<_Rep, _Period>& rel_time) const
 		requires constraints::semaphore_type<_SyncPrimitive, 1>
 	{
 		return wait_until(std::chrono::steady_clock::now() + rel_time, _no_predicate);
 	}
 
-	template <class TRep, class TPeriod, class _PredicateType>
-	[[nodiscard]] bool wait_for(const std::chrono::duration<TRep, TPeriod>& rel_time, _PredicateType&& pred) const
-		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_PredicateType>
+	template <class _Rep, class _Period, class _Predicate>
+	[[nodiscard]] bool wait_for(const std::chrono::duration<_Rep, _Period>& rel_time, _Predicate&& predicate) const
+		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
 	{
-		return wait_until(std::chrono::steady_clock::now() + rel_time, std::forward<_PredicateType>(pred));
+		return wait_until(std::chrono::steady_clock::now() + rel_time, std::forward<_Predicate>(predicate));
 	}
 
-	template <class _TLock, class _TClock, class _TDuration>
-	[[nodiscard]] bool wait_until(_TLock& lock, const std::chrono::time_point<_TClock, _TDuration>& abs_time) const
+	template <class _Lock, class _Clock, class _Duration>
+	[[nodiscard]] bool wait_until(_Lock& lock, const std::chrono::time_point<_Clock, _Duration>& abs_time) const
 		requires constraints::condition_variable_type<_SyncPrimitive>
 	{
 		return wait_until(lock, abs_time, _no_predicate);
 	}
 
-	template <class _TLock, class _TClock, class _TDuration, class _PredicateType>
-	[[nodiscard]] bool wait_until(_TLock& lock, const std::chrono::time_point<_TClock, _TDuration>& abs_time, _PredicateType&& pred) const
-		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_PredicateType>
+	template <class _Lock, class _Clock, class _Duration, class _Predicate>
+	[[nodiscard]] bool wait_until(_Lock& lock, const std::chrono::time_point<_Clock, _Duration>& abs_time, _Predicate&& predicate) const
+		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate>
 	{
 		const auto initial_version = _get_initial_version();
 
-		return _wait_until(lock, abs_time, [this, initial_version, predicate = std::forward<_PredicateType>(pred)]() -> bool
+		return _wait_until(lock, abs_time, [this, initial_version, user_predicate = std::forward<_Predicate>(predicate)]() -> bool
 			{
-				return predicate() || _check_signal(initial_version);
+				return user_predicate() || _check_signal(initial_version);
 			});
 	}
 
-	template <class _TClock, class _TDuration>
-	[[nodiscard]] bool wait_until(const std::chrono::time_point<_TClock, _TDuration>& abs_time) const
+	template <class _Clock, class _Duration>
+	[[nodiscard]] bool wait_until(const std::chrono::time_point<_Clock, _Duration>& abs_time) const
 		requires constraints::semaphore_type<_SyncPrimitive, 1>
 	{
 		return wait_until(abs_time, _no_predicate);
 	}
 
-	template <class _TClock, class _TDuration, class _PredicateType>
-	[[nodiscard]] bool wait_until(const std::chrono::time_point<_TClock, _TDuration>& abs_time, _PredicateType&& pred) const
-		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_PredicateType>
+	template <class _Clock, class _Duration, class _Predicate>
+	[[nodiscard]] bool wait_until(const std::chrono::time_point<_Clock, _Duration>& abs_time, _Predicate&& predicate) const
+		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
 	{
-		auto predicate = std::forward<_PredicateType>(pred);
+		auto user_predicate = std::forward<_Predicate>(predicate);
 		const auto initial_version = _get_initial_version();
 
-		while (!(predicate() || _check_signal(initial_version)))
+		while (!(user_predicate() || _check_signal(initial_version)))
 		{
 			if (!_primitive.try_acquire_until(abs_time))
-				return predicate() || _check_signal(initial_version);
+				return user_predicate() || _check_signal(initial_version);
 		}
 		return true;
 	}
@@ -213,16 +213,16 @@ private:
 		return false;
 	};
 
-	template <class _TLock, class _PredicateType>
-	void _wait(_TLock& lock, _PredicateType&& pred) const
+	template <class _Lock, class _Predicate>
+	void _wait(_Lock& lock, _Predicate&& predicate) const
 	{
-		if (pred())
+		if (predicate())
 			return;
 
 		for (;;)
 		{
 			std::unique_lock state_lock(_state.state_mutex);
-			if (pred())
+			if (predicate())
 				return;
 
 			lock.unlock();
@@ -234,16 +234,16 @@ private:
 		}
 	}
 
-	template <class _TLock, class _TClock, class _TDuration, class _PredicateType>
-	bool _wait_until(_TLock& lock, const std::chrono::time_point<_TClock, _TDuration>& abs_time, _PredicateType&& pred) const
+	template <class _Lock, class _Clock, class _Duration, class _Predicate>
+	bool _wait_until(_Lock& lock, const std::chrono::time_point<_Clock, _Duration>& abs_time, _Predicate&& predicate) const
 	{
-		if (pred())
+		if (predicate())
 			return true;
 
 		for (bool timed_out = false;;)
 		{
 			std::unique_lock state_lock(_state.state_mutex);
-			if (pred())
+			if (predicate())
 				return true;
 
 			if (timed_out)

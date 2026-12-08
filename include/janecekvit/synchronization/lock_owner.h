@@ -40,10 +40,10 @@ namespace janecekvit::synchronization
 template <class _Type>
 concept is_supported_mutex = constraints::is_shared_mutex_type<_Type> || constraints::is_mutex_type<_Type>;
 
-template <typename Policy>
+template <typename _Policy>
 concept lock_tracking_policy = requires {
-	{ Policy::is_compile_time } -> std::convertible_to<bool>;
-	{ Policy::should_track() } -> std::convertible_to<bool>;
+	{ _Policy::is_compile_time } -> std::convertible_to<bool>;
+	{ _Policy::should_track() } -> std::convertible_to<bool>;
 };
 
 /// <summary>
@@ -247,57 +247,57 @@ public:
 
 	template <class _Condition, class _Predicate>
 		requires constraints::condition_variable_type<_Condition>
-	constexpr decltype(auto) wait(_Condition& cv, _Predicate&& pred) const
+	constexpr decltype(auto) wait(_Condition& condition, _Predicate&& predicate) const
 	{
 		_check_ownership();
 		return _wait_untracked([&]() -> decltype(auto)
 			{
-				return cv.wait(_lock, std::forward<_Predicate>(pred));
+				return condition.wait(_lock, std::forward<_Predicate>(predicate));
 			});
 	}
 
 	template <class _Condition>
 		requires constraints::condition_variable_type<_Condition>
-	constexpr decltype(auto) wait(_Condition& cv) const
+	constexpr decltype(auto) wait(_Condition& condition) const
 	{
 		_check_ownership();
 		return _wait_untracked([&]() -> decltype(auto)
 			{
-				return cv.wait(_lock);
+				return condition.wait(_lock);
 			});
 	}
 
-	template <constraints::condition_variable_type _Condition, class _TRep, class _TPeriod>
-	[[nodiscard]] decltype(auto) wait_for(_Condition& cv, const std::chrono::duration<_TRep, _TPeriod>& rel_time) const
+	template <constraints::condition_variable_type _Condition, class _Rep, class _Period>
+	[[nodiscard]] decltype(auto) wait_for(_Condition& condition, const std::chrono::duration<_Rep, _Period>& rel_time) const
 	{
 		_check_ownership();
 		return _wait_untracked([&]() -> decltype(auto)
 			{
-				return cv.wait_for(_lock, rel_time);
+				return condition.wait_for(_lock, rel_time);
 			});
 	}
 
-	template <constraints::condition_variable_type _Condition, class _TRep, class _TPeriod, class _Predicate>
-	[[nodiscard]] decltype(auto) wait_for(_Condition& cv, const std::chrono::duration<_TRep, _TPeriod>& rel_time, _Predicate&& pred) const
+	template <constraints::condition_variable_type _Condition, class _Rep, class _Period, class _Predicate>
+	[[nodiscard]] decltype(auto) wait_for(_Condition& condition, const std::chrono::duration<_Rep, _Period>& rel_time, _Predicate&& predicate) const
 	{
 		_check_ownership();
 		return _wait_untracked([&]() -> decltype(auto)
 			{
-				return cv.wait_for(_lock, rel_time, std::forward<_Predicate>(pred));
+				return condition.wait_for(_lock, rel_time, std::forward<_Predicate>(predicate));
 			});
 	}
 
-#if defined(HAS_JTHREAD)
-	template <constraints::condition_variable_type _Condition, class _TRep, class _TPeriod, class _Predicate>
-	[[nodiscard]] decltype(auto) wait_for(_Condition& cv, std::stop_token stoken, const std::chrono::duration<_TRep, _TPeriod>& rel_time, _Predicate&& pred) const
+#if defined(JANECEKVIT_HAS_JTHREAD)
+	template <constraints::condition_variable_type _Condition, class _Rep, class _Period, class _Predicate>
+	[[nodiscard]] decltype(auto) wait_for(_Condition& condition, std::stop_token stop_token, const std::chrono::duration<_Rep, _Period>& rel_time, _Predicate&& predicate) const
 	{
 		_check_ownership();
 		return _wait_untracked([&]() -> decltype(auto)
 			{
-				return cv.wait_for(_lock, std::move(stoken), rel_time, std::forward<_Predicate>(pred));
+				return condition.wait_for(_lock, std::move(stop_token), rel_time, std::forward<_Predicate>(predicate));
 			});
 	}
-#endif // HAS_JTHREAD
+#endif // JANECEKVIT_HAS_JTHREAD
 
 	[[nodiscard]] constexpr bool owns_lock() const noexcept
 	{
@@ -724,6 +724,6 @@ using lock_owner = lock_owner_release<_Type>;
 #else
 template <class _Type = std::shared_mutex>
 using lock_owner = lock_owner_debug<_Type>;
-#endif // _DEBUG
+#endif // SYNCHRONIZATION_RUNTIME_TRACKING
 
 } // namespace janecekvit::synchronization

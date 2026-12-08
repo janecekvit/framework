@@ -21,19 +21,19 @@ public:
 	wait_for_multiple_signals() = default;
 	virtual ~wait_for_multiple_signals() = default;
 
-	template <class _TLock>
+	template <class _Lock>
 		requires constraints::condition_variable_type<_SyncPrimitive>
-	[[nodiscard]] _Enum wait(_TLock& lock) const
+	[[nodiscard]] _Enum wait(_Lock& lock) const
 	{
 		_primitive.wait(lock);
 		return _get_state();
 	}
 
-	template <class _TLock, class _PredicateType>
-		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_PredicateType>
-	[[nodiscard]] _Enum wait(_TLock& lock, _PredicateType&& pred) const
+	template <class _Lock, class _Predicate>
+		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate>
+	[[nodiscard]] _Enum wait(_Lock& lock, _Predicate&& predicate) const
 	{
-		_primitive.wait(lock, std::forward<_PredicateType>(pred));
+		_primitive.wait(lock, std::forward<_Predicate>(predicate));
 		return _get_state();
 	}
 
@@ -44,34 +44,34 @@ public:
 		return _get_state();
 	}
 
-	template <class _PredicateType>
-	[[nodiscard]] _Enum wait(_PredicateType&& pred) const
-		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_PredicateType>
+	template <class _Predicate>
+	[[nodiscard]] _Enum wait(_Predicate&& predicate) const
+		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
 	{
-		_primitive.wait(std::forward<_PredicateType>(pred));
+		_primitive.wait(std::forward<_Predicate>(predicate));
 		return _get_state();
 	}
 
-	template <class _TLock, class _TRep, class _TPeriod>
+	template <class _Lock, class _Rep, class _Period>
 		requires constraints::condition_variable_type<_SyncPrimitive>
-	[[nodiscard]] std::optional<_Enum> wait_for(_TLock& lock, const std::chrono::duration<_TRep, _TPeriod>& rel_time) const
+	[[nodiscard]] std::optional<_Enum> wait_for(_Lock& lock, const std::chrono::duration<_Rep, _Period>& rel_time) const
 	{
 		if (_primitive.wait_for(lock, rel_time))
 			return _get_state();
 		return {};
 	}
 
-	template <class _TLock, class _TRep, class _TPeriod, class _PredicateType>
-		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_PredicateType>
-	[[nodiscard]] std::optional<_Enum> wait_for(_TLock& lock, const std::chrono::duration<_TRep, _TPeriod>& rel_time, _PredicateType&& pred) const
+	template <class _Lock, class _Rep, class _Period, class _Predicate>
+		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate>
+	[[nodiscard]] std::optional<_Enum> wait_for(_Lock& lock, const std::chrono::duration<_Rep, _Period>& rel_time, _Predicate&& predicate) const
 	{
-		if (_primitive.wait_for(lock, rel_time, std::forward<_PredicateType>(pred)))
+		if (_primitive.wait_for(lock, rel_time, std::forward<_Predicate>(predicate)))
 			return _get_state();
 		return {};
 	}
 
-	template <class _TRep, class _TPeriod>
-	[[nodiscard]] std::optional<_Enum> wait_for(const std::chrono::duration<_TRep, _TPeriod>& rel_time) const
+	template <class _Rep, class _Period>
+	[[nodiscard]] std::optional<_Enum> wait_for(const std::chrono::duration<_Rep, _Period>& rel_time) const
 		requires constraints::semaphore_type<_SyncPrimitive, 1>
 	{
 		if (_primitive.wait_for(rel_time))
@@ -79,35 +79,35 @@ public:
 		return {};
 	}
 
-	template <class _TRep, class TPeriod, class _PredicateType>
-	[[nodiscard]] std::optional<_Enum> wait_for(const std::chrono::duration<_TRep, TPeriod>& rel_time, _PredicateType&& pred) const
-		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_PredicateType>
+	template <class _Rep, class _Period, class _Predicate>
+	[[nodiscard]] std::optional<_Enum> wait_for(const std::chrono::duration<_Rep, _Period>& rel_time, _Predicate&& predicate) const
+		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
 	{
-		if (_primitive.wait_for(rel_time, std::forward<_PredicateType>(pred)))
+		if (_primitive.wait_for(rel_time, std::forward<_Predicate>(predicate)))
 			return _get_state();
 		return {};
 	}
 
-	template <class _TLock, class _TClock, class _TDuration>
+	template <class _Lock, class _Clock, class _Duration>
 		requires constraints::condition_variable_type<_SyncPrimitive>
-	[[nodiscard]] std::optional<_Enum> wait_until(_TLock& lock, const std::chrono::time_point<_TClock, _TDuration>& timeout_time) const
+	[[nodiscard]] std::optional<_Enum> wait_until(_Lock& lock, const std::chrono::time_point<_Clock, _Duration>& timeout_time) const
 	{
 		if (_primitive.wait_until(lock, timeout_time))
 			return _get_state();
 		return {};
 	}
 
-	template <class _TLock, class _TClock, class _TDuration, class _PredicateType>
-		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_PredicateType>
-	[[nodiscard]] std::optional<_Enum> wait_until(_TLock& lock, const std::chrono::time_point<_TClock, _TDuration>& timeout_time, _PredicateType&& pred) const
+	template <class _Lock, class _Clock, class _Duration, class _Predicate>
+		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate>
+	[[nodiscard]] std::optional<_Enum> wait_until(_Lock& lock, const std::chrono::time_point<_Clock, _Duration>& timeout_time, _Predicate&& predicate) const
 	{
-		if (_primitive.wait_until(lock, timeout_time, std::forward<_PredicateType>(pred)))
+		if (_primitive.wait_until(lock, timeout_time, std::forward<_Predicate>(predicate)))
 			return _get_state();
 		return {};
 	}
 
-	template <class _TClock, class _TDuration>
-	[[nodiscard]] std::optional<_Enum> wait_until(const std::chrono::time_point<_TClock, _TDuration>& timeout_time) const
+	template <class _Clock, class _Duration>
+	[[nodiscard]] std::optional<_Enum> wait_until(const std::chrono::time_point<_Clock, _Duration>& timeout_time) const
 		requires constraints::semaphore_type<_SyncPrimitive, 1>
 	{
 		if (_primitive.wait_until(timeout_time))
@@ -115,11 +115,11 @@ public:
 		return {};
 	}
 
-	template <class _TClock, class _TDuration, class _PredicateType>
-	[[nodiscard]] std::optional<_Enum> wait_until(const std::chrono::time_point<_TClock, _TDuration>& timeout_time, _PredicateType&& pred) const
-		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_PredicateType>
+	template <class _Clock, class _Duration, class _Predicate>
+	[[nodiscard]] std::optional<_Enum> wait_until(const std::chrono::time_point<_Clock, _Duration>& timeout_time, _Predicate&& predicate) const
+		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
 	{
-		if (_primitive.wait_until(timeout_time, std::forward<_PredicateType>(pred)))
+		if (_primitive.wait_until(timeout_time, std::forward<_Predicate>(predicate)))
 			return _get_state();
 		return {};
 	}

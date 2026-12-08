@@ -165,14 +165,14 @@ public:
 		_resource = _create_resource(nullptr, _ResourceDeleter(_deleter), _ExceptionCallback(_exception_callback));
 	}
 
-	constexpr void retrieve(const const_accessor& fnAccess) const
+	constexpr void retrieve(const const_accessor& access) const
 	{
-		fnAccess(*_resource);
+		access(*_resource);
 	}
 
-	constexpr void update(const accessor& fnAccess)
+	constexpr void update(const accessor& access)
 	{
-		fnAccess(*_resource);
+		access(*_resource);
 	}
 
 	[[nodiscard]] constexpr operator const _Resource&() const&

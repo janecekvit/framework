@@ -247,7 +247,7 @@ TEST_F(test_lock_owner, TestConcurrentMultipleAccess)
 	ASSERT_EQ(0, owner.get_concurrent_lock_details().size());
 }
 
-TEST_F(test_lock_owner, TestConcurentAccessMove)
+TEST_F(test_lock_owner, TestConcurrentAccessMove)
 {
 	synchronization::lock_owner_debug<> owner;
 
@@ -281,7 +281,7 @@ TEST_F(test_lock_owner, TestConcurrentAccessWait)
 	ASSERT_TRUE(lock);
 }
 
-TEST_F(test_lock_owner, TestConcurentAccessWaitFor)
+TEST_F(test_lock_owner, TestConcurrentAccessWaitFor)
 {
 	synchronization::lock_owner_debug<> owner;
 	std::condition_variable_any cv;
@@ -764,18 +764,18 @@ TEST_F(test_lock_owner, TestDefaultLockOwnerAliasWithMutex)
 
 TEST_F(test_lock_owner, TestLockOwnerAliasTypeTraits)
 {
-	using DefaultOwner = synchronization::lock_owner<>;
-	using MutexOwner = synchronization::lock_owner<std::mutex>;
+	using default_owner = synchronization::lock_owner<>;
+	using mutex_owner = synchronization::lock_owner<std::mutex>;
 
 #if defined(NDEBUG) || defined(SYNCHRONIZATION_NO_TRACKING)
-	static_assert(std::is_same_v<DefaultOwner, synchronization::lock_owner_release<>>);
-	static_assert(std::is_same_v<MutexOwner, synchronization::lock_owner_release<std::mutex>>);
+	static_assert(std::is_same_v<default_owner, synchronization::lock_owner_release<>>);
+	static_assert(std::is_same_v<mutex_owner, synchronization::lock_owner_release<std::mutex>>);
 #elif defined(SYNCHRONIZATION_RUNTIME_TRACKING)
-	static_assert(std::is_same_v<DefaultOwner, synchronization::lock_owner_runtime<>>);
-	static_assert(std::is_same_v<MutexOwner, synchronization::lock_owner_runtime<std::mutex>>);
+	static_assert(std::is_same_v<default_owner, synchronization::lock_owner_runtime<>>);
+	static_assert(std::is_same_v<mutex_owner, synchronization::lock_owner_runtime<std::mutex>>);
 #else
-	static_assert(std::is_same_v<DefaultOwner, synchronization::lock_owner_debug<>>);
-	static_assert(std::is_same_v<MutexOwner, synchronization::lock_owner_debug<std::mutex>>);
+	static_assert(std::is_same_v<default_owner, synchronization::lock_owner_debug<>>);
+	static_assert(std::is_same_v<mutex_owner, synchronization::lock_owner_debug<std::mutex>>);
 #endif
 
 	SUCCEED();
@@ -837,7 +837,7 @@ TEST_F(test_lock_owner, TestExclusiveWaitRestoresTracking)
 	auto lock = owner.exclusive();
 	auto notifier = std::async(std::launch::async, [&]()
 		{
-			auto other = owner.exclusive();
+			auto other_lock = owner.exclusive();
 			ready = true;
 			cv.notify_all();
 		});
@@ -857,7 +857,7 @@ TEST_F(test_lock_owner, TestLockDetailsReadWhileLocking)
 {
 	synchronization::lock_owner_debug<> owner;
 	std::atomic<bool> stop = false;
-	auto lockInLoop = [&](bool exclusive)
+	auto lock_in_loop = [&](bool exclusive)
 	{
 		while (!stop)
 		{
@@ -868,9 +868,9 @@ TEST_F(test_lock_owner, TestLockDetailsReadWhileLocking)
 		}
 	};
 
-	auto reader1 = std::async(std::launch::async, lockInLoop, false);
-	auto reader2 = std::async(std::launch::async, lockInLoop, false);
-	auto writer = std::async(std::launch::async, lockInLoop, true);
+	auto first_reader = std::async(std::launch::async, lock_in_loop, false);
+	auto second_reader = std::async(std::launch::async, lock_in_loop, false);
+	auto writer = std::async(std::launch::async, lock_in_loop, true);
 
 	for (int i = 0; i < 20000; i++)
 	{
@@ -879,8 +879,8 @@ TEST_F(test_lock_owner, TestLockDetailsReadWhileLocking)
 	}
 
 	stop = true;
-	reader1.get();
-	reader2.get();
+	first_reader.get();
+	second_reader.get();
 	writer.get();
 }
 

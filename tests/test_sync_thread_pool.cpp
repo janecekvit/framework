@@ -2,14 +2,14 @@
 
 #include <future>
 #include <gtest/gtest.h>
-#include <iostream>
+#include <list>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 using namespace janecekvit::thread;
 
-#if defined(HAS_JTHREAD)
+#if defined(JANECEKVIT_HAS_JTHREAD)
 
 namespace framework_tests
 {
@@ -154,7 +154,7 @@ TEST_F(test_sync_thread_pool, AddWaitableTaskException)
 	ASSERT_THROW(result.get(), std::exception);
 }
 
-TEST_F(test_sync_thread_pool, AddMutipleTasks)
+TEST_F(test_sync_thread_pool, AddMultipleTasks)
 {
 	constexpr int task_count = 1000;
 	std::atomic<int> counter = 0;
@@ -213,4 +213,4 @@ TEST_F(test_sync_thread_pool, AddWorkersMayThrow)
 }
 } // namespace framework_tests
 
-#endif // defined(HAS_JTHREAD)
+#endif // defined(JANECEKVIT_HAS_JTHREAD)

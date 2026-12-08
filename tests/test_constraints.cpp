@@ -3,7 +3,7 @@
 #include "janecekvit/synchronization/concurrent.h"
 #include "janecekvit/utility/container.h"
 
-#include <future>
+#include <cstddef>
 #include <gtest/gtest.h>
 #include <iostream>
 #include <map>
@@ -165,7 +165,7 @@ TEST_F(test_constraints, TestContainerTraits)
 
 TEST_F(test_constraints, TestTraitsEdgeCases)
 {
-	struct IntDeleter
+	struct int_deleter
 	{
 		void operator()(int* value) const
 		{
@@ -173,7 +173,7 @@ TEST_F(test_constraints, TestTraitsEdgeCases)
 		}
 	};
 
-	static_assert(constraints::is_unique_ptr_v<std::unique_ptr<int, IntDeleter>>);
+	static_assert(constraints::is_unique_ptr_v<std::unique_ptr<int, int_deleter>>);
 	static_assert(constraints::is_iterator_v<std::back_insert_iterator<std::vector<int>>>);
 	static_assert(constraints::is_iterator_v<std::vector<int>::iterator>);
 	static_assert(!constraints::is_iterator_v<int>);

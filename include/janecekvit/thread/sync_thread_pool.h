@@ -25,7 +25,7 @@ Purpose:	header file of static thread pool class
 namespace janecekvit::thread
 {
 
-#if defined(HAS_JTHREAD)
+#if defined(JANECEKVIT_HAS_JTHREAD)
 
 /// <summary>
 /// Fixed-size thread pool that runs queued tasks.
@@ -201,11 +201,11 @@ protected:
 			if (token.stop_requested() && _tasks.empty())
 				return;
 
-			auto fnCurrentTask = std::move(_tasks.front());
+			auto current_task = std::move(_tasks.front());
 			_tasks.pop();
 			lck.unlock();
 
-			fnCurrentTask();
+			current_task();
 		}
 	}
 

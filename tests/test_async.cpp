@@ -53,9 +53,9 @@ TEST_F(test_async, Create)
 TEST_F(test_async, CreateWithParameter)
 {
 	std::atomic<int> counter = 0;
-	auto result = async::create([&counter](int i)
+	auto result = async::create([&counter](int value)
 		{
-			counter = i;
+			counter = value;
 		},
 		5);
 
@@ -74,9 +74,9 @@ TEST_F(test_async, CreateWithResult)
 
 TEST_F(test_async, CreateWithResultAndParam)
 {
-	auto result = async::create([](int i)
+	auto result = async::create([](int value)
 		{
-			return i;
+			return value;
 		},
 		10);
 	ASSERT_EQ(result.get(), 10);
@@ -84,9 +84,9 @@ TEST_F(test_async, CreateWithResultAndParam)
 
 TEST_F(test_async, CreateWithResultAndTwoParams)
 {
-	auto result = async::create([](int i, int j)
+	auto result = async::create([](int first, int second)
 		{
-			return i + j;
+			return first + second;
 		},
 		10, 15);
 	ASSERT_EQ(result.get(), 25);

@@ -113,9 +113,9 @@ TEST_F(test_lazy, TestLazyLvalueArguments)
 {
 	int first = 1;
 	int second = 2;
-	auto action = utility::make_lazy([](int a, int b)
+	auto action = utility::make_lazy([](int left, int right)
 		{
-			return a + b;
+			return left + right;
 		},
 		first, second);
 

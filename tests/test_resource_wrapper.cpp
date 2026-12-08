@@ -62,19 +62,19 @@ TEST_F(test_resource_wrapper, TestUserConversion)
 	}
 }
 
-TEST_F(test_resource_wrapper, TestDeduction_LValue)
+TEST_F(test_resource_wrapper, TestDeductionLValue)
 {
-	int* ptr = new int(42);
-	auto wrapper = storage::resource_wrapper(ptr, [](int*& p)
+	int* pointer = new int(42);
+	auto wrapper = storage::resource_wrapper(pointer, [](int*& resource)
 		{
-			delete p;
-			p = nullptr;
+			delete resource;
+			resource = nullptr;
 		});
 
 	ASSERT_EQ(*wrapper, 42);
 }
 
-TEST_F(test_resource_wrapper, TestDeduction_ConstLvalue)
+TEST_F(test_resource_wrapper, TestDeductionConstLvalue)
 {
 	const int value = 100;
 	auto wrapper = storage::resource_wrapper(value, [](int& v)
@@ -189,7 +189,7 @@ TEST_F(test_resource_wrapper, TestReassignment)
 	ASSERT_EQ(2, uDeleterCalled);
 }
 
-TEST_F(test_resource_wrapper, TestMoveRessignmentWithCopyDestruction)
+TEST_F(test_resource_wrapper, TestMoveReassignmentWithCopyDestruction)
 {
 	int uDeleterCalled = 0;
 	{ // wrapper scope -> Copy constructor by assignment operator
@@ -273,33 +273,33 @@ TEST_F(test_resource_wrapper, TestDeleterExceptionCallback)
 
 TEST_F(test_resource_wrapper, TestDeleterExceptionCallbackLvalue)
 {
-	int* ptr = new int(50);
-	bool exceptionHandled = false;
+	int* pointer = new int(50);
+	bool exception_handled = false;
 
 	{
 		auto wrapper = storage::resource_wrapper(
-			ptr,
-			[](int*& p)
+			pointer,
+			[](int*& resource)
 			{
-				delete p;
-				p = nullptr;
+				delete resource;
+				resource = nullptr;
 				throw std::runtime_error("Test exception");
 			},
-			[&exceptionHandled](const std::exception&)
+			[&exception_handled](const std::exception&)
 			{
-				exceptionHandled = true;
+				exception_handled = true;
 			});
 
 		ASSERT_EQ(*wrapper, 50);
 		wrapper.reset();
 	}
 
-	ASSERT_TRUE(exceptionHandled);
+	ASSERT_TRUE(exception_handled);
 }
 
 TEST_F(test_resource_wrapper, TestMoveKeepsExceptionCallback)
 {
-	int callbackCalls = 0;
+	int callback_calls = 0;
 	{
 		auto source = storage::resource_wrapper<int*, std::function<void(int*&)>, std::function<void(const std::exception&)>>(
 			new int(5),
@@ -309,17 +309,17 @@ TEST_F(test_resource_wrapper, TestMoveKeepsExceptionCallback)
 				i = nullptr;
 				throw std::runtime_error("Deleter exception");
 			},
-			[&callbackCalls](const std::exception&)
+			[&callback_calls](const std::exception&)
 			{
-				callbackCalls++;
+				callback_calls++;
 			});
 
 		auto target = std::move(source);
 		target.reset();
-		ASSERT_EQ(1, callbackCalls);
+		ASSERT_EQ(1, callback_calls);
 	}
 
-	ASSERT_EQ(2, callbackCalls);
+	ASSERT_EQ(2, callback_calls);
 }
 
 TEST_F(test_resource_wrapper, TestDeleterNonStdException)
@@ -438,27 +438,27 @@ TEST_F(test_resource_wrapper, TestPerfectForwardingPreservation)
 
 TEST_F(test_resource_wrapper, TestFileHandle)
 {
-	const char* filename = "test_wrapper_file.txt";
-	bool fileWasClosed = false;
+	const char* file_name = "test_wrapper_file.txt";
+	bool file_was_closed = false;
 
 	{
-		auto fileWrapper = storage::resource_wrapper<std::ofstream>(
-			std::ofstream(filename),
-			[&fileWasClosed](std::ofstream& file)
+		auto wrapper = storage::resource_wrapper<std::ofstream>(
+			std::ofstream(file_name),
+			[&file_was_closed](std::ofstream& file)
 			{
 				if (file.is_open())
 				{
 					file.close();
-					fileWasClosed = true;
+					file_was_closed = true;
 				}
 			});
 
-		ASSERT_TRUE(fileWrapper->is_open());
-		fileWrapper->write("Test data\n", 10);
+		ASSERT_TRUE(wrapper->is_open());
+		wrapper->write("Test data\n", 10);
 	}
 
-	ASSERT_TRUE(fileWasClosed);
-	std::remove(filename);
+	ASSERT_TRUE(file_was_closed);
+	std::remove(file_name);
 }
 
 } // namespace framework_tests

@@ -88,10 +88,10 @@ TEST_F(test_parameter_pack, TestNestedParameterPack)
 	auto pack3 = storage::parameter_pack(std::move(temp));
 	ASSERT_EQ(pack3.size(), 2);
 
-	auto&& [val1, val2, val3] = pack1.get_pack<int, std::string, double>();
-	ASSERT_EQ(val1, 42);
-	ASSERT_EQ(val2, "hello"s);
-	ASSERT_DOUBLE_EQ(val3, 3.14);
+	auto&& [number, text, real] = pack1.get_pack<int, std::string, double>();
+	ASSERT_EQ(number, 42);
+	ASSERT_EQ(text, "hello"s);
+	ASSERT_DOUBLE_EQ(real, 3.14);
 }
 
 TEST_F(test_parameter_pack, TestNestedParameterPackMove)
@@ -115,10 +115,10 @@ TEST_F(test_parameter_pack, TestParameterPackCopySemantics)
 	pack2 = pack1; 
 	ASSERT_EQ(pack2.size(), 3);
 
-	auto&& [a, b, c] = pack2.get_pack<int, int, int>();
-	ASSERT_EQ(a, 10);
-	ASSERT_EQ(b, 20);
-	ASSERT_EQ(c, 30);
+	auto&& [first, second, third] = pack2.get_pack<int, int, int>();
+	ASSERT_EQ(first, 10);
+	ASSERT_EQ(second, 20);
+	ASSERT_EQ(third, 30);
 }
 
 TEST_F(test_parameter_pack, TestParameterPackCopyMoveSemantics)
@@ -128,9 +128,9 @@ TEST_F(test_parameter_pack, TestParameterPackCopyMoveSemantics)
 	pack4 = std::move(pack3);
 	ASSERT_EQ(pack4.size(), 2);
 
-	auto&& [str, num] = pack4.get_pack<std::string, int>();
-	ASSERT_EQ(str, "test"s);
-	ASSERT_EQ(num, 99);
+	auto&& [text, number] = pack4.get_pack<std::string, int>();
+	ASSERT_EQ(text, "test"s);
+	ASSERT_EQ(number, 99);
 }
 
 } // namespace framework_tests

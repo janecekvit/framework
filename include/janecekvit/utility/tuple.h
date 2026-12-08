@@ -31,29 +31,29 @@ template <char _N, typename _F>
 /// Writes the elements of the tuple to the stream without a delimiter.
 /// </summary>
 template <class _Stream, class... _Args>
-auto& operator<<(_Stream& os, const std::tuple<_Args...>& t)
+auto& operator<<(_Stream& stream, const std::tuple<_Args...>& values)
 {
-	std::apply([&os](auto&&... args)
+	std::apply([&stream](auto&&... elements)
 		{
-			((os << args), ...);
+			((stream << elements), ...);
 		},
-		t);
-	return os;
+		values);
+	return stream;
 }
 
 /// <summary>
 /// Writes each element of the tuple followed by the delimiter, the last one included.
 /// </summary>
 template <class... _Args>
-std::stringstream print(const std::tuple<_Args...>& t, const std::string& delimiter)
+std::stringstream print(const std::tuple<_Args...>& values, const std::string& delimiter)
 {
-	std::stringstream ssStream;
-	std::apply([&ssStream, &delimiter](auto&&... args)
+	std::stringstream stream;
+	std::apply([&stream, &delimiter](auto&&... elements)
 		{
-			((ssStream << args << delimiter), ...);
+			((stream << elements << delimiter), ...);
 		},
-		t);
-	return ssStream;
+		values);
+	return stream;
 }
 
 } // namespace janecekvit::utility::tuple

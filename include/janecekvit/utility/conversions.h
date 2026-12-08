@@ -92,9 +92,9 @@ _String to_string(const _Container& container)
 	if (container.begin() == container.end())
 		return {};
 
-	return std::accumulate(std::next(container.begin()), container.end(), _String(*container.begin()), [](const auto& item1, const auto& item2)
+	return std::accumulate(std::next(container.begin()), container.end(), _String(*container.begin()), [](const auto& joined, const auto& item)
 		{
-			return item1 + _String{ ',', ' ' } + item2;
+			return joined + _String{ ',', ' ' } + item;
 		});
 }
 
