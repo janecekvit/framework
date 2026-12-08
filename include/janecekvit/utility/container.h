@@ -30,7 +30,7 @@ constexpr decltype(auto) execute_on_container(
 	const _Key& key,
 	_Func&& callback)
 {
-	auto&& it = [&]()
+	auto&& position = [&]()
 	{
 		if constexpr (constraints::is_foundable_v<_Container, _Key>)
 			return container.find(key);
@@ -38,21 +38,21 @@ constexpr decltype(auto) execute_on_container(
 			return std::find(container.begin(), container.end(), key);
 	}();
 
-	if constexpr (constraints::is_foundable_v<_Container, _Key> && constraints::is_pair_v<std::iter_value_t<decltype(it)>>)
+	if constexpr (constraints::is_foundable_v<_Container, _Key> && constraints::is_pair_v<std::iter_value_t<decltype(position)>>)
 	{
-		if (it != container.end())
-			return callback(it->second);
+		if (position != container.end())
+			return callback(position->second);
 
-		if constexpr (!std::is_void_v<decltype(callback(it->second))>)
-			return decltype(callback(it->second)){};
+		if constexpr (!std::is_void_v<decltype(callback(position->second))>)
+			return decltype(callback(position->second)){};
 	}
 	else
 	{
-		if (it != container.end())
-			return callback(*it);
+		if (position != container.end())
+			return callback(*position);
 
-		if constexpr (!std::is_void_v<decltype(callback(*it))>)
-			return decltype(callback(*it)){};
+		if constexpr (!std::is_void_v<decltype(callback(*position))>)
+			return decltype(callback(*position)){};
 	}
 }
 

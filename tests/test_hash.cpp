@@ -1,5 +1,6 @@
 #include "janecekvit/utility/hash.h"
 
+#include <cstddef>
 #include <gtest/gtest.h>
 #include <string>
 
@@ -9,35 +10,28 @@ namespace framework_tests
 {
 class test_hash : public ::testing::Test
 {
-protected:
-	void SetUp() override
-	{
-	}
-	void TearDown() override
-	{
-	}
 };
 
 TEST_F(test_hash, TestHashFunction)
 {
-	std::string s1("ano");
-	std::string s2("ano");
-	std::string s3("different");
-	int i1 = 5;
-	int i2 = 5;
-	int i3 = 10;
+	const std::string text("ano");
+	const std::string same_text("ano");
+	const std::string other_text("different");
+	const int number = 5;
+	const int same_number = 5;
+	const int other_number = 10;
 
-	size_t hash1 = utility::hash_combine(s1, i1);
-	size_t hash2 = utility::hash_combine(s2, i2);
-	size_t hash3 = utility::hash_combine(s3, i3);
-	size_t hash4 = utility::hash_combine(s1, i3);
+	const std::size_t hash = utility::hash_combine(text, number);
+	const std::size_t same_hash = utility::hash_combine(same_text, same_number);
+	const std::size_t other_hash = utility::hash_combine(other_text, other_number);
+	const std::size_t other_number_hash = utility::hash_combine(text, other_number);
 
-	ASSERT_EQ(hash1, hash2);
-	ASSERT_NE(hash1, hash3);
-	ASSERT_NE(hash1, hash4);
-	ASSERT_NE(hash3, hash4);
-	ASSERT_NE(hash1, 0);
-	ASSERT_NE(hash3, 0);
+	ASSERT_EQ(hash, same_hash);
+	ASSERT_NE(hash, other_hash);
+	ASSERT_NE(hash, other_number_hash);
+	ASSERT_NE(other_hash, other_number_hash);
+	ASSERT_NE(hash, std::size_t{ 0 });
+	ASSERT_NE(other_hash, std::size_t{ 0 });
 }
 
 } // namespace framework_tests

@@ -1,5 +1,6 @@
 #include "janecekvit/utility/container.h"
 
+#include <cstddef>
 #include <gtest/gtest.h>
 #include <string>
 #include <unordered_map>
@@ -10,51 +11,44 @@ namespace framework_tests
 {
 class test_container : public ::testing::Test
 {
-protected:
-	void SetUp() override
-	{
-	}
-	void TearDown() override
-	{
-	}
 };
 
 TEST_F(test_container, TestExecuteOnContainerObject)
 {
-	std::unordered_map<size_t, std::string> myMap = {
+	std::unordered_map<std::size_t, std::string> words = {
 		{ 5, "tezko" }
 	};
-	auto value1 = utility::execute_on_container(myMap, 5, [](std::string&)
+	auto found_result = utility::execute_on_container(words, 5, [](std::string&)
 		{
 			return 20;
 		});
 
-	auto value2 = utility::execute_on_container(myMap, 6, [](std::string&)
+	auto missing_result = utility::execute_on_container(words, 6, [](std::string&)
 		{
 			return 10;
 		});
 
-	ASSERT_EQ(value1, 20);
-	ASSERT_EQ(value2, 0);
+	ASSERT_EQ(found_result, 20);
+	ASSERT_EQ(missing_result, 0);
 }
 
 TEST_F(test_container, TestExecuteOnContainerObjectConst)
 {
-	const std::unordered_map<size_t, std::string> myMap = {
+	const std::unordered_map<std::size_t, std::string> words = {
 		{ 5, "tezko" }
 	};
-	auto value1 = utility::execute_on_container(myMap, 5, [](const std::string&)
+	auto found_result = utility::execute_on_container(words, 5, [](const std::string&)
 		{
 			return 20;
 		});
 
-	auto value2 = utility::execute_on_container(myMap, 6, [](const std::string&)
+	auto missing_result = utility::execute_on_container(words, 6, [](const std::string&)
 		{
 			return 10;
 		});
 
-	ASSERT_EQ(value1, 20);
-	ASSERT_EQ(value2, 0);
+	ASSERT_EQ(found_result, 20);
+	ASSERT_EQ(missing_result, 0);
 }
 
 TEST_F(test_container, TestExecuteOnString)

@@ -40,10 +40,10 @@ namespace janecekvit::synchronization
 template <class _Type>
 concept is_supported_mutex = constraints::is_shared_mutex_type<_Type> || constraints::is_mutex_type<_Type>;
 
-template <typename Policy>
+template <typename _Policy>
 concept lock_tracking_policy = requires {
-	{ Policy::is_compile_time } -> std::convertible_to<bool>;
-	{ Policy::should_track() } -> std::convertible_to<bool>;
+	{ _Policy::is_compile_time } -> std::convertible_to<bool>;
+	{ _Policy::should_track() } -> std::convertible_to<bool>;
 };
 
 /// <summary>
@@ -210,12 +210,17 @@ public:
 	{
 	}
 
-	constexpr lock_holder_base(lock_owner_base<_Type, _Policy>& owner, bool tracking_enabled, _LockType&& lock, std::type_index&& resourceType) noexcept
-		requires(!_Policy::is_compile_time || (_Policy::is_compile_time && _Policy::should_track()))
+	constexpr lock_holder_base(lock_owner_base<_Type, _Policy>& owner, bool tracking_enabled, _LockType&& lock, std::type_index&& resource_type) noexcept
+		requires(!_Policy::is_compile_time || _Policy::should_track())
 		: lock_holder_base(owner, tracking_enabled, std::move(lock))
 	{
-		_resourceType = std::move(resourceType);
+		_resourceType = std::move(resource_type);
 	}
+
+	lock_holder_base(const lock_holder_base&) = delete;
+	lock_holder_base(lock_holder_base&&) = delete;
+	lock_holder_base& operator=(const lock_holder_base&) = delete;
+	lock_holder_base& operator=(lock_holder_base&&) = delete;
 
 	constexpr void unlock()
 	{
@@ -224,22 +229,22 @@ public:
 		_lock.unlock();
 	}
 
-	constexpr void lock(std::source_location srcl = std::source_location::current())
+	constexpr void lock(std::source_location location = std::source_location::current())
 	{
 		_check_deadlock();
 		_lock.lock();
 		_tracking_enabled = _should_track();
-		_track_acquired(std::move(srcl));
+		_track_acquired(std::move(location));
 	}
 
-	[[nodiscard]] constexpr bool try_lock(std::source_location srcl = std::source_location::current())
+	[[nodiscard]] constexpr bool try_lock(std::source_location location = std::source_location::current())
 	{
 		_check_deadlock();
-		bool locked = _lock.try_lock();
+		const bool locked = _lock.try_lock();
 		if (locked)
 		{
 			_tracking_enabled = _should_track();
-			_track_acquired(std::move(srcl));
+			_track_acquired(std::move(location));
 		}
 
 		return locked;
@@ -247,57 +252,57 @@ public:
 
 	template <class _Condition, class _Predicate>
 		requires constraints::condition_variable_type<_Condition>
-	constexpr decltype(auto) wait(_Condition& cv, _Predicate&& pred) const
+	constexpr decltype(auto) wait(_Condition& condition, _Predicate&& predicate) const
 	{
 		_check_ownership();
 		return _wait_untracked([&]() -> decltype(auto)
 			{
-				return cv.wait(_lock, std::forward<_Predicate>(pred));
+				return condition.wait(_lock, std::forward<_Predicate>(predicate));
 			});
 	}
 
 	template <class _Condition>
 		requires constraints::condition_variable_type<_Condition>
-	constexpr decltype(auto) wait(_Condition& cv) const
+	constexpr decltype(auto) wait(_Condition& condition) const
 	{
 		_check_ownership();
 		return _wait_untracked([&]() -> decltype(auto)
 			{
-				return cv.wait(_lock);
+				return condition.wait(_lock);
 			});
 	}
 
-	template <constraints::condition_variable_type _Condition, class _TRep, class _TPeriod>
-	[[nodiscard]] decltype(auto) wait_for(_Condition& cv, const std::chrono::duration<_TRep, _TPeriod>& rel_time) const
+	template <constraints::condition_variable_type _Condition, class _Rep, class _Period>
+	[[nodiscard]] decltype(auto) wait_for(_Condition& condition, const std::chrono::duration<_Rep, _Period>& rel_time) const
 	{
 		_check_ownership();
 		return _wait_untracked([&]() -> decltype(auto)
 			{
-				return cv.wait_for(_lock, rel_time);
+				return condition.wait_for(_lock, rel_time);
 			});
 	}
 
-	template <constraints::condition_variable_type _Condition, class _TRep, class _TPeriod, class _Predicate>
-	[[nodiscard]] decltype(auto) wait_for(_Condition& cv, const std::chrono::duration<_TRep, _TPeriod>& rel_time, _Predicate&& pred) const
+	template <constraints::condition_variable_type _Condition, class _Rep, class _Period, class _Predicate>
+	[[nodiscard]] decltype(auto) wait_for(_Condition& condition, const std::chrono::duration<_Rep, _Period>& rel_time, _Predicate&& predicate) const
 	{
 		_check_ownership();
 		return _wait_untracked([&]() -> decltype(auto)
 			{
-				return cv.wait_for(_lock, rel_time, std::forward<_Predicate>(pred));
+				return condition.wait_for(_lock, rel_time, std::forward<_Predicate>(predicate));
 			});
 	}
 
-#if defined(HAS_JTHREAD)
-	template <constraints::condition_variable_type _Condition, class _TRep, class _TPeriod, class _Predicate>
-	[[nodiscard]] decltype(auto) wait_for(_Condition& cv, std::stop_token stoken, const std::chrono::duration<_TRep, _TPeriod>& rel_time, _Predicate&& pred) const
+#if defined(JANECEKVIT_HAS_JTHREAD)
+	template <constraints::condition_variable_type _Condition, class _Rep, class _Period, class _Predicate>
+	[[nodiscard]] decltype(auto) wait_for(_Condition& condition, std::stop_token stop_token, const std::chrono::duration<_Rep, _Period>& rel_time, _Predicate&& predicate) const
 	{
 		_check_ownership();
 		return _wait_untracked([&]() -> decltype(auto)
 			{
-				return cv.wait_for(_lock, std::move(stoken), rel_time, std::forward<_Predicate>(pred));
+				return condition.wait_for(_lock, std::move(stop_token), rel_time, std::forward<_Predicate>(predicate));
 			});
 	}
-#endif // HAS_JTHREAD
+#endif // JANECEKVIT_HAS_JTHREAD
 
 	[[nodiscard]] constexpr bool owns_lock() const noexcept
 	{
@@ -340,12 +345,12 @@ protected:
 		return wait();
 	}
 
-	void _track_acquired(std::source_location&& srcl)
+	void _track_acquired(std::source_location&& location)
 	{
 		if constexpr (_needs_runtime_tracking())
 		{
 			if (_tracking_enabled)
-				_log_lock_event(_push_lock_details(typeid(_Type), std::move(srcl)));
+				_log_lock_event(_push_lock_details(typeid(_Type), std::move(location)));
 		}
 	}
 
@@ -375,20 +380,20 @@ protected:
 		return !_Policy::is_compile_time || _Policy::should_track();
 	}
 
-	const lock_information& _push_lock_details(std::type_index&& index, std::source_location&& srcl)
+	const lock_information& _push_lock_details(std::type_index&& mutex_type, std::source_location&& location)
 	{
 		if constexpr (std::is_same_v<_LockType, std::unique_lock<_Type>>)
 		{
 			if constexpr (_needs_runtime_tracking())
 			{
-				return _owner->_push_exclusive_lock_details(std::move(index), std::move(srcl), _resourceType);
+				return _owner->_push_exclusive_lock_details(std::move(mutex_type), std::move(location), _resourceType);
 			}
 		}
 		else if constexpr (std::is_same_v<_LockType, std::shared_lock<_Type>>)
 		{
 			if constexpr (_needs_runtime_tracking())
 			{
-				return _owner->_push_concurrent_lock_details(this, std::move(index), std::move(srcl), _resourceType);
+				return _owner->_push_concurrent_lock_details(this, std::move(mutex_type), std::move(location), _resourceType);
 			}
 		}
 	}
@@ -403,10 +408,10 @@ protected:
 	}
 
 	lock_owner_base<_Type, _Policy>* _owner = nullptr;
-	bool _tracking_enabled;
+	bool _tracking_enabled = false;
 	mutable _LockType _lock;
 
-	std::conditional_t<!_Policy::is_compile_time || (_Policy::is_compile_time && _Policy::should_track()), std::optional<std::type_index>, std::monostate> _resourceType;
+	std::conditional_t<!_Policy::is_compile_time || _Policy::should_track(), std::optional<std::type_index>, std::monostate> _resourceType;
 };
 
 /// <summary>
@@ -416,45 +421,45 @@ template <class _Type, lock_tracking_policy _Policy>
 class [[nodiscard]] exclusive_lock_holder : public lock_holder_base<_Type, _Policy, std::unique_lock<_Type>>
 {
 private:
-	using Base = lock_holder_base<_Type, _Policy, std::unique_lock<_Type>>;
-	using Base::_lock;
-	using Base::_owner;
-	using Base::_tracking_enabled;
+	using base_type = lock_holder_base<_Type, _Policy, std::unique_lock<_Type>>;
+	using base_type::_lock;
+	using base_type::_owner;
+	using base_type::_tracking_enabled;
 
 public:
 	constexpr exclusive_lock_holder(lock_owner_base<_Type, _Policy>& owner) noexcept
-		: Base(owner, false, std::unique_lock<_Type>(*owner.get_mutex()))
+		: base_type(owner, false, std::unique_lock<_Type>(*owner.get_mutex()))
 	{
 	}
 
-	constexpr exclusive_lock_holder(lock_owner_base<_Type, _Policy>& owner, std::source_location&& srcl) noexcept
-		: Base(owner, Base::_should_track(), std::unique_lock<_Type>(*owner.get_mutex()))
+	constexpr exclusive_lock_holder(lock_owner_base<_Type, _Policy>& owner, std::source_location&& location) noexcept
+		: base_type(owner, base_type::_should_track(), std::unique_lock<_Type>(*owner.get_mutex()))
 	{
-		this->_track_acquired(std::move(srcl));
+		this->_track_acquired(std::move(location));
 	}
 
-	constexpr exclusive_lock_holder(lock_owner_base<_Type, _Policy>& owner, std::source_location&& srcl, std::type_index&& resourceType) noexcept
-		: Base(owner, Base::_should_track(), std::unique_lock<_Type>(*owner.get_mutex()), std::move(resourceType))
+	constexpr exclusive_lock_holder(lock_owner_base<_Type, _Policy>& owner, std::source_location&& location, std::type_index&& resource_type) noexcept
+		: base_type(owner, base_type::_should_track(), std::unique_lock<_Type>(*owner.get_mutex()), std::move(resource_type))
 	{
-		this->_track_acquired(std::move(srcl));
+		this->_track_acquired(std::move(location));
 	}
 
-	constexpr exclusive_lock_holder(const exclusive_lock_holder& other) noexcept = delete;
+	constexpr exclusive_lock_holder(const exclusive_lock_holder&) noexcept = delete;
 
 	constexpr exclusive_lock_holder(exclusive_lock_holder&& other) noexcept
-		: Base(*other._owner, other._tracking_enabled, std::move(other._lock))
+		: base_type(*other._owner, other._tracking_enabled, std::move(other._lock))
 	{
 		other._tracking_enabled = false;
 	}
 
-	constexpr exclusive_lock_holder& operator=(const exclusive_lock_holder& other) noexcept = delete;
+	constexpr exclusive_lock_holder& operator=(const exclusive_lock_holder&) noexcept = delete;
 
 	constexpr exclusive_lock_holder& operator=(exclusive_lock_holder&& other) noexcept
 	{
 		if (this != &other)
 			this->_drop_tracking();
 
-		_owner = std::move(other._owner);
+		_owner = other._owner;
 		_lock = std::move(other._lock);
 		_tracking_enabled = other._tracking_enabled;
 		other._tracking_enabled = false;
@@ -469,35 +474,35 @@ template <class _Type, lock_tracking_policy _Policy>
 class [[nodiscard]] concurrent_lock_holder : public lock_holder_base<_Type, _Policy, std::shared_lock<_Type>>
 {
 private:
-	using Base = lock_holder_base<_Type, _Policy, std::shared_lock<_Type>>;
-	using Base::_lock;
-	using Base::_owner;
-	using Base::_tracking_enabled;
+	using base_type = lock_holder_base<_Type, _Policy, std::shared_lock<_Type>>;
+	using base_type::_lock;
+	using base_type::_owner;
+	using base_type::_tracking_enabled;
 
 public:
 	constexpr concurrent_lock_holder(lock_owner_base<_Type, _Policy>& owner) noexcept
-		: Base(owner, false, std::shared_lock<_Type>(*owner.get_mutex()))
+		: base_type(owner, false, std::shared_lock<_Type>(*owner.get_mutex()))
 	{
 	}
 
-	constexpr concurrent_lock_holder(lock_owner_base<_Type, _Policy>& owner, std::source_location&& srcl) noexcept
-		: Base(owner, Base::_should_track(), std::shared_lock<_Type>(*owner.get_mutex()))
+	constexpr concurrent_lock_holder(lock_owner_base<_Type, _Policy>& owner, std::source_location&& location) noexcept
+		: base_type(owner, base_type::_should_track(), std::shared_lock<_Type>(*owner.get_mutex()))
 	{
-		this->_track_acquired(std::move(srcl));
+		this->_track_acquired(std::move(location));
 	}
 
-	constexpr concurrent_lock_holder(lock_owner_base<_Type, _Policy>& owner, std::source_location&& srcl, std::type_index&& resourceType) noexcept
-		: Base(owner, Base::_should_track(), std::shared_lock<_Type>(*owner.get_mutex()), std::move(resourceType))
+	constexpr concurrent_lock_holder(lock_owner_base<_Type, _Policy>& owner, std::source_location&& location, std::type_index&& resource_type) noexcept
+		: base_type(owner, base_type::_should_track(), std::shared_lock<_Type>(*owner.get_mutex()), std::move(resource_type))
 	{
-		this->_track_acquired(std::move(srcl));
+		this->_track_acquired(std::move(location));
 	}
 
-	constexpr concurrent_lock_holder(const concurrent_lock_holder& other) noexcept = delete;
+	constexpr concurrent_lock_holder(const concurrent_lock_holder&) noexcept = delete;
 
 	constexpr concurrent_lock_holder(concurrent_lock_holder&& other) noexcept
-		: Base(*other._owner, other._tracking_enabled, std::move(other._lock))
+		: base_type(*other._owner, other._tracking_enabled, std::move(other._lock))
 	{
-		if constexpr (Base::_needs_runtime_tracking())
+		if constexpr (base_type::_needs_runtime_tracking())
 		{
 			if (_tracking_enabled && _lock.owns_lock())
 				_owner->_move_concurrent_lock_details(&other, this);
@@ -506,18 +511,18 @@ public:
 		other._tracking_enabled = false;
 	}
 
-	constexpr concurrent_lock_holder& operator=(const concurrent_lock_holder& other) noexcept = delete;
+	constexpr concurrent_lock_holder& operator=(const concurrent_lock_holder&) noexcept = delete;
 
 	constexpr concurrent_lock_holder& operator=(concurrent_lock_holder&& other) noexcept
 	{
 		if (this != &other)
 			this->_drop_tracking();
 
-		_owner = std::move(other._owner);
+		_owner = other._owner;
 		_lock = std::move(other._lock);
 		_tracking_enabled = other._tracking_enabled;
 
-		if constexpr (Base::_needs_runtime_tracking())
+		if constexpr (base_type::_needs_runtime_tracking())
 		{
 			if (_tracking_enabled && _lock.owns_lock())
 				_owner->_move_concurrent_lock_details(&other, this);
@@ -543,80 +548,78 @@ class [[nodiscard]] owner_lock_details
 	friend class concurrent_lock_holder;
 
 public:
-	using exclusive_lock_details = typename std::optional<lock_information>;
-	using concurrent_lock_details = typename std::conditional_t<constraints::is_shared_mutex_type<_MutexType>, std::unordered_map<void*, lock_information>, std::monostate>;
-	using mutex_lock_details = typename std::shared_ptr<std::mutex>;
+	using exclusive_lock_details = std::optional<lock_information>;
+	using concurrent_lock_details = std::conditional_t<constraints::is_shared_mutex_type<_MutexType>, std::unordered_map<void*, lock_information>, std::monostate>;
+	using mutex_lock_details = std::shared_ptr<std::mutex>;
 
 public:
 	virtual ~owner_lock_details() = default;
 
 	[[nodiscard]] exclusive_lock_details get_exclusive_lock_details() const noexcept
 	{
-		std::unique_lock lck(*_mutex_lock_details);
+		std::lock_guard lock(*_mutex_lock_details);
 		return _exclusive_lock_details;
 	}
 
 	[[nodiscard]] concurrent_lock_details get_concurrent_lock_details() const noexcept
 		requires(constraints::is_shared_mutex_type<_MutexType>)
 	{
-		std::unique_lock lck(*_mutex_lock_details);
+		std::lock_guard lock(*_mutex_lock_details);
 		return _concurrent_lock_details;
 	}
 
 private:
-	const lock_information& _push_exclusive_lock_details(std::type_index&& mutexType, std::source_location&& srcl, std::optional<std::type_index> resourceType = {})
+	const lock_information& _push_exclusive_lock_details(std::type_index&& mutex_type, std::source_location&& location, std::optional<std::type_index> resource_type = {})
 	{
-		std::unique_lock lck(*_mutex_lock_details);
+		std::lock_guard lock(*_mutex_lock_details);
 		_exclusive_lock_details = lock_information{
-			std::move(mutexType),
-			std::move(srcl),
+			std::move(mutex_type),
+			std::move(location),
 			std::this_thread::get_id(),
 			std::chrono::system_clock::now(),
-			std::move(resourceType),
+			std::move(resource_type),
 		};
 		return *_exclusive_lock_details;
 	}
 
 	void _pop_exclusive_lock_details() noexcept
 	{
-		std::unique_lock lck(*_mutex_lock_details);
+		std::lock_guard lock(*_mutex_lock_details);
 		_exclusive_lock_details.reset();
 	}
 
-	const lock_information& _push_concurrent_lock_details(void* wrapper, std::type_index&& mutexType, std::source_location&& srcl, std::optional<std::type_index> resourceType = {}) const
+	const lock_information& _push_concurrent_lock_details(void* holder, std::type_index&& mutex_type, std::source_location&& location, std::optional<std::type_index> resource_type = {}) const
 		requires(constraints::is_shared_mutex_type<_MutexType>)
 	{
-		std::unique_lock lck(*_mutex_lock_details);
-		auto [it, inserted] = _concurrent_lock_details.emplace(
-			wrapper,
-			lock_information{
-				std::move(mutexType),
-				std::move(srcl),
-				std::this_thread::get_id(),
-				std::chrono::system_clock::now(),
-				std::move(resourceType) });
-		return it->second;
+		std::lock_guard lock(*_mutex_lock_details);
+		auto information = lock_information{
+			std::move(mutex_type),
+			std::move(location),
+			std::this_thread::get_id(),
+			std::chrono::system_clock::now(),
+			std::move(resource_type),
+		};
+		return _concurrent_lock_details.emplace(holder, std::move(information)).first->second;
 	}
 
-	void _pop_concurrent_lock_details(void* wrapper) const noexcept
+	void _pop_concurrent_lock_details(void* holder) const noexcept
 		requires(constraints::is_shared_mutex_type<_MutexType>)
 	{
-		std::unique_lock lck(*_mutex_lock_details);
-		_concurrent_lock_details.erase(wrapper);
+		std::lock_guard lock(*_mutex_lock_details);
+		_concurrent_lock_details.erase(holder);
 	}
 
-	void _move_concurrent_lock_details(void* old, void* newone) const
+	void _move_concurrent_lock_details(void* old_holder, void* new_holder) const
 		requires(constraints::is_shared_mutex_type<_MutexType>)
 	{
-		std::unique_lock lck(*_mutex_lock_details);
-		auto&& node = _concurrent_lock_details.extract(old);
+		std::lock_guard lock(*_mutex_lock_details);
+		auto node = _concurrent_lock_details.extract(old_holder);
 		if (node.empty())
 			return;
 
-		_concurrent_lock_details.emplace(newone, std::move(node.mapped()));
+		_concurrent_lock_details.emplace(new_holder, std::move(node.mapped()));
 	}
 
-private:
 	mutable mutex_lock_details _mutex_lock_details = std::make_shared<std::mutex>();
 	mutable exclusive_lock_details _exclusive_lock_details;
 	mutable concurrent_lock_details _concurrent_lock_details;
@@ -638,13 +641,9 @@ public:
 
 	~lock_owner_base()
 	{
-		if constexpr (_Policy::is_compile_time && _Policy::should_track())
+		if constexpr (!_Policy::is_compile_time || _Policy::should_track())
 		{
 			// Waits for running holders, so destroying a still locked owner deadlocks in debug instead of being undefined.
-			exclusive_lock_holder<_Type, _Policy> cleanup(*this, std::source_location::current());
-		}
-		else if constexpr (!_Policy::is_compile_time)
-		{
 			if (_Policy::should_track())
 			{
 				exclusive_lock_holder<_Type, _Policy> cleanup(*this, std::source_location::current());
@@ -658,17 +657,17 @@ public:
 		return exclusive_lock_holder<_Type, _Policy>(*this);
 	}
 
-	[[nodiscard]] constexpr auto exclusive(std::source_location srcl = std::source_location::current()) noexcept
+	[[nodiscard]] constexpr auto exclusive(std::source_location location = std::source_location::current()) noexcept
 		requires(_Policy::is_compile_time && _Policy::should_track())
 	{
-		return exclusive_lock_holder<_Type, _Policy>(*this, std::move(srcl));
+		return exclusive_lock_holder<_Type, _Policy>(*this, std::move(location));
 	}
 
-	[[nodiscard]] auto exclusive(std::source_location srcl = std::source_location::current()) noexcept
+	[[nodiscard]] auto exclusive(std::source_location location = std::source_location::current()) noexcept
 		requires(!_Policy::is_compile_time)
 	{
 		if (_Policy::should_track())
-			return exclusive_lock_holder<_Type, _Policy>(*this, std::move(srcl));
+			return exclusive_lock_holder<_Type, _Policy>(*this, std::move(location));
 
 		return exclusive_lock_holder<_Type, _Policy>(*this);
 	}
@@ -679,17 +678,17 @@ public:
 		return concurrent_lock_holder<_Type, _Policy>(const_cast<lock_owner_base<_Type, _Policy>&>(*this));
 	}
 
-	[[nodiscard]] constexpr auto concurrent(std::source_location srcl = std::source_location::current()) const noexcept
+	[[nodiscard]] constexpr auto concurrent(std::source_location location = std::source_location::current()) const noexcept
 		requires(_Policy::is_compile_time && _Policy::should_track() && constraints::is_shared_mutex_type<_Type>)
 	{
-		return concurrent_lock_holder<_Type, _Policy>(const_cast<lock_owner_base<_Type, _Policy>&>(*this), std::move(srcl));
+		return concurrent_lock_holder<_Type, _Policy>(const_cast<lock_owner_base<_Type, _Policy>&>(*this), std::move(location));
 	}
 
-	[[nodiscard]] auto concurrent(std::source_location srcl = std::source_location::current()) const noexcept
+	[[nodiscard]] auto concurrent(std::source_location location = std::source_location::current()) const noexcept
 		requires(!_Policy::is_compile_time && constraints::is_shared_mutex_type<_Type>)
 	{
 		if (_Policy::should_track())
-			return concurrent_lock_holder<_Type, _Policy>(const_cast<lock_owner_base<_Type, _Policy>&>(*this), std::move(srcl));
+			return concurrent_lock_holder<_Type, _Policy>(const_cast<lock_owner_base<_Type, _Policy>&>(*this), std::move(location));
 
 		return concurrent_lock_holder<_Type, _Policy>(const_cast<lock_owner_base<_Type, _Policy>&>(*this));
 	}
@@ -724,6 +723,6 @@ using lock_owner = lock_owner_release<_Type>;
 #else
 template <class _Type = std::shared_mutex>
 using lock_owner = lock_owner_debug<_Type>;
-#endif // _DEBUG
+#endif // SYNCHRONIZATION_RUNTIME_TRACKING
 
 } // namespace janecekvit::synchronization

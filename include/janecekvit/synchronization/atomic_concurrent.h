@@ -15,16 +15,24 @@ Purpose:	header file contains set of atomic thread-safe concurrent containers,
 #include "janecekvit/constraints/constraints.h"
 
 #include <array>
+#include <atomic>
 #include <cerrno>
+#include <condition_variable>
 #include <exception>
+#include <functional>
 #include <list>
 #include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <queue>
 #include <set>
 #include <shared_mutex>
 #include <source_location>
 #include <stack>
+#include <stop_token>
 #include <system_error>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -43,20 +51,20 @@ template <class _Type>
 class resource_writer
 {
 public:
-	constexpr resource_writer(resource_owner<_Type>* owner, std::source_location&& srcl) noexcept
+	constexpr resource_writer(resource_owner<_Type>* owner, std::source_location&& location) noexcept
 		: _owner(owner)
-		, _srcl(std::move(srcl))
+		, _location(std::move(location))
 	{
-		const auto&& oldType = _owner->_get_value();
-		_resource = std::make_shared<_Type>(*oldType);
+		const auto current_resource = _owner->_get_value();
+		_resource = std::make_shared<_Type>(*current_resource);
 	}
 
-	constexpr resource_writer(const resource_writer& other) noexcept = delete;
+	constexpr resource_writer(const resource_writer&) noexcept = delete;
 
 	constexpr resource_writer(resource_writer&& other) noexcept
 		: _resource(std::move(other._resource))
 		, _owner(other._owner)
-		, _srcl(other._srcl)
+		, _location(other._location)
 	{
 	}
 
@@ -64,17 +72,15 @@ public:
 	{
 		if (_resource && _owner)
 			_owner->_update_value(std::move(_resource));
-		/*if (_resource)
-			_resource->pop_exclusive_lock_details();*/
 	}
 
-	constexpr resource_writer& operator=(const resource_writer& other) noexcept = delete;
+	constexpr resource_writer& operator=(const resource_writer&) noexcept = delete;
 
 	constexpr resource_writer& operator=(resource_writer&& other) noexcept
 	{
 		_resource = std::move(other._resource);
-		_owner = std::move(other._owner);
-		_srcl = std::move(other._srcl);
+		_owner = other._owner;
+		_location = other._location;
 		return *this;
 	}
 
@@ -148,7 +154,7 @@ public:
 private:
 	std::shared_ptr<_Type> _resource;
 	resource_owner<_Type>* _owner = nullptr;
-	std::source_location _srcl;
+	std::source_location _location;
 };
 
 /// <summary>
@@ -158,35 +164,31 @@ template <class _Type>
 class resource_reader
 {
 public:
-	constexpr resource_reader(const resource_owner<_Type>* owner, std::source_location&& srcl) noexcept
+	constexpr resource_reader(const resource_owner<_Type>* owner, std::source_location&& location) noexcept
 		: _resource(owner->_get_value())
 		, _owner(owner)
-		, _srcl(std::move(srcl))
+		, _location(std::move(location))
 	{
 	}
 
-	constexpr resource_reader(const resource_reader& other) noexcept = delete;
+	constexpr resource_reader(const resource_reader&) noexcept = delete;
 
 	constexpr resource_reader(resource_reader&& other) noexcept
 		: _resource(std::move(other._resource))
-		, _owner(std::move(other._owner))
-		, _srcl(std::move(other._srcl))
+		, _owner(other._owner)
+		, _location(other._location)
 	{
 	}
 
-	virtual ~resource_reader()
-	{
-		/*if (_resource)
-			_resource->pop_concurrent_lock_details(std::move(_srcl));*/
-	}
+	virtual ~resource_reader() = default;
 
-	constexpr resource_reader& operator=(const resource_reader& other) noexcept = delete;
+	constexpr resource_reader& operator=(const resource_reader&) noexcept = delete;
 
 	constexpr resource_reader& operator=(resource_reader&& other) noexcept
 	{
 		_resource = std::move(other._resource);
-		_owner = std::move(other._owner);
-		_srcl = std::move(other._srcl);
+		_owner = other._owner;
+		_location = other._location;
 		return *this;
 	}
 
@@ -237,7 +239,7 @@ public:
 private:
 	std::shared_ptr<const _Type> _resource;
 	const resource_owner<_Type>* _owner = nullptr;
-	std::source_location _srcl;
+	std::source_location _location;
 };
 
 /// <summary>
@@ -267,45 +269,45 @@ public:
 
 	virtual ~resource_owner()
 	{
-		_stopSource.request_stop();
+		_stop_source.request_stop();
 	}
 
-	[[nodiscard]] constexpr resource_writer<_Type> writer(std::source_location srcl = std::source_location::current())
+	[[nodiscard]] constexpr resource_writer<_Type> writer(std::source_location location = std::source_location::current())
 	{
-		std::unique_lock lock(_writerMutex);
-		_writerSignal.wait(lock, _stopSource.get_token(), [&]()
+		std::unique_lock lock(_writer_mutex);
+		_writer_signal.wait(lock, _stop_source.get_token(), [&]()
 			{
-				return !_writerAcquired || _stopSource.stop_requested();
+				return !_writer_acquired || _stop_source.stop_requested();
 			});
 
-		if (_stopSource.stop_requested())
+		if (_stop_source.stop_requested())
 			throw std::exception("Break all waiting threads due container destruction.");
 
-		_writerAcquired = true;
-		return resource_writer<_Type>(this, std::move(srcl));
+		_writer_acquired = true;
+		return resource_writer<_Type>(this, std::move(location));
 	}
 
-	[[nodiscard]] constexpr std::optional<resource_writer<_Type>> try_to_acquire_writer(std::source_location srcl = std::source_location::current()) noexcept
+	[[nodiscard]] constexpr std::optional<resource_writer<_Type>> try_to_acquire_writer(std::source_location location = std::source_location::current()) noexcept
 	{
-		if (_writerAcquired)
+		if (_writer_acquired)
 			return {};
 
-		std::unique_lock lock(_writerMutex);
-		if (_writerAcquired)
+		std::unique_lock lock(_writer_mutex);
+		if (_writer_acquired)
 			return {};
 
-		_writerAcquired = true;
-		return resource_writer<_Type>(this, std::move(srcl));
+		_writer_acquired = true;
+		return resource_writer<_Type>(this, std::move(location));
 	}
 
-	[[nodiscard]] constexpr resource_reader<_Type> reader(std::source_location srcl = std::source_location::current()) const noexcept
+	[[nodiscard]] constexpr resource_reader<_Type> reader(std::source_location location = std::source_location::current()) const noexcept
 	{
-		return resource_reader<_Type>(this, std::move(srcl));
+		return resource_reader<_Type>(this, std::move(location));
 	}
 
 	constexpr bool is_writer_free() const
 	{
-		return !_writerAcquired;
+		return !_writer_acquired;
 	}
 
 private:
@@ -317,17 +319,16 @@ private:
 	constexpr void _update_value(std::shared_ptr<_Type>&& value)
 	{
 		_resource.store(std::move(value));
-		_writerAcquired = false;
-		_writerSignal.notify_one();
+		_writer_acquired = false;
+		_writer_signal.notify_one();
 	}
 
-private:
 	mutable std::atomic<std::shared_ptr<_Type>> _resource = std::make_shared<_Type>();
-	std::atomic<bool> _writerAcquired;
+	std::atomic<bool> _writer_acquired = false;
 
-	std::mutex _writerMutex;
-	std::stop_source _stopSource;
-	std::condition_variable_any _writerSignal;
+	std::mutex _writer_mutex;
+	std::stop_source _stop_source;
+	std::condition_variable_any _writer_signal;
 };
 
 template <class... _Args>

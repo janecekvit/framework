@@ -1,7 +1,10 @@
 #pragma once
 #include "janecekvit/constraints/constraints.h"
 
-#include <functional>
+#include <concepts>
+#include <exception>
+#include <type_traits>
+#include <utility>
 
 namespace janecekvit::utility
 {
@@ -37,10 +40,10 @@ public:
 		{
 			_callback();
 		}
-		catch (const std::exception& ex)
+		catch (const std::exception& error)
 		{
 			if constexpr (!std::is_same_v<_E, constraints::default_exception_callback>)
-				_exception_callback(ex);
+				_exception_callback(error);
 		}
 		catch (...)
 		{

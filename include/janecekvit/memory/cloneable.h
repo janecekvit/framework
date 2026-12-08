@@ -22,6 +22,11 @@ template <class _T>
 class cloneable
 {
 public:
+	cloneable() = default;
+	cloneable(const cloneable&) = default;
+	cloneable(cloneable&&) noexcept = default;
+	cloneable& operator=(const cloneable&) = default;
+	cloneable& operator=(cloneable&&) noexcept = default;
 	virtual ~cloneable() = default;
 
 	virtual std::unique_ptr<_T> clone() const = 0;

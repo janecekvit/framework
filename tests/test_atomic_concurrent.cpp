@@ -17,54 +17,40 @@ using namespace janecekvit::synchronization;
 
 namespace framework_tests
 {
-
-constexpr size_t IterationCount = 500000;
-
-class test_atomic_atomic_concurrent : public ::testing::Test
+namespace
 {
-protected:
-	void SetUp() override
-	{
-	}
+constexpr size_t iteration_count = 500000;
 
-	void TearDown() override
-	{
-	}
+[[nodiscard]] std::unique_ptr<atomic_concurrent::unordered_map<int, int>> prepare_testing_data()
+{
+	auto container = std::make_unique<atomic_concurrent::unordered_map<int, int>>();
+	container->writer()->emplace(5, 5);
 
-	[[nodiscard]] static std::unique_ptr<atomic_concurrent::unordered_map<int, int>> _prepare_testing_data()
-	{
-		auto container = std::make_unique<atomic_concurrent::unordered_map<int, int>>();
-		container->writer()->emplace(5, 5); // Writer access with lifetime of one operation
+	auto scope = container->writer();
+	scope->emplace(10, 10);
+	scope->emplace(15, 15);
 
-		auto scope = container->writer();
-		scope->emplace(10, 10);
-		scope->emplace(15, 15);
-		return container;
-	}
-	[[nodiscard]] static std::unique_ptr<atomic_concurrent::resource_owner<int>> _prepare_testing_data_perf_test()
-	{
-		auto container = std::make_unique<atomic_concurrent::resource_owner<int>>();
-		container->writer()--; // writer access with lifetime of one operation
-		auto scope = container->writer();
-		scope++;
-		scope++;
-		return container;
-	}
-	template <class _Func>
-	void _catch_all_exceptions_thow_std_exception(_Func&& callback)
-	{
-		try
-		{
-			callback();
-		}
-		catch (...)
-		{
-			throw std::exception("access violation");
-		}
-	}
+	return container;
+}
+
+[[nodiscard]] std::unique_ptr<atomic_concurrent::resource_owner<int>> prepare_counter()
+{
+	auto container = std::make_unique<atomic_concurrent::resource_owner<int>>();
+	container->writer()--;
+
+	auto scope = container->writer();
+	scope++;
+	scope++;
+
+	return container;
+}
+} // namespace
+
+class test_atomic_concurrent : public ::testing::Test
+{
 };
 
-TEST_F(test_atomic_atomic_concurrent, TestContainerAliases)
+TEST_F(test_atomic_concurrent, TestContainerAliases)
 {
 	auto uset = atomic_concurrent::unordered_set<int>();
 	auto umultiset = atomic_concurrent::unordered_multiset<int>();
@@ -80,31 +66,31 @@ TEST_F(test_atomic_atomic_concurrent, TestContainerAliases)
 	auto queue = atomic_concurrent::queue<int>();
 	auto functor = atomic_concurrent::functor<int()>();
 
-	atomic_concurrent::resource_owner<std::array<int, 4>> oArray;
-	auto size = oArray.writer().size();
+	atomic_concurrent::resource_owner<std::array<int, 4>> array_owner;
+	auto size = array_owner.writer().size();
 	ASSERT_EQ(size, 4);
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestWriterAccessDirect)
+TEST_F(test_atomic_concurrent, TestWriterAccessDirect)
 {
 	atomic_concurrent::unordered_map<int, int> container;
-	container.writer()->emplace(5, 5); // Writer access with lifetime of one operation
+	container.writer()->emplace(5, 5);
 	ASSERT_EQ(container.writer()->at(5), 5);
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestWriterAccessScope)
+TEST_F(test_atomic_concurrent, TestWriterAccessScope)
 {
-	auto&& container = _prepare_testing_data();
+	auto&& container = prepare_testing_data();
 
 	{
 		ASSERT_TRUE(container->is_writer_free());
 
-		auto optScope = container->try_to_acquire_writer();
-		ASSERT_TRUE(optScope.has_value());
+		auto optional_scope = container->try_to_acquire_writer();
+		ASSERT_TRUE(optional_scope.has_value());
 
 		ASSERT_FALSE(container->is_writer_free());
 
-		auto scope = std::move(optScope.value());
+		auto scope = std::move(optional_scope.value());
 		scope[5] = 10;
 		scope[10] = 15;
 		scope[15] = 20;
@@ -122,22 +108,22 @@ TEST_F(test_atomic_atomic_concurrent, TestWriterAccessScope)
 		std::out_of_range);
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestWriterAccessMultipleThreads)
+TEST_F(test_atomic_concurrent, TestWriterAccessMultipleThreads)
 {
-	auto&& container = _prepare_testing_data_perf_test();
-	ASSERT_EQ((int) container->writer(), 1);
-	auto thread1 = std::jthread([&](std::stop_token token)
+	auto&& container = prepare_counter();
+	ASSERT_EQ(static_cast<int>(container->writer()), 1);
+	auto thread1 = std::jthread([&]()
 		{
-			for (size_t i = 0; i < IterationCount; i++)
+			for (size_t i = 0; i < iteration_count; i++)
 			{
 				auto&& writer = container->writer();
 				writer++;
 			}
 		});
 
-	auto thread2 = std::jthread([&](std::stop_token token)
+	auto thread2 = std::jthread([&]()
 		{
-			for (size_t i = 0; i < IterationCount; i++)
+			for (size_t i = 0; i < iteration_count; i++)
 			{
 				auto&& writer = container->writer();
 				writer++;
@@ -146,21 +132,21 @@ TEST_F(test_atomic_atomic_concurrent, TestWriterAccessMultipleThreads)
 
 	thread1.join();
 	thread2.join();
-	ASSERT_EQ((int) IterationCount * 2 + 1, (int) container->writer());
+	ASSERT_EQ(static_cast<int>(iteration_count) * 2 + 1, static_cast<int>(container->writer()));
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestReaderAccessDirect)
+TEST_F(test_atomic_concurrent, TestReaderAccessDirect)
 {
-	auto&& container = _prepare_testing_data();
+	auto&& container = prepare_testing_data();
 
-	ASSERT_EQ(container->reader()->at(5), 5); // atomic_concurrent access with lifetime of one operation
+	ASSERT_EQ(container->reader()->at(5), 5);
 	ASSERT_EQ(container->reader()->at(10), 10);
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestReaderAccessScope)
+TEST_F(test_atomic_concurrent, TestReaderAccessScope)
 {
-	auto&& container = _prepare_testing_data();
-	{ // atomic_concurrent access with extended lifetime for more operations that can be done simultaneously
+	auto&& container = prepare_testing_data();
+	{
 		auto scope = container->reader();
 		auto scope2 = container->reader();
 		auto scope3 = container->reader();
@@ -191,76 +177,76 @@ TEST_F(test_atomic_atomic_concurrent, TestReaderAccessScope)
 			},
 			std::out_of_range);
 
-		const int number = utility::execute_on_container(container->reader().get(), 10, [&](const int& number)
+		const int result = utility::execute_on_container(container->reader().get(), 10, [&](const int& number)
 			{
 				return number;
 			});
 
-		ASSERT_EQ(number, 10);
+		ASSERT_EQ(result, 10);
+	}
 
-	} // Reader access ends, release all scopes
-	{ // Reader access with scope
-		auto oAccess = container->reader();
+	{
+		auto first_access = container->reader();
 		ASSERT_EQ(container->reader()->at(10), 10);
-		auto oAccess2 = container->reader();
+		auto second_access = container->reader();
 	}
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestReaderAccessMultipleThreads)
+TEST_F(test_atomic_concurrent, TestReaderAccessMultipleThreads)
 {
-	auto&& container = _prepare_testing_data_perf_test();
-	ASSERT_EQ((int) container->reader(), 1);
-	auto thread1 = std::jthread([&](std::stop_token token)
+	auto&& container = prepare_counter();
+	ASSERT_EQ(static_cast<int>(container->reader()), 1);
+	auto thread1 = std::jthread([&]()
 		{
-			for (size_t i = 0; i < IterationCount; i++)
+			for (size_t i = 0; i < iteration_count; i++)
 			{
 				auto&& reader = container->reader();
-				int val = reader;
+				[[maybe_unused]] int value = reader;
 			}
 		});
 
-	auto thread2 = std::jthread([&](std::stop_token token)
+	auto thread2 = std::jthread([&]()
 		{
-			auto&& writer = container->reader();
-			for (size_t i = 0; i < IterationCount; i++)
+			[[maybe_unused]] auto&& outer_reader = container->reader();
+			for (size_t i = 0; i < iteration_count; i++)
 			{
-				auto&& reader = container->reader();
+				[[maybe_unused]] auto&& reader = container->reader();
 			}
 		});
 
 	thread1.join();
 	thread2.join();
-	ASSERT_EQ((int) container->reader(), (int) +1);
+	ASSERT_EQ(static_cast<int>(container->reader()), 1);
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestIterators)
+TEST_F(test_atomic_concurrent, TestIterators)
 {
-	auto&& container = _prepare_testing_data();
+	auto&& container = prepare_testing_data();
 	auto begin = container->writer()->begin();
 	auto end = container->writer()->end();
 	auto size = container->writer()->size();
 
 	ASSERT_EQ(size, 3);
-	ASSERT_FALSE(begin == end);
+	ASSERT_NE(begin, end);
 	container->writer()->emplace(20, 20);
 
-	auto beginConst = container->reader()->begin();
-	auto endConst = container->reader()->end();
+	auto const_begin = container->reader()->begin();
+	auto const_end = container->reader()->end();
 	size = container->reader()->size();
-	ASSERT_FALSE(beginConst == endConst);
+	ASSERT_NE(const_begin, const_end);
 	ASSERT_EQ(size, 4);
 
-	{ // begin const
-		auto begin = container->writer()->begin();
-		begin->second++; // Writer
-		ASSERT_EQ(begin->second, 6);
+	{
+		auto scope_begin = container->writer()->begin();
+		scope_begin->second++;
+		ASSERT_EQ(scope_begin->second, 6);
 	}
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestRangeLoop)
+TEST_F(test_atomic_concurrent, TestRangeLoop)
 {
 	int result = 0;
-	auto&& container = _prepare_testing_data();
+	auto&& container = prepare_testing_data();
 
 	for (auto&& item : container->writer())
 	{
@@ -276,38 +262,39 @@ TEST_F(test_atomic_atomic_concurrent, TestRangeLoop)
 	}
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestWriterAccessSynchroAsync)
+TEST_F(test_atomic_concurrent, TestWriterAccessSynchroAsync)
 {
-	auto&& container = _prepare_testing_data();
+	auto&& container = prepare_testing_data();
 
-	std::condition_variable con;
-	auto future = std::async(std::launch::async, [&]()
+	std::promise<void> promise;
+	auto future = promise.get_future();
+
+	auto async_task = std::async(std::launch::async, [&]()
 		{
-			con.notify_one();
-			int i = 5;
+			int expected_value = 5;
 			for (auto&& item : container->writer())
 			{
-				ASSERT_EQ(item.second, i);
-				i += 5;
+				ASSERT_EQ(item.second, expected_value);
+				expected_value += 5;
 				item.second += 1;
 			}
+			promise.set_value();
 		});
 
-	std::mutex mutex;
-	std::unique_lock<std::mutex> oLock(mutex);
-	con.wait(oLock);
-	int i = 6;
+	ASSERT_EQ(future.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+
+	int expected_value = 6;
 	for (auto&& item : container->writer())
 	{
-		ASSERT_EQ(item.second, i);
-		i += 5;
+		ASSERT_EQ(item.second, expected_value);
+		expected_value += 5;
 		item.second -= 1;
 	}
 
-	future.get();
+	async_task.get();
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestIndexOperator)
+TEST_F(test_atomic_concurrent, TestIndexOperator)
 {
 	auto&& container = atomic_concurrent::vector<int>();
 
@@ -329,9 +316,9 @@ TEST_F(test_atomic_atomic_concurrent, TestIndexOperator)
 	}
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestFunctionCallOperator)
+TEST_F(test_atomic_concurrent, TestFunctionCallOperator)
 {
-	auto&& container = _prepare_testing_data();
+	auto&& container = prepare_testing_data();
 	{
 		auto scope = container->writer();
 		scope().emplace(30, 30);
@@ -349,16 +336,16 @@ TEST_F(test_atomic_atomic_concurrent, TestFunctionCallOperator)
 	}
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestSwapSemantics)
+TEST_F(test_atomic_concurrent, TestSwapSemantics)
 {
-	auto&& container = _prepare_testing_data();
+	auto&& container = prepare_testing_data();
 
-	std::unordered_map<int, int> tmpContainer;
-	tmpContainer.emplace(30, 30);
-	tmpContainer.emplace(35, 35);
+	std::unordered_map<int, int> other_container;
+	other_container.emplace(30, 30);
+	other_container.emplace(35, 35);
 
 	auto scope = container->writer();
-	scope.swap(tmpContainer);
+	scope.swap(other_container);
 
 	ASSERT_THROW(
 		{
@@ -378,43 +365,43 @@ TEST_F(test_atomic_atomic_concurrent, TestSwapSemantics)
 	ASSERT_EQ(scope[30], 30);
 	ASSERT_EQ(scope[35], 35);
 
-	ASSERT_EQ(tmpContainer[5], 5);
-	ASSERT_EQ(tmpContainer[10], 10);
-	ASSERT_EQ(tmpContainer[15], 15);
+	ASSERT_EQ(other_container[5], 5);
+	ASSERT_EQ(other_container[10], 10);
+	ASSERT_EQ(other_container[15], 15);
 	ASSERT_THROW(
 		{
-			[[maybe_unused]] auto result = tmpContainer.at(30);
+			[[maybe_unused]] auto result = other_container.at(30);
 		},
 		std::out_of_range);
 	ASSERT_THROW(
 		{
-			[[maybe_unused]] auto result = tmpContainer.at(35);
+			[[maybe_unused]] auto result = other_container.at(35);
 		},
 		std::out_of_range);
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestMoveSemantics)
+TEST_F(test_atomic_concurrent, TestMoveSemantics)
 {
-	auto&& container = _prepare_testing_data();
+	auto&& container = prepare_testing_data();
 	auto&& scope = container->writer();
-	auto tmpContainer = scope.move();
+	auto other_container = scope.move();
 
 	ASSERT_EQ(scope.size(), 0);
-	ASSERT_EQ(tmpContainer[5], 5);
-	ASSERT_EQ(tmpContainer[10], 10);
-	ASSERT_EQ(tmpContainer[15], 15);
+	ASSERT_EQ(other_container[5], 5);
+	ASSERT_EQ(other_container[10], 10);
+	ASSERT_EQ(other_container[15], 15);
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestSetSemantics)
+TEST_F(test_atomic_concurrent, TestSetSemantics)
 {
-	auto&& container = _prepare_testing_data();
+	auto&& container = prepare_testing_data();
 
-	std::unordered_map<int, int> tmpContainer;
-	tmpContainer.emplace(30, 30);
-	tmpContainer.emplace(35, 35);
+	std::unordered_map<int, int> other_container;
+	other_container.emplace(30, 30);
+	other_container.emplace(35, 35);
 
 	auto scope = container->writer();
-	scope.set(std::move(tmpContainer));
+	scope.set(std::move(other_container));
 
 	ASSERT_EQ(scope[30], 30);
 	ASSERT_EQ(scope[35], 35);
@@ -435,12 +422,12 @@ TEST_F(test_atomic_atomic_concurrent, TestSetSemantics)
 		},
 		std::out_of_range);
 
-	ASSERT_EQ(tmpContainer.size(), 0);
+	ASSERT_EQ(other_container.size(), 0);
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestGetSemantics)
+TEST_F(test_atomic_concurrent, TestGetSemantics)
 {
-	auto&& container = _prepare_testing_data();
+	auto&& container = prepare_testing_data();
 	{
 		auto scope = container->writer();
 		scope.get().emplace(30, 30);
@@ -458,45 +445,46 @@ TEST_F(test_atomic_atomic_concurrent, TestGetSemantics)
 	}
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestUserDefinedConversion)
+TEST_F(test_atomic_concurrent, TestUserDefinedConversion)
 {
-	int iCalls = 0;
-	auto&& container = _prepare_testing_data();
-	auto testLambda = [&](std::unordered_map<int, int>& container)
+	int call_count = 0;
+	auto&& container = prepare_testing_data();
+	auto take_mutable = [&](std::unordered_map<int, int>&)
 	{
-		iCalls++;
+		call_count++;
 	};
 
-	auto testLambdaConst = [&](const std::unordered_map<int, int>& container)
+	auto take_const = [&](const std::unordered_map<int, int>&)
 	{
-		iCalls++;
+		call_count++;
 	};
 
-	testLambda(container->writer());
-	testLambdaConst(container->writer());
-	testLambdaConst(container->reader());
+	take_mutable(container->writer());
+	take_const(container->writer());
+	static_assert(!std::is_convertible_v<decltype(container->reader()), std::unordered_map<int, int>&>);
+	take_const(container->reader());
 
-	ASSERT_EQ(iCalls, 3);
+	ASSERT_EQ(call_count, 3);
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestFunctor)
+TEST_F(test_atomic_concurrent, TestFunctor)
 {
-	int iNumber = 0;
-	atomic_concurrent::functor<void()> fnTest = std::function<void()>([&]()
+	int call_count = 0;
+	atomic_concurrent::functor<void()> counting_functor = std::function<void()>([&]()
 		{
-			iNumber++;
+			call_count++;
 		});
 
-	fnTest.writer().get()();
-	fnTest.writer().get()();
-	fnTest.reader().get()();
+	counting_functor.writer().get()();
+	counting_functor.writer().get()();
+	counting_functor.reader().get()();
 
-	ASSERT_EQ(3, iNumber);
+	ASSERT_EQ(3, call_count);
 }
 
-TEST_F(test_atomic_atomic_concurrent, TestConccurentConstraints)
+TEST_F(test_atomic_concurrent, TestConcurrentConstraints)
 {
-	atomic_concurrent::list<int> listNumbers = std::list<int>{
+	atomic_concurrent::list<int> numbers = std::list<int>{
 		1,
 		2,
 		3,
@@ -505,24 +493,24 @@ TEST_F(test_atomic_atomic_concurrent, TestConccurentConstraints)
 	};
 }
 
-TEST_F(test_atomic_atomic_concurrent, FechAdd)
+TEST_F(test_atomic_concurrent, FetchAdd)
 {
-	constexpr size_t loopCount = 500000;
-	auto&& container = std::atomic<size_t>(0);
+	constexpr size_t loop_count = 500000;
+	auto&& counter = std::atomic<size_t>(0);
 	auto thread1 = std::jthread([&]()
 		{
-			for (size_t i = 0; i < loopCount; i++)
-				container++;
+			for (size_t i = 0; i < loop_count; i++)
+				counter++;
 		});
 
 	auto thread2 = std::jthread([&]()
 		{
-			for (size_t i = 0; i < loopCount; i++)
-				container++;
+			for (size_t i = 0; i < loop_count; i++)
+				counter++;
 		});
 	thread1.join();
 	thread2.join();
-	ASSERT_EQ(loopCount * 2, container.load());
+	ASSERT_EQ(loop_count * 2, counter.load());
 }
 
 } // namespace framework_tests

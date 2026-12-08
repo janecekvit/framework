@@ -14,8 +14,10 @@ Purpose:	header file contains set of extended constraints to describe stl contai
 #include <any>
 #include <concepts>
 #include <condition_variable>
+#include <cstddef>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -24,6 +26,7 @@ Purpose:	header file contains set of extended constraints to describe stl contai
 #include <shared_mutex>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <typeindex>
@@ -62,7 +65,7 @@ struct is_shared_ptr : is_shared_ptr_helper<typename std::remove_cv<_T>::type>
 {
 };
 template <class _T>
-constexpr bool is_shared_ptr_v = is_shared_ptr<_T>::value;
+inline constexpr bool is_shared_ptr_v = is_shared_ptr<_T>::value;
 
 /// <summary>
 /// Whether _T is a std::weak_ptr.
@@ -82,7 +85,7 @@ struct is_weak_ptr : is_weak_ptr_helper<typename std::remove_cv<_T>::type>
 {
 };
 template <class _T>
-constexpr bool is_weak_ptr_v = is_weak_ptr<_T>::value;
+inline constexpr bool is_weak_ptr_v = is_weak_ptr<_T>::value;
 
 /// <summary>
 /// Whether _T is a std::unique_ptr with any deleter.
@@ -103,7 +106,7 @@ struct is_unique_ptr : is_unique_ptr_helper<typename std::remove_cv<_T>::type>
 };
 
 template <class _T>
-constexpr bool is_unique_ptr_v = is_unique_ptr<_T>::value;
+inline constexpr bool is_unique_ptr_v = is_unique_ptr<_T>::value;
 
 /// <summary>
 /// Whether _T is a raw pointer, a std::shared_ptr or a std::unique_ptr.
@@ -114,7 +117,7 @@ struct is_any_pointer : std::disjunction<is_shared_ptr<_T>, is_unique_ptr<_T>, s
 };
 
 template <class _T>
-constexpr bool is_any_pointer_v = is_any_pointer<_T>::value;
+inline constexpr bool is_any_pointer_v = is_any_pointer<_T>::value;
 
 /// <summary>
 /// Whether the type is a std::pair.
@@ -134,7 +137,7 @@ struct is_pair : is_pair_helper<typename std::remove_cv<_Args...>::type>
 {
 };
 template <class _T>
-constexpr bool is_pair_v = is_pair<_T>::value;
+inline constexpr bool is_pair_v = is_pair<_T>::value;
 
 /// <summary>
 /// Whether _T has a member find(_U) comparable with end(), as associative containers and strings do.
@@ -154,7 +157,7 @@ struct is_foundable : is_foundable_helper<typename std::remove_cv<_T>::type, typ
 {
 };
 template <class _T, class _U>
-constexpr bool is_foundable_v = is_foundable<_T, _U>::value;
+inline constexpr bool is_foundable_v = is_foundable<_T, _U>::value;
 
 /// <summary>
 /// Whether _T has begin(), end() and size().
@@ -175,7 +178,7 @@ struct is_container : is_container_helper<typename std::remove_cv<_T>::type>
 };
 
 template <class _T>
-constexpr bool is_container_v = is_container<_T>::value;
+inline constexpr bool is_container_v = is_container<_T>::value;
 
 /// <summary>
 /// Whether _T has concurrent() and exclusive() accessors, as synchronization::concurrent containers do.
@@ -196,7 +199,7 @@ struct is_concurrent_container : is_concurrent_container_helper<typename std::re
 };
 
 template <class _T>
-constexpr bool is_concurrent_container_v = is_concurrent_container<_T>::value;
+inline constexpr bool is_concurrent_container_v = is_concurrent_container<_T>::value;
 
 /// <summary>
 /// Whether _T satisfies std::input_or_output_iterator.
@@ -207,7 +210,7 @@ struct is_iterator : std::bool_constant<std::input_or_output_iterator<typename s
 };
 
 template <class _T>
-constexpr bool is_iterator_v = is_iterator<_T>::value;
+inline constexpr bool is_iterator_v = is_iterator<_T>::value;
 
 /// <summary>
 /// Whether _T is a std::tuple.
@@ -223,7 +226,7 @@ struct is_tuple<std::tuple<_Args...>> : std::true_type
 };
 
 template <typename _T>
-constexpr bool is_tuple_v = is_tuple<_T>::value;
+inline constexpr bool is_tuple_v = is_tuple<_T>::value;
 
 /// <summary>
 /// Whether _T is one of the element types of the std::tuple _Tuple.
@@ -237,7 +240,7 @@ struct is_type_in_tuple<_T, std::tuple<_Types...>> : std::disjunction<std::is_sa
 };
 
 template <typename _T, typename _Tuple>
-constexpr bool is_type_in_tuple_v = is_type_in_tuple<_T, _Tuple>::value;
+inline constexpr bool is_type_in_tuple_v = is_type_in_tuple<_T, _Tuple>::value;
 
 /// <summary>
 /// Whether _T is one of the alternatives of the std::variant _Variant.
@@ -293,7 +296,7 @@ struct is_initializer_list<std::initializer_list<_T>> : std::true_type
 };
 
 template <typename _T>
-constexpr bool is_initializer_list_v = is_initializer_list<_T>::value;
+inline constexpr bool is_initializer_list_v = is_initializer_list<_T>::value;
 
 /// <summary>
 /// Whether _T converts to _U only explicitly: _U is constructible from _T, but _T does not convert to _U implicitly.
@@ -304,31 +307,31 @@ struct is_explicitly_convertible : std::integral_constant<bool, std::is_construc
 };
 
 template <class _T, class _U>
-constexpr bool is_explicitly_convertible_v = is_explicitly_convertible<_T, _U>::value;
+inline constexpr bool is_explicitly_convertible_v = is_explicitly_convertible<_T, _U>::value;
 
 /// <summary>
 /// Whether decayed _T converts implicitly to _U and is not _U itself.
 /// </summary>
 template <class _T, class _U>
-constexpr bool is_convertible_v = std::is_convertible_v<std::decay_t<_T>, _U> && !std::is_same_v<std::decay_t<_T>, _U>;
+inline constexpr bool is_convertible_v = std::is_convertible_v<std::decay_t<_T>, _U> && !std::is_same_v<std::decay_t<_T>, _U>;
 
 template <class _Condition, class _Lock>
-concept condition_variable_notify = requires(_Condition& cv, _Lock& lock) {
+concept condition_variable_notify = requires(_Condition& condition, _Lock& lock) {
 	{
-		cv.notify_one()
+		condition.notify_one()
 	} noexcept;
 	{
-		cv.notify_all()
+		condition.notify_all()
 	} noexcept;
 	{
-		cv.wait(lock)
+		condition.wait(lock)
 	};
 };
 
 template <class _Condition, class _Lock, class _Predicate>
-concept condition_variable_pred = condition_variable_notify<_Condition, _Lock> && requires(_Condition& cv, _Lock& lock, _Predicate&& pred) {
+concept condition_variable_pred = condition_variable_notify<_Condition, _Lock> && requires(_Condition& condition, _Lock& lock, _Predicate&& predicate) {
 	{
-		cv.wait(lock, std::move(pred))
+		condition.wait(lock, std::move(predicate))
 	};
 };
 
@@ -353,7 +356,7 @@ concept string_type = std::is_same_v<_String, std::string> || std::is_same_v<_St
 template <class _Condition>
 concept condition_variable_type = std::is_same_v<std::condition_variable, _Condition> || std::is_same_v<std::condition_variable_any, _Condition>;
 
-template <class _Semaphore, ptrdiff_t _LeastMaxValue = std::numeric_limits<ptrdiff_t>::max()>
+template <class _Semaphore, std::ptrdiff_t _LeastMaxValue = std::numeric_limits<std::ptrdiff_t>::max()>
 concept semaphore_type = std::is_same_v<std::binary_semaphore, _Semaphore> || std::is_same_v<std::counting_semaphore<_LeastMaxValue>, _Semaphore>;
 
 template <class _Semaphore>
@@ -361,10 +364,10 @@ concept binary_semaphore_type = std::is_same_v<std::binary_semaphore, _Semaphore
 
 template <typename _Type>
 concept pointer_type = is_any_pointer_v<_Type> ||
-					   requires(_Type t) {
-						   { *t } -> std::convertible_to<typename std::remove_reference<decltype(*t)>::type&>;
-						   { t.operator->() } -> std::convertible_to<typename std::remove_reference<decltype(*t)>::type*>;
-						   { static_cast<bool>(t) } -> std::convertible_to<bool>;
+					   requires(_Type pointer) {
+						   { *pointer } -> std::convertible_to<typename std::remove_reference<decltype(*pointer)>::type&>;
+						   { pointer.operator->() } -> std::convertible_to<typename std::remove_reference<decltype(*pointer)>::type*>;
+						   { static_cast<bool>(pointer) } -> std::convertible_to<bool>;
 					   };
 
 template <typename _Type>

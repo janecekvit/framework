@@ -1,14 +1,16 @@
-#include <gtest/gtest.h>
 #define __legacy
 #include "janecekvit/storage/parameter_pack.h"
 
-#include <fstream>
-#include <iostream>
+#include <gtest/gtest.h>
+#include <memory>
+#include <string>
 
 using namespace janecekvit;
 using namespace std::string_literals;
 
 namespace framework_tests
+{
+namespace
 {
 class interface
 {
@@ -20,60 +22,53 @@ public:
 class derived : public virtual interface
 {
 public:
-	derived() = default;
-	virtual ~derived() = default;
-	virtual int do_something() final override
+	int do_something() final
 	{
 		return 1111;
 	}
 };
+} // namespace
 
 class test_parameter_pack : public ::testing::Test
 {
-protected:
-	void SetUp() override
-	{
-	}
-	void TearDown() override
-	{
-	}
 };
 
 TEST_F(test_parameter_pack, TestParameterPackCxx17)
 {
-	int* intPtr = new int(666);
-	auto intShared = std::make_shared<int>(777);
-	derived oInt;
+	int raw_value = 666;
+	auto shared_value = std::make_shared<int>(777);
+	derived derived_object;
 
-	auto&& oPack = storage::parameter_pack(25, 333, intPtr, intShared, &oInt);
-	auto&& [iNumber1, iNumber2, pNumber, pShared, pInterface] = oPack.get_pack<int, int, int*, std::shared_ptr<int>, derived*>();
+	auto&& pack = storage::parameter_pack(25, 333, &raw_value, shared_value, &derived_object);
+	auto&& [first_number, second_number, number_pointer, shared_number, derived_pointer] = pack.get_pack<int, int, int*, std::shared_ptr<int>, derived*>();
 
-	ASSERT_EQ(iNumber1, 25);
-	ASSERT_EQ(iNumber2, 333);
-	ASSERT_EQ(*pNumber, *intPtr);
-	ASSERT_EQ(777, *pShared);
-	delete intPtr;
+	ASSERT_EQ(first_number, 25);
+	ASSERT_EQ(second_number, 333);
+	ASSERT_EQ(number_pointer, &raw_value);
+	ASSERT_EQ(777, *shared_number);
+	ASSERT_EQ(derived_pointer, &derived_object);
 }
 
 TEST_F(test_parameter_pack, TestParameterPackCxx11)
 {
-	int* intPtr = new int(666);
-	auto intShared = std::make_shared<int>(777);
-	derived oInt;
+	int raw_value = 666;
+	auto shared_value = std::make_shared<int>(777);
+	derived derived_object;
 
-	auto&& oPack = storage::parameter_pack_legacy(25, 333, intPtr, intShared, &oInt);
+	auto&& pack = storage::parameter_pack_legacy(25, 333, &raw_value, shared_value, &derived_object);
 
-	int iNumber1, iNumber2;
-	int* pNumber;
-	std::shared_ptr<int> pShared;
-	derived* pInt;
-	oPack.get_pack(iNumber1, iNumber2, pNumber, pShared, pInt);
+	int first_number = 0;
+	int second_number = 0;
+	int* number_pointer = nullptr;
+	std::shared_ptr<int> shared_number;
+	derived* derived_pointer = nullptr;
+	pack.get_pack(first_number, second_number, number_pointer, shared_number, derived_pointer);
 
-	ASSERT_EQ(iNumber1, 25);
-	ASSERT_EQ(iNumber2, 333);
-	ASSERT_EQ(*pNumber, *intPtr);
-	ASSERT_EQ(777, *pShared);
-	delete intPtr;
+	ASSERT_EQ(first_number, 25);
+	ASSERT_EQ(second_number, 333);
+	ASSERT_EQ(number_pointer, &raw_value);
+	ASSERT_EQ(777, *shared_number);
+	ASSERT_EQ(derived_pointer, &derived_object);
 }
 
 TEST_F(test_parameter_pack, TestNestedParameterPack)
@@ -88,10 +83,10 @@ TEST_F(test_parameter_pack, TestNestedParameterPack)
 	auto pack3 = storage::parameter_pack(std::move(temp));
 	ASSERT_EQ(pack3.size(), 2);
 
-	auto&& [val1, val2, val3] = pack1.get_pack<int, std::string, double>();
-	ASSERT_EQ(val1, 42);
-	ASSERT_EQ(val2, "hello"s);
-	ASSERT_DOUBLE_EQ(val3, 3.14);
+	auto&& [number, text, real] = pack1.get_pack<int, std::string, double>();
+	ASSERT_EQ(number, 42);
+	ASSERT_EQ(text, "hello"s);
+	ASSERT_DOUBLE_EQ(real, 3.14);
 }
 
 TEST_F(test_parameter_pack, TestNestedParameterPackMove)
@@ -112,13 +107,13 @@ TEST_F(test_parameter_pack, TestParameterPackCopySemantics)
 {
 	auto pack1 = storage::parameter_pack(10, 20, 30);
 	auto pack2 = storage::parameter_pack(40, 50);
-	pack2 = pack1; 
+	pack2 = pack1;
 	ASSERT_EQ(pack2.size(), 3);
 
-	auto&& [a, b, c] = pack2.get_pack<int, int, int>();
-	ASSERT_EQ(a, 10);
-	ASSERT_EQ(b, 20);
-	ASSERT_EQ(c, 30);
+	auto&& [first, second, third] = pack2.get_pack<int, int, int>();
+	ASSERT_EQ(first, 10);
+	ASSERT_EQ(second, 20);
+	ASSERT_EQ(third, 30);
 }
 
 TEST_F(test_parameter_pack, TestParameterPackCopyMoveSemantics)
@@ -128,9 +123,9 @@ TEST_F(test_parameter_pack, TestParameterPackCopyMoveSemantics)
 	pack4 = std::move(pack3);
 	ASSERT_EQ(pack4.size(), 2);
 
-	auto&& [str, num] = pack4.get_pack<std::string, int>();
-	ASSERT_EQ(str, "test"s);
-	ASSERT_EQ(num, 99);
+	auto&& [text, number] = pack4.get_pack<std::string, int>();
+	ASSERT_EQ(text, "test"s);
+	ASSERT_EQ(number, 99);
 }
 
 } // namespace framework_tests

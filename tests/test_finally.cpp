@@ -1,6 +1,9 @@
 #include "janecekvit/utility/finally.h"
 
+#include <exception>
 #include <gtest/gtest.h>
+#include <stdexcept>
+#include <type_traits>
 
 using namespace janecekvit;
 
@@ -8,13 +11,6 @@ namespace framework_tests
 {
 class test_finally : public ::testing::Test
 {
-protected:
-	void SetUp() override
-	{
-	}
-	void TearDown() override
-	{
-	}
 };
 
 TEST_F(test_finally, TestFinallyAction)
@@ -35,19 +31,19 @@ TEST_F(test_finally, TestFinallyAction)
 TEST_F(test_finally, TestFinallyActionWithException)
 {
 	int result = 0;
-	bool bExceptionThrow = false;
+	bool exception_thrown = false;
 	{
 		auto finally = utility::final_action([&]()
 			{
 				result = 5;
 				throw std::runtime_error("HH");
 			},
-			[&](const std::exception& ex)
+			[&](const std::exception& error)
 			{
 				ASSERT_THROW(
 					{
-						bExceptionThrow = true;
-						throw ex;
+						exception_thrown = true;
+						throw error;
 					},
 					std::exception);
 			});
@@ -55,8 +51,8 @@ TEST_F(test_finally, TestFinallyActionWithException)
 		ASSERT_EQ(result, 0);
 	}
 
-	ASSERT_EQ(result, 5); // value still on 5
-	ASSERT_TRUE(bExceptionThrow);
+	ASSERT_EQ(result, 5);
+	ASSERT_TRUE(exception_thrown);
 }
 
 TEST_F(test_finally, TestFinallyMethod)
@@ -77,19 +73,19 @@ TEST_F(test_finally, TestFinallyMethod)
 TEST_F(test_finally, TestFinallyMethodWithException)
 {
 	int result = 0;
-	bool bExceptionThrow = false;
+	bool exception_thrown = false;
 	{
 		auto finally = utility::make_finally([&]()
 			{
 				result = 5;
 				throw std::runtime_error("HH");
 			},
-			[&](const std::exception& ex)
+			[&](const std::exception& error)
 			{
 				ASSERT_THROW(
 					{
-						bExceptionThrow = true;
-						throw ex;
+						exception_thrown = true;
+						throw error;
 					},
 					std::exception);
 			});
@@ -97,8 +93,8 @@ TEST_F(test_finally, TestFinallyMethodWithException)
 		ASSERT_EQ(result, 0);
 	}
 
-	ASSERT_EQ(result, 5); // value still on 5
-	ASSERT_TRUE(bExceptionThrow);
+	ASSERT_EQ(result, 5);
+	ASSERT_TRUE(exception_thrown);
 }
 
 TEST_F(test_finally, TestFinallyNonStdException)
@@ -118,23 +114,23 @@ TEST_F(test_finally, TestFinallyNonStdException)
 TEST_F(test_finally, TestFinalActionNamedCallbacks)
 {
 	int result = 0;
-	bool exceptionHandled = false;
+	bool exception_handled = false;
 	auto callback = [&]()
 	{
 		result = 5;
 		throw std::runtime_error("HH");
 	};
-	auto onException = [&](const std::exception&)
+	auto on_exception = [&](const std::exception&)
 	{
-		exceptionHandled = true;
+		exception_handled = true;
 	};
 
 	{
-		utility::final_action action(callback, onException);
+		utility::final_action action(callback, on_exception);
 	}
 
 	ASSERT_EQ(5, result);
-	ASSERT_TRUE(exceptionHandled);
+	ASSERT_TRUE(exception_handled);
 }
 
 TEST_F(test_finally, TestFinalActionCannotBeDuplicated)

@@ -1,167 +1,158 @@
 #include "janecekvit/synchronization/wait_for_multiple_signals.h"
 
 #include <chrono>
-#include <future>
+#include <condition_variable>
 #include <gtest/gtest.h>
-#include <semaphore>
-#include <shared_mutex>
+#include <mutex>
 
 using namespace janecekvit;
-using namespace std::string_literals;
 using namespace std::chrono_literals;
 
 namespace framework_tests
 {
 
-class test_wait_for_multiple_signals : public ::testing::Test
+namespace
 {
-protected:
-	void SetUp() override
-	{
-	}
-	void TearDown() override
-	{
-	}
-};
-std::mutex m_conditionMtx;
-enum class TestEnum
+enum class test_state
 {
 	exit,
 	ack
 };
+} // namespace
 
-void CompareStatuses(const TestEnum& expected, const TestEnum& actual)
+class test_wait_for_multiple_signals : public ::testing::Test
 {
-	ASSERT_EQ(static_cast<size_t>(expected), static_cast<size_t>(actual));
-}
+protected:
+	std::mutex _condition_mutex;
+};
 
-TEST_F(test_wait_for_multiple_signals, Con_SimpleWait)
+TEST_F(test_wait_for_multiple_signals, ConditionVariableSimpleWait)
 {
-	synchronization::wait_for_multiple_signals<TestEnum, std::condition_variable> wait;
-	wait.signalize(TestEnum::ack);
+	synchronization::wait_for_multiple_signals<test_state, std::condition_variable> signals;
+	signals.signalize(test_state::ack);
 	{
-		std::unique_lock lock(m_conditionMtx);
-		auto status = wait.wait(lock);
-		CompareStatuses(TestEnum::ack, status);
+		std::unique_lock lock(_condition_mutex);
+		const auto status = signals.wait(lock);
+		ASSERT_EQ(test_state::ack, status);
 	}
 
-	wait.signalize(TestEnum::exit);
+	signals.signalize(test_state::exit);
 	{
-		std::unique_lock lock(m_conditionMtx);
-		auto status = wait.wait(lock, []
+		std::unique_lock lock(_condition_mutex);
+		const auto status = signals.wait(lock, []
 			{
 				return true;
 			});
 
-		CompareStatuses(TestEnum::exit, status);
+		ASSERT_EQ(test_state::exit, status);
 	}
 }
 
-TEST_F(test_wait_for_multiple_signals, Sem_SimpleWait)
+TEST_F(test_wait_for_multiple_signals, SemaphoreSimpleWait)
 {
-	synchronization::wait_for_multiple_signals<TestEnum> wait;
-	wait.signalize(TestEnum::ack);
-	auto status = wait.wait();
-	CompareStatuses(TestEnum::ack, status);
+	synchronization::wait_for_multiple_signals<test_state> signals;
+	signals.signalize(test_state::ack);
+	auto status = signals.wait();
+	ASSERT_EQ(test_state::ack, status);
 
-	wait.signalize(TestEnum::exit);
-	status = wait.wait([]
+	signals.signalize(test_state::exit);
+	status = signals.wait([]
 		{
 			return true;
 		});
 
-	CompareStatuses(TestEnum::exit, status);
+	ASSERT_EQ(test_state::exit, status);
 }
 
-TEST_F(test_wait_for_multiple_signals, Con_WaitFor)
+TEST_F(test_wait_for_multiple_signals, ConditionVariableWaitFor)
 {
-	synchronization::wait_for_multiple_signals<TestEnum, std::condition_variable> wait;
-	wait.signalize(TestEnum::ack);
+	synchronization::wait_for_multiple_signals<test_state, std::condition_variable> signals;
+	signals.signalize(test_state::ack);
 	{
-		std::unique_lock lock(m_conditionMtx);
-		auto status = wait.wait_for(lock, 100ms);
+		std::unique_lock lock(_condition_mutex);
+		const auto status = signals.wait_for(lock, 100ms);
 		ASSERT_TRUE(status.has_value());
-		CompareStatuses(TestEnum::ack, status.value());
+		ASSERT_EQ(test_state::ack, status.value());
 	}
 
-	wait.signalize(TestEnum::exit);
+	signals.signalize(test_state::exit);
 	{
-		std::unique_lock lock(m_conditionMtx);
-		auto status = wait.wait_for(lock, 100ms, []
+		std::unique_lock lock(_condition_mutex);
+		const auto status = signals.wait_for(lock, 100ms, []
 			{
 				return true;
 			});
 
 		ASSERT_TRUE(status.has_value());
-		CompareStatuses(TestEnum::exit, status.value());
+		ASSERT_EQ(test_state::exit, status.value());
 	}
 }
 
-TEST_F(test_wait_for_multiple_signals, Sem_WaitFor)
+TEST_F(test_wait_for_multiple_signals, SemaphoreWaitFor)
 {
-	synchronization::wait_for_multiple_signals<TestEnum> wait;
-	wait.signalize(TestEnum::ack);
+	synchronization::wait_for_multiple_signals<test_state> signals;
+	signals.signalize(test_state::ack);
 	{
-		auto status = wait.wait_for(100ms);
+		const auto status = signals.wait_for(100ms);
 		ASSERT_TRUE(status.has_value());
-		CompareStatuses(TestEnum::ack, status.value());
+		ASSERT_EQ(test_state::ack, status.value());
 	}
 
-	wait.signalize(TestEnum::exit);
+	signals.signalize(test_state::exit);
 	{
-		auto status = wait.wait_for(100ms, []
+		const auto status = signals.wait_for(100ms, []
 			{
 				return true;
 			});
 
 		ASSERT_TRUE(status.has_value());
-		CompareStatuses(TestEnum::exit, status.value());
+		ASSERT_EQ(test_state::exit, status.value());
 	}
 }
 
-TEST_F(test_wait_for_multiple_signals, Con_WaitUntil)
+TEST_F(test_wait_for_multiple_signals, ConditionVariableWaitUntil)
 {
-	synchronization::wait_for_multiple_signals<TestEnum, std::condition_variable> wait;
-	wait.signalize(TestEnum::ack);
+	synchronization::wait_for_multiple_signals<test_state, std::condition_variable> signals;
+	signals.signalize(test_state::ack);
 	{
-		std::unique_lock lock(m_conditionMtx);
-		auto status = wait.wait_until(lock, std::chrono::steady_clock::now());
+		std::unique_lock lock(_condition_mutex);
+		const auto status = signals.wait_until(lock, std::chrono::steady_clock::now());
 		ASSERT_TRUE(status.has_value());
-		CompareStatuses(TestEnum::ack, status.value());
+		ASSERT_EQ(test_state::ack, status.value());
 	}
 
-	wait.signalize(TestEnum::exit);
+	signals.signalize(test_state::exit);
 	{
-		std::unique_lock lock(m_conditionMtx);
-		auto status = wait.wait_until(lock, std::chrono::steady_clock::now(), []
+		std::unique_lock lock(_condition_mutex);
+		const auto status = signals.wait_until(lock, std::chrono::steady_clock::now(), []
 			{
 				return true;
 			});
 
 		ASSERT_TRUE(status.has_value());
-		CompareStatuses(TestEnum::exit, status.value());
+		ASSERT_EQ(test_state::exit, status.value());
 	}
 }
 
-TEST_F(test_wait_for_multiple_signals, Sem_WaitUntil)
+TEST_F(test_wait_for_multiple_signals, SemaphoreWaitUntil)
 {
-	synchronization::wait_for_multiple_signals<TestEnum> wait;
-	wait.signalize(TestEnum::ack);
+	synchronization::wait_for_multiple_signals<test_state> signals;
+	signals.signalize(test_state::ack);
 	{
-		auto status = wait.wait_until(std::chrono::steady_clock::now());
+		const auto status = signals.wait_until(std::chrono::steady_clock::now());
 		ASSERT_TRUE(status.has_value());
-		CompareStatuses(TestEnum::ack, status.value());
+		ASSERT_EQ(test_state::ack, status.value());
 	}
 
-	wait.signalize(TestEnum::exit);
+	signals.signalize(test_state::exit);
 	{
-		auto status = wait.wait_until(std::chrono::steady_clock::now(), []
+		const auto status = signals.wait_until(std::chrono::steady_clock::now(), []
 			{
 				return true;
 			});
 
 		ASSERT_TRUE(status.has_value());
-		CompareStatuses(TestEnum::exit, status.value());
+		ASSERT_EQ(test_state::exit, status.value());
 	}
 }
 

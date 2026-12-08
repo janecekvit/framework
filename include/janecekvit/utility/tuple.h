@@ -10,10 +10,10 @@ namespace janecekvit::utility::tuple
 {
 namespace details
 {
-template <typename _F, size_t... _Is>
-constexpr auto generate(_F func, std::index_sequence<_Is...>)
+template <typename _F, std::size_t... _Indexes>
+constexpr auto generate(_F generator, std::index_sequence<_Indexes...>)
 {
-	return std::make_tuple(func(_Is)...);
+	return std::make_tuple(generator(_Indexes)...);
 }
 
 } // namespace details
@@ -22,38 +22,38 @@ constexpr auto generate(_F func, std::index_sequence<_Is...>)
 /// A std::tuple of generator(0), generator(1), ..., generator(_N - 1).
 /// </summary>
 template <char _N, typename _F>
-[[nodiscard]] constexpr decltype(auto) generate(_F func)
+[[nodiscard]] constexpr decltype(auto) generate(_F generator)
 {
-	return details::generate(func, std::make_index_sequence<_N>{});
+	return details::generate(generator, std::make_index_sequence<_N>{});
 }
 
 /// <summary>
 /// Writes the elements of the tuple to the stream without a delimiter.
 /// </summary>
 template <class _Stream, class... _Args>
-auto& operator<<(_Stream& os, const std::tuple<_Args...>& t)
+auto& operator<<(_Stream& stream, const std::tuple<_Args...>& values)
 {
-	std::apply([&os](auto&&... args)
+	std::apply([&stream](auto&&... elements)
 		{
-			((os << args), ...);
+			((stream << elements), ...);
 		},
-		t);
-	return os;
+		values);
+	return stream;
 }
 
 /// <summary>
 /// Writes each element of the tuple followed by the delimiter, the last one included.
 /// </summary>
 template <class... _Args>
-std::stringstream print(const std::tuple<_Args...>& t, const std::string& delimiter)
+std::stringstream print(const std::tuple<_Args...>& values, const std::string& delimiter)
 {
-	std::stringstream ssStream;
-	std::apply([&ssStream, &delimiter](auto&&... args)
+	std::stringstream stream;
+	std::apply([&stream, &delimiter](auto&&... elements)
 		{
-			((ssStream << args << delimiter), ...);
+			((stream << elements << delimiter), ...);
 		},
-		t);
-	return ssStream;
+		values);
+	return stream;
 }
 
 } // namespace janecekvit::utility::tuple

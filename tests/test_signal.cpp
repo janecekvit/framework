@@ -1,11 +1,16 @@
 #include "janecekvit/synchronization/signal.h"
 
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <functional>
 #include <future>
 #include <gtest/gtest.h>
 #include <latch>
+#include <list>
+#include <mutex>
 #include <semaphore>
-#include <shared_mutex>
+#include <string>
 #include <thread>
 
 using namespace janecekvit;
@@ -15,280 +20,290 @@ using namespace std::chrono_literals;
 namespace framework_tests
 {
 
+namespace
+{
+std::future<void> add_task(std::function<void()>&& task)
+{
+	auto future = std::async(std::launch::async, [task = std::move(task)]()
+		{
+			task();
+		});
+
+	std::this_thread::yield();
+	return future;
+}
+
+template <typename _SyncPrimitive, bool _ManualReset>
+void wait_for_change(synchronization::signal<_SyncPrimitive, _ManualReset>& signal)
+{
+	const auto old_signal_version = signal.get_signal_version();
+	while (signal.is_signalized() && old_signal_version == signal.get_signal_version())
+		std::this_thread::yield();
+}
+
+void wait_for_tasks(std::list<std::reference_wrapper<std::future<void>>> tasks)
+{
+	for (auto&& task : tasks)
+		task.get().get();
+}
+} // namespace
+
 class test_signal : public ::testing::Test
 {
 protected:
-	void SetUp() override
-	{
-	}
-	void TearDown() override
-	{
-	}
-	std::mutex m_conditionMtx;
-	std::shared_mutex m_testMtx;
-
-public:
-	std::future<void> AddTask(std::function<void()>&& task)
-	{
-		auto future = std::async(std::launch::async, [task = std::move(task)]()
-			{
-				task();
-			});
-		std::this_thread::yield();
-		return future;
-	}
-	template <typename T, bool R>
-	void WaitForChange(synchronization::signal<T, R>& signal)
-	{
-		const auto oldSignalNumber = signal.get_signal_version();
-		while (signal.is_signalized() && oldSignalNumber == signal.get_signal_version())
-			std::this_thread::yield();
-	}
-	void WaitForTasks(std::list<std::reference_wrapper<std::future<void>>> tasks)
-	{
-		for (auto&& task : tasks)
-			task.get().get();
-	}
+	std::mutex _condition_mutex;
 };
 
-TEST_F(test_signal, PersistentState_ConditionVariable)
+TEST_F(test_signal, PersistentStateConditionVariable)
 {
-	synchronization::signal<std::condition_variable_any> s;
+	synchronization::signal<std::condition_variable_any> signal;
 	std::atomic<int> woke_up_counter = 0;
 
-	s.signalize();
+	signal.signalize();
 
-	ASSERT_TRUE(s.is_signalized());
-	ASSERT_EQ(1, s.get_signal_version());
+	ASSERT_TRUE(signal.is_signalized());
+	ASSERT_EQ(1, signal.get_signal_version());
 
-	auto task1 = AddTask([&]()
+	auto task1 = add_task([&]()
 		{
-			std::unique_lock<std::mutex> mtxQueueLock(m_conditionMtx);
-			s.wait(mtxQueueLock);
+			std::unique_lock<std::mutex> lock(_condition_mutex);
+			signal.wait(lock);
 			woke_up_counter.fetch_add(1, std::memory_order_acq_rel);
 		});
 
 	task1.get();
 
-	ASSERT_FALSE(s.is_signalized());
-	ASSERT_EQ(1, s.get_signal_version());
+	ASSERT_FALSE(signal.is_signalized());
+	ASSERT_EQ(1, signal.get_signal_version());
 	ASSERT_EQ(1, woke_up_counter.load());
 }
 
-TEST_F(test_signal, PersistentState_Semaphore)
+TEST_F(test_signal, PersistentStateSemaphore)
 {
-	synchronization::signal<std::binary_semaphore> s;
+	synchronization::signal<std::binary_semaphore> signal;
 	std::atomic<int> woke_up_counter = 0;
 
-	s.signalize();
+	signal.signalize();
 
-	ASSERT_TRUE(s.is_signalized());
-	ASSERT_EQ(1, s.get_signal_version());
+	ASSERT_TRUE(signal.is_signalized());
+	ASSERT_EQ(1, signal.get_signal_version());
 
-	auto task1 = AddTask([&]()
+	auto task1 = add_task([&]()
 		{
-			s.wait();
+			signal.wait();
 			woke_up_counter.fetch_add(1, std::memory_order_acq_rel);
 		});
 
 	task1.get();
 
-	ASSERT_FALSE(s.is_signalized());
-	ASSERT_EQ(1, s.get_signal_version());
+	ASSERT_FALSE(signal.is_signalized());
+	ASSERT_EQ(1, signal.get_signal_version());
 	ASSERT_EQ(1, woke_up_counter.load());
 }
 
-TEST_F(test_signal, AutoReset_ConditionVariable)
+TEST_F(test_signal, AutoResetConditionVariable)
 {
-	synchronization::signal<std::condition_variable_any> s;
+	synchronization::signal<std::condition_variable_any> signal;
 	std::atomic<int> woke_up_counter = 0;
 	auto callback = [&]()
 	{
-		std::unique_lock<std::mutex> mtxQueueLock(m_conditionMtx);
-		s.wait(mtxQueueLock);
+		std::unique_lock<std::mutex> lock(_condition_mutex);
+		signal.wait(lock);
 		woke_up_counter.fetch_add(1, std::memory_order_acq_rel);
 	};
 
-	ASSERT_FALSE(s.is_signalized());
-	ASSERT_EQ(0, s.get_signal_version());
+	ASSERT_FALSE(signal.is_signalized());
+	ASSERT_EQ(0, signal.get_signal_version());
 
-	auto task1 = AddTask(callback);
-	auto task2 = AddTask(callback);
+	auto task1 = add_task(callback);
+	auto task2 = add_task(callback);
 
-	s.signalize();
-	WaitForChange(s);
+	signal.signalize();
+	wait_for_change(signal);
 
-	ASSERT_EQ(1, s.get_signal_version());
-	ASSERT_FALSE(s.is_signalized());
+	ASSERT_EQ(1, signal.get_signal_version());
+	ASSERT_FALSE(signal.is_signalized());
 
-	s.signalize();
-	WaitForChange(s);
+	signal.signalize();
+	wait_for_change(signal);
 
-	ASSERT_EQ(2, s.get_signal_version());
-	ASSERT_FALSE(s.is_signalized());
+	ASSERT_EQ(2, signal.get_signal_version());
+	ASSERT_FALSE(signal.is_signalized());
 
-	WaitForTasks({ task1, task2 });
+	wait_for_tasks({ task1, task2 });
 	ASSERT_EQ(2, woke_up_counter.load());
 }
 
-TEST_F(test_signal, AutoReset_Semaphore)
+TEST_F(test_signal, AutoResetSemaphore)
 {
-	synchronization::signal<std::binary_semaphore> s;
+	synchronization::signal<std::binary_semaphore> signal;
 	std::atomic<int> woke_up_counter = 0;
 	auto callback = [&]()
 	{
-		s.wait();
+		signal.wait();
 		woke_up_counter.fetch_add(1, std::memory_order_acq_rel);
 	};
 
-	ASSERT_FALSE(s.is_signalized());
-	ASSERT_EQ(0, s.get_signal_version());
+	ASSERT_FALSE(signal.is_signalized());
+	ASSERT_EQ(0, signal.get_signal_version());
 
-	auto task1 = AddTask(callback);
-	auto task2 = AddTask(callback);
+	auto task1 = add_task(callback);
+	auto task2 = add_task(callback);
 
-	s.signalize();
-	WaitForChange(s);
+	signal.signalize();
+	wait_for_change(signal);
 
-	ASSERT_EQ(1, s.get_signal_version());
-	ASSERT_FALSE(s.is_signalized());
+	ASSERT_EQ(1, signal.get_signal_version());
+	ASSERT_FALSE(signal.is_signalized());
 
-	s.signalize();
-	WaitForChange(s);
+	signal.signalize();
+	wait_for_change(signal);
 
-	ASSERT_EQ(2, s.get_signal_version());
-	ASSERT_FALSE(s.is_signalized());
+	ASSERT_EQ(2, signal.get_signal_version());
+	ASSERT_FALSE(signal.is_signalized());
 
-	WaitForTasks({ task1, task2 });
+	wait_for_tasks({ task1, task2 });
 	ASSERT_EQ(2, woke_up_counter.load());
 }
 
-TEST_F(test_signal, ManualReset_ConditionVariable)
+TEST_F(test_signal, ManualResetConditionVariable)
 {
-	synchronization::signal<std::condition_variable_any, true> s;
+	synchronization::signal<std::condition_variable_any, true> signal;
 	std::atomic<int> woke_up_counter = 0;
+	std::latch waiters_ready(2);
 	auto callback = [&]()
 	{
-		std::unique_lock<std::mutex> mtxQueueLock(m_conditionMtx);
-		s.wait(mtxQueueLock);
+		std::unique_lock<std::mutex> lock(_condition_mutex);
+		waiters_ready.count_down();
+		signal.wait(lock);
 		woke_up_counter.fetch_add(1, std::memory_order_acq_rel);
 	};
 
-	ASSERT_FALSE(s.is_signalized());
-	ASSERT_EQ(0, s.get_signal_version());
+	ASSERT_FALSE(signal.is_signalized());
+	ASSERT_EQ(0, signal.get_signal_version());
 
-	auto task1 = AddTask(callback);
-	auto task2 = AddTask(callback);
-	std::this_thread::sleep_for(100ms);
+	auto task1 = add_task(callback);
+	auto task2 = add_task(callback);
 
-	s.signalize();
-	WaitForTasks({ task1, task2 });
+	waiters_ready.wait();
+	{
+		// Both waiters released the mutex inside wait, so both are blocked before signalize.
+		std::lock_guard<std::mutex> lock(_condition_mutex);
+	}
 
-	ASSERT_EQ(1, s.get_signal_version());
-	ASSERT_TRUE(s.is_signalized()); // still signalized - no manual reset
+	signal.signalize();
+	wait_for_tasks({ task1, task2 });
+
+	ASSERT_EQ(1, signal.get_signal_version());
+	ASSERT_TRUE(signal.is_signalized());
 	ASSERT_EQ(2, woke_up_counter.load());
 }
-TEST_F(test_signal, ManualResetWithReset_ConditionVariable)
+
+TEST_F(test_signal, ManualResetWithResetConditionVariable)
 {
-	synchronization::signal<std::condition_variable_any, true> s;
+	synchronization::signal<std::condition_variable_any, true> signal;
 	std::atomic<int> woke_up_counter = 0;
 	auto callback = [&]()
 	{
-		std::unique_lock<std::mutex> mtxQueueLock(m_conditionMtx);
-		s.wait(mtxQueueLock);
+		std::unique_lock<std::mutex> lock(_condition_mutex);
+		signal.wait(lock);
 		woke_up_counter.fetch_add(1, std::memory_order_acq_rel);
 	};
-	ASSERT_FALSE(s.is_signalized());
-	ASSERT_EQ(0, s.get_signal_version());
-	ASSERT_EQ(0, s.get_reset_version());
-	auto task1 = AddTask(callback);
-	s.signalize();
-	WaitForTasks({ task1 });
-	ASSERT_EQ(1, s.get_signal_version());
-	ASSERT_TRUE(s.is_signalized()); // still signalized - no manual reset
-	ASSERT_EQ(0, s.get_reset_version());
+
+	ASSERT_FALSE(signal.is_signalized());
+	ASSERT_EQ(0, signal.get_signal_version());
+	ASSERT_EQ(0, signal.get_reset_version());
+
+	auto task1 = add_task(callback);
+
+	signal.signalize();
+	wait_for_tasks({ task1 });
+
+	ASSERT_EQ(1, signal.get_signal_version());
+	ASSERT_TRUE(signal.is_signalized());
+	ASSERT_EQ(0, signal.get_reset_version());
 	ASSERT_EQ(1, woke_up_counter.load());
 
-	s.reset();
+	signal.reset();
 
-	ASSERT_EQ(1, s.get_signal_version());
-	ASSERT_FALSE(s.is_signalized());
-	ASSERT_EQ(1, s.get_reset_version());
+	ASSERT_EQ(1, signal.get_signal_version());
+	ASSERT_FALSE(signal.is_signalized());
+	ASSERT_EQ(1, signal.get_reset_version());
 
-	auto task2 = AddTask(callback);
-	auto task3 = AddTask(callback);
+	auto task2 = add_task(callback);
+	auto task3 = add_task(callback);
 
-	s.signalize();
-	WaitForTasks({ task2, task3 });
+	signal.signalize();
+	wait_for_tasks({ task2, task3 });
 
-	ASSERT_EQ(2, s.get_signal_version());
-	ASSERT_TRUE(s.is_signalized());
-	ASSERT_EQ(1, s.get_reset_version());
+	ASSERT_EQ(2, signal.get_signal_version());
+	ASSERT_TRUE(signal.is_signalized());
+	ASSERT_EQ(1, signal.get_reset_version());
 	ASSERT_EQ(3, woke_up_counter.load());
 }
 
-TEST_F(test_signal, SignalizeAll_ConditionVariable)
+TEST_F(test_signal, SignalizeAllConditionVariable)
 {
-	synchronization::signal<std::condition_variable_any> s;
+	synchronization::signal<std::condition_variable_any> signal;
 	std::atomic<int> woke_up_counter = 0;
 	std::atomic<int> future_ready_counter = 0;
 	auto callback = [&]()
 	{
-		std::unique_lock<std::mutex> mtxQueueLock(m_conditionMtx);
+		std::unique_lock<std::mutex> lock(_condition_mutex);
 		future_ready_counter.fetch_add(1, std::memory_order_acq_rel);
-		s.wait(mtxQueueLock);
+		signal.wait(lock);
 		woke_up_counter.fetch_add(1, std::memory_order_acq_rel);
 	};
 
-	ASSERT_FALSE(s.is_signalized());
-	ASSERT_EQ(0, s.get_signal_version());
+	ASSERT_FALSE(signal.is_signalized());
+	ASSERT_EQ(0, signal.get_signal_version());
 
-	auto task1 = AddTask(callback);
-	auto task2 = AddTask(callback);
+	auto task1 = add_task(callback);
+	auto task2 = add_task(callback);
 
 	while (future_ready_counter.load(std::memory_order_acquire) != 2)
 		std::this_thread::yield();
 
 	{
 		// Both waiters released the mutex inside wait, so both are blocked before signalize_all.
-		std::lock_guard<std::mutex> lock(m_conditionMtx); // both waiters released the lock inside wait
+		std::lock_guard<std::mutex> lock(_condition_mutex);
 	}
 
-	s.signalize_all();
+	signal.signalize_all();
 
-	ASSERT_EQ(1, s.get_signal_version());
-	ASSERT_FALSE(s.is_signalized());
+	ASSERT_EQ(1, signal.get_signal_version());
+	ASSERT_FALSE(signal.is_signalized());
 
-	WaitForTasks({ task1, task2 });
+	wait_for_tasks({ task1, task2 });
 	ASSERT_EQ(2, woke_up_counter.load());
 }
 
-TEST_F(test_signal, WaitPredicate_ConditionVariable)
+TEST_F(test_signal, WaitPredicateConditionVariable)
 {
-	synchronization::signal<std::condition_variable_any> s;
+	synchronization::signal<std::condition_variable_any> signal;
 	std::atomic<int> woke_up_counter = 0;
 
-	s.signalize();
+	signal.signalize();
 
-	ASSERT_TRUE(s.is_signalized());
-	ASSERT_EQ(1, s.get_signal_version());
+	ASSERT_TRUE(signal.is_signalized());
+	ASSERT_EQ(1, signal.get_signal_version());
 
 	{
-		std::unique_lock<std::mutex> mtxQueueLock(m_conditionMtx);
-		s.wait(mtxQueueLock, [&]()
+		std::unique_lock<std::mutex> lock(_condition_mutex);
+		signal.wait(lock, [&]()
 			{
 				woke_up_counter.fetch_add(1, std::memory_order_acq_rel);
 				return true;
 			});
 	}
 
-	ASSERT_TRUE(s.is_signalized()); // because predicate is true
-	ASSERT_EQ(1, s.get_signal_version());
+	ASSERT_TRUE(signal.is_signalized());
+	ASSERT_EQ(1, signal.get_signal_version());
 
-	auto task1 = AddTask([&]()
+	auto task1 = add_task([&]()
 		{
-			std::unique_lock<std::mutex> mtxQueueLock(m_conditionMtx);
-			s.wait(mtxQueueLock, [&]()
+			std::unique_lock<std::mutex> lock(_condition_mutex);
+			signal.wait(lock, [&]()
 				{
 					woke_up_counter.fetch_add(1, std::memory_order_acq_rel);
 					return false;
@@ -297,33 +312,33 @@ TEST_F(test_signal, WaitPredicate_ConditionVariable)
 
 	task1.get();
 
-	ASSERT_FALSE(s.is_signalized());
-	ASSERT_EQ(1, s.get_signal_version());
+	ASSERT_FALSE(signal.is_signalized());
+	ASSERT_EQ(1, signal.get_signal_version());
 	ASSERT_EQ(2, woke_up_counter.load());
 }
 
-TEST_F(test_signal, WaitPredicate_Semaphore)
+TEST_F(test_signal, WaitPredicateSemaphore)
 {
-	synchronization::signal<std::binary_semaphore> s;
+	synchronization::signal<std::binary_semaphore> signal;
 	std::atomic<int> woke_up_counter = 0;
 
-	s.signalize();
+	signal.signalize();
 
-	ASSERT_TRUE(s.is_signalized());
-	ASSERT_EQ(1, s.get_signal_version());
+	ASSERT_TRUE(signal.is_signalized());
+	ASSERT_EQ(1, signal.get_signal_version());
 
-	s.wait([&]()
+	signal.wait([&]()
 		{
 			woke_up_counter.fetch_add(1, std::memory_order_acq_rel);
 			return true;
 		});
 
-	ASSERT_TRUE(s.is_signalized()); // because predicate is true
-	ASSERT_EQ(1, s.get_signal_version());
+	ASSERT_TRUE(signal.is_signalized());
+	ASSERT_EQ(1, signal.get_signal_version());
 
-	auto task1 = AddTask([&]()
+	auto task1 = add_task([&]()
 		{
-			s.wait([&]()
+			signal.wait([&]()
 				{
 					woke_up_counter.fetch_add(1, std::memory_order_acq_rel);
 					return false;
@@ -332,173 +347,173 @@ TEST_F(test_signal, WaitPredicate_Semaphore)
 
 	task1.get();
 
-	ASSERT_FALSE(s.is_signalized());
-	ASSERT_EQ(1, s.get_signal_version());
+	ASSERT_FALSE(signal.is_signalized());
+	ASSERT_EQ(1, signal.get_signal_version());
 	ASSERT_EQ(2, woke_up_counter.load());
 }
 
-TEST_F(test_signal, WaitForPredicate_ConditionVariable)
+TEST_F(test_signal, WaitForPredicateConditionVariable)
 {
-	synchronization::signal<std::condition_variable_any> s;
-	std::unique_lock<std::mutex> mtxQueueLock(m_conditionMtx);
+	synchronization::signal<std::condition_variable_any> signal;
+	std::unique_lock<std::mutex> lock(_condition_mutex);
 
-	ASSERT_TRUE(s.wait_for(mtxQueueLock, 0ms, []()
+	ASSERT_TRUE(signal.wait_for(lock, 0ms, []()
 		{
 			return true;
 		}));
 
-	ASSERT_FALSE(s.wait_for(mtxQueueLock, 0ms));
+	ASSERT_FALSE(signal.wait_for(lock, 0ms));
 
-	s.signalize();
-	ASSERT_TRUE(s.wait_for(mtxQueueLock, 0ms));
+	signal.signalize();
+	ASSERT_TRUE(signal.wait_for(lock, 0ms));
 }
 
-TEST_F(test_signal, WaitForPredicate_Semaphore)
+TEST_F(test_signal, WaitForPredicateSemaphore)
 {
-	synchronization::signal<std::binary_semaphore> s;
+	synchronization::signal<std::binary_semaphore> signal;
 
-	ASSERT_TRUE(s.wait_for(0ms, []()
+	ASSERT_TRUE(signal.wait_for(0ms, []()
 		{
 			return true;
 		}));
 
-	ASSERT_FALSE(s.wait_for(0ms));
+	ASSERT_FALSE(signal.wait_for(0ms));
 
-	s.signalize();
-	ASSERT_TRUE(s.wait_for(0ms));
+	signal.signalize();
+	ASSERT_TRUE(signal.wait_for(0ms));
 }
 
-TEST_F(test_signal, WaitUntilPredicate_ConditionVariable)
+TEST_F(test_signal, WaitUntilPredicateConditionVariable)
 {
-	synchronization::signal<std::condition_variable_any> s;
-	std::unique_lock<std::mutex> mtxQueueLock(m_conditionMtx);
+	synchronization::signal<std::condition_variable_any> signal;
+	std::unique_lock<std::mutex> lock(_condition_mutex);
 
-	ASSERT_TRUE(s.wait_until(mtxQueueLock, std::chrono::steady_clock::now(), []()
+	ASSERT_TRUE(signal.wait_until(lock, std::chrono::steady_clock::now(), []()
 		{
 			return true;
 		}));
 
-	ASSERT_FALSE(s.wait_until(mtxQueueLock, std::chrono::steady_clock::now()));
+	ASSERT_FALSE(signal.wait_until(lock, std::chrono::steady_clock::now()));
 
-	s.signalize();
-	ASSERT_TRUE(s.wait_until(mtxQueueLock, std::chrono::steady_clock::now()));
+	signal.signalize();
+	ASSERT_TRUE(signal.wait_until(lock, std::chrono::steady_clock::now()));
 }
 
-TEST_F(test_signal, WaitUntilPredicate_Semaphore)
+TEST_F(test_signal, WaitUntilPredicateSemaphore)
 {
-	synchronization::signal<std::binary_semaphore> s;
+	synchronization::signal<std::binary_semaphore> signal;
 
-	ASSERT_TRUE(s.wait_until(std::chrono::steady_clock::now(), []()
+	ASSERT_TRUE(signal.wait_until(std::chrono::steady_clock::now(), []()
 		{
 			return true;
 		}));
 
-	ASSERT_FALSE(s.wait_until(std::chrono::steady_clock::now()));
+	ASSERT_FALSE(signal.wait_until(std::chrono::steady_clock::now()));
 
-	s.signalize();
-	ASSERT_TRUE(s.wait_until(std::chrono::steady_clock::now()));
+	signal.signalize();
+	ASSERT_TRUE(signal.wait_until(std::chrono::steady_clock::now()));
 }
 
-TEST_F(test_signal, NoLostWakeup_ConditionVariable)
+TEST_F(test_signal, NoLostWakeupConditionVariable)
 {
-	auto runRounds = [](auto& s, std::mutex& mtx)
+	auto run_rounds = [](auto& signal, std::mutex& mutex)
 	{
 		for (int round = 0; round < 20000; round++)
 		{
 			auto waiter = std::async(std::launch::async, [&]()
 				{
-					std::unique_lock<std::mutex> lock(mtx);
-					s.wait(lock);
+					std::unique_lock<std::mutex> lock(mutex);
+					signal.wait(lock);
 				});
 
-			s.signalize();
+			signal.signalize();
 			if (waiter.wait_for(5s) != std::future_status::ready)
 			{
-				s.signalize();
+				signal.signalize();
 				return false;
 			}
 		}
 		return true;
 	};
 
-	synchronization::signal<std::condition_variable_any> anySignal;
-	ASSERT_TRUE(runRounds(anySignal, m_conditionMtx));
+	synchronization::signal<std::condition_variable_any> any_signal;
+	ASSERT_TRUE(run_rounds(any_signal, _condition_mutex));
 
-	synchronization::signal<std::condition_variable> plainSignal;
-	ASSERT_TRUE(runRounds(plainSignal, m_conditionMtx));
+	synchronization::signal<std::condition_variable> plain_signal;
+	ASSERT_TRUE(run_rounds(plain_signal, _condition_mutex));
 }
 
-TEST_F(test_signal, SignalizeTwice_Semaphore)
+TEST_F(test_signal, SignalizeTwiceSemaphore)
 {
-	synchronization::signal<std::binary_semaphore> s;
-	s.signalize();
-	s.signalize();
+	synchronization::signal<std::binary_semaphore> signal;
+	signal.signalize();
+	signal.signalize();
 
-	s.wait();
-	ASSERT_FALSE(s.wait_for(10ms));
+	signal.wait();
+	ASSERT_FALSE(signal.wait_for(10ms));
 }
 
-TEST_F(test_signal, ManualResetDoesNotReleaseWaiter_ConditionVariable)
+TEST_F(test_signal, ManualResetDoesNotReleaseWaiterConditionVariable)
 {
-	synchronization::signal<std::condition_variable_any, true> s;
+	synchronization::signal<std::condition_variable_any, true> signal;
 	std::atomic<bool> waiting = false;
 	auto task = std::async(std::launch::async, [&]()
 		{
-			std::unique_lock<std::mutex> lock(m_conditionMtx);
+			std::unique_lock<std::mutex> lock(_condition_mutex);
 			waiting = true;
-			return s.wait_for(lock, 200ms);
+			return signal.wait_for(lock, 200ms);
 		});
 
 	while (!waiting)
 		std::this_thread::yield();
 
 	{
-		std::lock_guard<std::mutex> lock(m_conditionMtx);
+		std::lock_guard<std::mutex> lock(_condition_mutex);
 	}
 
-	s.reset();
+	signal.reset();
 	ASSERT_FALSE(task.get());
 }
 
-TEST_F(test_signal, ManualResetSignalizeThenResetReleasesWaiter_ConditionVariable)
+TEST_F(test_signal, ManualResetSignalizeThenResetReleasesWaiterConditionVariable)
 {
-	synchronization::signal<std::condition_variable_any, true> s;
+	synchronization::signal<std::condition_variable_any, true> signal;
 	std::atomic<bool> waiting = false;
 	auto task = std::async(std::launch::async, [&]()
 		{
-			std::unique_lock<std::mutex> lock(m_conditionMtx);
+			std::unique_lock<std::mutex> lock(_condition_mutex);
 			waiting = true;
-			s.wait(lock);
+			signal.wait(lock);
 		});
 
 	while (!waiting)
 		std::this_thread::yield();
 
 	{
-		std::lock_guard<std::mutex> lock(m_conditionMtx);
+		std::lock_guard<std::mutex> lock(_condition_mutex);
 	}
 
-	s.signalize();
-	s.reset();
+	signal.signalize();
+	signal.reset();
 
 	const auto status = task.wait_for(5s);
 	if (status != std::future_status::ready)
-		s.signalize();
+		signal.signalize();
 
 	ASSERT_EQ(std::future_status::ready, status);
 }
 
-TEST_F(test_signal, LvaluePredicateIsNotMoved_ConditionVariable)
+TEST_F(test_signal, LvaluePredicateIsNotMovedConditionVariable)
 {
-	synchronization::signal<std::condition_variable_any> s;
-	std::unique_lock<std::mutex> lock(m_conditionMtx);
+	synchronization::signal<std::condition_variable_any> signal;
+	std::unique_lock<std::mutex> lock(_condition_mutex);
 	auto expected = "predicate state that does not fit into small string buffer"s;
 	auto predicate = [expected]()
 	{
 		return !expected.empty();
 	};
 
-	s.wait(lock, predicate);
+	signal.wait(lock, predicate);
 	ASSERT_TRUE(predicate());
 }
 

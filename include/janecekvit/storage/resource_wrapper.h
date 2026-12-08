@@ -14,7 +14,14 @@ Purpose:	header file contains RAII pattern
 
 #include "janecekvit/constraints/constraints.h"
 
+#include <exception>
 #include <functional>
+#include <memory>
+#include <string>
+#include <tuple>
+#include <type_traits>
+#include <typeinfo>
+#include <utility>
 
 namespace janecekvit::storage
 {
@@ -52,7 +59,6 @@ public:
 	using accessor = typename std::function<void(_Resource&)>;
 	using const_accessor = typename std::function<void(const _Resource&)>;
 
-public:
 	virtual ~resource_wrapper() noexcept
 	{
 		if (!_resource)
@@ -66,7 +72,7 @@ public:
 		}
 		catch (const std::exception& ex)
 		{
-			if constexpr (!std::is_same_v<_ExceptionCallback, constraints::default_exception_callback>)
+			if constexpr (!is_default_exception_callback<_ExceptionCallback>)
 				_exception_callback(ex);
 		}
 	}
@@ -91,19 +97,19 @@ public:
 	{
 	}
 
-	constexpr resource_wrapper(_Resource&& resource, _ResourceDeleter&& deleter, _ExceptionCallback&& fnExceptionCallback)
+	constexpr resource_wrapper(_Resource&& resource, _ResourceDeleter&& deleter, _ExceptionCallback&& exception_callback)
 		requires(std::is_invocable_v<_ExceptionCallback, const std::exception&>)
-		: _resource(_create_resource(std::move(resource), _ResourceDeleter(deleter), _ExceptionCallback(fnExceptionCallback)))
+		: _resource(_create_resource(std::move(resource), _ResourceDeleter(deleter), _ExceptionCallback(exception_callback)))
 		, _deleter(std::forward<_ResourceDeleter>(deleter))
-		, _exception_callback(std::forward<_ExceptionCallback>(fnExceptionCallback))
+		, _exception_callback(std::forward<_ExceptionCallback>(exception_callback))
 	{
 	}
 
-	constexpr resource_wrapper(const _Resource& resource, _ResourceDeleter&& deleter, _ExceptionCallback&& fnExceptionCallback)
-	requires(std::is_invocable_v<_ExceptionCallback, const std::exception&>)
-	: _resource(_create_resource(resource, _ResourceDeleter(deleter), _ExceptionCallback(fnExceptionCallback)))
-	, _deleter(std::forward<_ResourceDeleter>(deleter))
-	, _exception_callback(std::forward<_ExceptionCallback>(fnExceptionCallback))
+	constexpr resource_wrapper(const _Resource& resource, _ResourceDeleter&& deleter, _ExceptionCallback&& exception_callback)
+		requires(std::is_invocable_v<_ExceptionCallback, const std::exception&>)
+		: _resource(_create_resource(resource, _ResourceDeleter(deleter), _ExceptionCallback(exception_callback)))
+		, _deleter(std::forward<_ResourceDeleter>(deleter))
+		, _exception_callback(std::forward<_ExceptionCallback>(exception_callback))
 	{
 	}
 
@@ -140,6 +146,9 @@ public:
 
 	constexpr resource_wrapper& operator=(resource_wrapper&& other) noexcept
 	{
+		if (this == std::addressof(other))
+			return *this;
+
 		_deleter = std::move(other._deleter);
 		_resource = std::move(other._resource);
 		return *this;
@@ -165,14 +174,14 @@ public:
 		_resource = _create_resource(nullptr, _ResourceDeleter(_deleter), _ExceptionCallback(_exception_callback));
 	}
 
-	constexpr void retrieve(const const_accessor& fnAccess) const
+	constexpr void retrieve(const const_accessor& access) const
 	{
-		fnAccess(*_resource);
+		access(*_resource);
 	}
 
-	constexpr void update(const accessor& fnAccess)
+	constexpr void update(const accessor& access)
 	{
-		fnAccess(*_resource);
+		access(*_resource);
 	}
 
 	[[nodiscard]] constexpr operator const _Resource&() const&
@@ -257,43 +266,36 @@ public:
 
 protected:
 	template <typename _FwdType>
-	[[nodiscard]] constexpr std::shared_ptr<_Resource> _create_resource(_FwdType&& resource, _ResourceDeleter&& deleter, _ExceptionCallback&& exceptionCallback)
+	[[nodiscard]] constexpr std::shared_ptr<_Resource> _create_resource(_FwdType&& resource, _ResourceDeleter&& deleter, _ExceptionCallback&& exception_callback)
 	{
 		return std::shared_ptr<_Resource>(
-			new _Resource(std::forward<_FwdType>(resource)), [stored_deleter = std::move(deleter), stored_callback =  std::forward<_ExceptionCallback>(exceptionCallback)](_Resource* ptr)
+			new _Resource(std::forward<_FwdType>(resource)), [stored_deleter = std::move(deleter), stored_callback = std::forward<_ExceptionCallback>(exception_callback)](_Resource* resource_pointer)
 			{
 				try
 				{
 					if (stored_deleter)
-						stored_deleter(*ptr);
+						stored_deleter(*resource_pointer);
 				}
 				catch (const std::exception& ex)
 				{
 					if constexpr (!is_default_exception_callback<std::remove_cvref_t<decltype(stored_callback)>>)
-					{
 						stored_callback(ex);
-					}
 					else
-					{
-						std::ignore = stored_callback; // avoid unused variable warning
-					}
+						std::ignore = stored_callback;
 				}
 				catch (...)
 				{
 				}
-				delete ptr;
-				ptr = nullptr;
+				delete resource_pointer;
 			});
 	}
 
-protected:
 	void _check_deleter() const
 	{
 		if (!_deleter)
 			throw deleter_missing_exception(typeid(_ResourceDeleter));
 	}
 
-protected:
 	std::shared_ptr<_Resource> _resource{};
 	_ResourceDeleter _deleter{};
 	const _ExceptionCallback _exception_callback{};

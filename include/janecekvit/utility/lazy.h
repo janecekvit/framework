@@ -2,6 +2,11 @@
 
 #include "janecekvit/constraints/constraints.h"
 
+#include <functional>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+
 namespace janecekvit::utility
 {
 /// <summary>
@@ -11,9 +16,10 @@ template <class _Ret, class... _Args>
 class lazy_action final
 {
 public:
-	template <class _F, std::enable_if_t<std::is_invocable_v<_F, _Args...>, int> = 0>
-	lazy_action(_F&& evulator, _Args&&... args)
-		: _evaluator(std::forward<_F>(evulator))
+	template <class _F>
+		requires std::is_invocable_v<_F, _Args...>
+	lazy_action(_F&& evaluator, _Args&&... args)
+		: _evaluator(std::forward<_F>(evaluator))
 		, _arguments(std::forward<_Args>(args)...)
 	{
 	}
@@ -23,7 +29,7 @@ public:
 	/// </summary>
 	template <class... _AltArgs>
 		requires std::is_same_v<std::tuple<_AltArgs...>, std::tuple<_Args...>> && std::is_invocable_v<std::function<_Ret(_Args...)>, _AltArgs...>
-	[[nodiscard]] _Ret operator()(_AltArgs&&... args) const // -> std::invoke_result_t<_F, _Args...>
+	[[nodiscard]] _Ret operator()(_AltArgs&&... args) const
 	{
 		return std::invoke(_evaluator, std::forward<_AltArgs>(args)...);
 	}
@@ -31,7 +37,7 @@ public:
 	/// <summary>
 	/// Calls the callable with the stored arguments.
 	/// </summary>
-	[[nodiscard]] _Ret operator()() const // -> std::invoke_result_t<_F, _Args...>
+	[[nodiscard]] _Ret operator()() const
 	{
 		return std::apply(_evaluator, _arguments);
 	}

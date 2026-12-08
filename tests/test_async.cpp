@@ -1,10 +1,10 @@
 #include "janecekvit/thread/async.h"
 
+#include <atomic>
+#include <exception>
 #include <future>
 #include <gtest/gtest.h>
-#include <iostream>
 #include <stdexcept>
-#include <string>
 
 using namespace janecekvit::thread;
 
@@ -29,13 +29,6 @@ struct throwing_copy_task
 
 class test_async : public ::testing::Test
 {
-protected:
-	void SetUp() override
-	{
-	}
-	void TearDown() override
-	{
-	}
 };
 
 TEST_F(test_async, Create)
@@ -53,9 +46,9 @@ TEST_F(test_async, Create)
 TEST_F(test_async, CreateWithParameter)
 {
 	std::atomic<int> counter = 0;
-	auto result = async::create([&counter](int i)
+	auto result = async::create([&counter](int value)
 		{
-			counter = i;
+			counter = value;
 		},
 		5);
 
@@ -74,9 +67,9 @@ TEST_F(test_async, CreateWithResult)
 
 TEST_F(test_async, CreateWithResultAndParam)
 {
-	auto result = async::create([](int i)
+	auto result = async::create([](int value)
 		{
-			return i;
+			return value;
 		},
 		10);
 	ASSERT_EQ(result.get(), 10);
@@ -84,9 +77,9 @@ TEST_F(test_async, CreateWithResultAndParam)
 
 TEST_F(test_async, CreateWithResultAndTwoParams)
 {
-	auto result = async::create([](int i, int j)
+	auto result = async::create([](int first, int second)
 		{
-			return i + j;
+			return first + second;
 		},
 		10, 15);
 	ASSERT_EQ(result.get(), 25);
@@ -106,7 +99,7 @@ TEST_F(test_async, CreateWithException)
 TEST_F(test_async, CreatePropagatesExceptionFromTaskCopy)
 {
 	throwing_copy_task task;
-	ASSERT_THROW((void) async::create(task), std::runtime_error);
+	ASSERT_THROW(static_cast<void>(async::create(task)), std::runtime_error);
 }
 
 } // namespace framework_tests

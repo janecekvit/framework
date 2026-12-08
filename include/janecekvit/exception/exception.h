@@ -9,9 +9,12 @@
 #include <source_location>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <tuple>
+#include <type_traits>
 
-#if defined(HAS_STD_FORMAT)
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
 #include <format>
 #endif
 
@@ -23,38 +26,38 @@ namespace janecekvit::exception
 class exception : public std::exception
 {
 public:
-#if defined(HAS_STD_FORMAT)
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
 	template <janecekvit::constraints::format_view _Fmt, class... _Args>
-	exception(_Fmt&& format, std::tuple<_Args...> arguments = {}, std::source_location&& srcl = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
+	exception(_Fmt&& format, std::tuple<_Args...> arguments = {}, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
 		: std::exception()
-		, _srcl(std::move(srcl))
+		, _location(std::move(location))
 		, _thread(std::move(thread))
 	{
 		_inner_processing(std::forward<_Fmt>(format), std::move(arguments));
 	}
 
 	template <janecekvit::constraints::format_view _Fmt, class... _Args>
-	exception(std::source_location&& srcl, std::thread::id&& thread, _Fmt&& format, _Args&&... arguments)
-		: exception(std::forward<_Fmt>(format), std::forward_as_tuple(std::forward<_Args>(arguments)...), std::move(srcl), std::move(thread))
+	exception(std::source_location&& location, std::thread::id&& thread, _Fmt&& format, _Args&&... arguments)
+		: exception(std::forward<_Fmt>(format), std::forward_as_tuple(std::forward<_Args>(arguments)...), std::move(location), std::move(thread))
 	{
 	}
 
 #else
 	template <janecekvit::constraints::format_view _Fmt, class... _Args>
-	exception(_Fmt&& message, std::source_location&& srcl = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
+	exception(_Fmt&& message, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
 		: std::exception()
-		, _srcl(std::move(srcl))
+		, _location(std::move(location))
 		, _thread(std::move(thread))
 	{
 		_inner_processing(std::forward<_Fmt>(message));
 	}
 #endif
 
-	exception(std::source_location&& srcl = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
-#if defined(HAS_STD_FORMAT)
-		: exception("", std::tuple<>{}, std::move(srcl), std::move(thread))
+	exception(std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
+		: exception("", std::tuple<>{}, std::move(location), std::move(thread))
 #else
-		: exception("", std::move(srcl), std::move(thread))
+		: exception("", std::move(location), std::move(thread))
 #endif
 	{
 	}
@@ -73,7 +76,7 @@ public:
 
 	[[nodiscard]] const std::source_location& source_location() const noexcept
 	{
-		return _srcl;
+		return _location;
 	}
 
 	[[nodiscard]] const std::thread::id& thread_id() const noexcept
@@ -82,7 +85,7 @@ public:
 	}
 
 private:
-#if defined(HAS_STD_FORMAT)
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
 	template <janecekvit::constraints::format_view _Fmt, class... _Args>
 	void _inner_processing(_Fmt&& format, std::tuple<_Args...>&& arguments)
 	{
@@ -92,26 +95,26 @@ private:
 		{
 			if constexpr (std::is_constructible_v<std::wstring_view, _Fmt>)
 			{
-				std::wstring errorWide = std::apply([&format](auto&&... args)
+				const std::wstring wide_error = std::apply([&format](auto&&... format_arguments)
 					{
-						return std::vformat(format, std::make_wformat_args(args...));
+						return std::vformat(format, std::make_wformat_args(format_arguments...));
 					},
-					std::forward<decltype(arguments)>(arguments));
-				_error += utility::conversions::to_string(errorWide);
+					std::move(arguments));
+				_error += utility::conversions::to_string(wide_error);
 			}
 			else
 			{
-				_error += std::apply([&format](auto&&... args)
+				_error += std::apply([&format](auto&&... format_arguments)
 					{
-						return std::vformat(format, std::make_format_args(args...));
+						return std::vformat(format, std::make_format_args(format_arguments...));
 					},
-					std::forward<decltype(arguments)>(arguments));
+					std::move(arguments));
 			}
 		}
-		catch (const std::exception& ex)
+		catch (const std::exception& format_error)
 		{
-			using namespace std::string_literals;
-			_error += "Unexpected exception: "s + ex.what();
+			_error += "Unexpected exception: ";
+			_error += format_error.what();
 		}
 	}
 #else
@@ -131,10 +134,10 @@ private:
 				_error += message;
 			}
 		}
-		catch (const std::exception& ex)
+		catch (const std::exception& conversion_error)
 		{
-			using namespace std::string_literals;
-			_error += "Unexpected exception: "s + ex.what();
+			_error += "Unexpected exception: ";
+			_error += conversion_error.what();
 		}
 	}
 #endif
@@ -142,29 +145,29 @@ private:
 private:
 	std::string _format_source_location() const
 	{
-#if defined(HAS_STD_FORMAT)
-		return std::format("File: {}({}:{}) '{}'. ", _srcl.file_name(), _srcl.line(), _srcl.column(), _srcl.function_name());
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
+		return std::format("File: {}({}:{}) '{}'. ", _location.file_name(), _location.line(), _location.column(), _location.function_name());
 #else
-		std::ostringstream oss;
-		oss << "File: " << _srcl.file_name() << "(" << _srcl.line() << ":" << _srcl.column() << ") '" << _srcl.function_name() << "'. ";
-		return oss.str();
+		std::ostringstream stream;
+		stream << "File: " << _location.file_name() << "(" << _location.line() << ":" << _location.column() << ") '" << _location.function_name() << "'. ";
+		return stream.str();
 #endif
 	}
 
 	std::string _format_thread() const
 	{
-#if defined(HAS_STD_FORMAT) && defined(__cpp_lib_formatters)
+#if defined(JANECEKVIT_HAS_STD_FORMAT) && defined(__cpp_lib_formatters)
 		return std::format("Thread: {}. ", _thread);
 #else
-		std::ostringstream oss;
-		oss << "Thread: " << _thread << ". ";
-		return oss.str();
+		std::ostringstream stream;
+		stream << "Thread: " << _thread << ". ";
+		return stream.str();
 #endif
 	}
 
 private:
 	std::string _error;
-	std::source_location _srcl;
+	std::source_location _location;
 	std::thread::id _thread;
 };
 
@@ -175,15 +178,15 @@ template <class _Exception, janecekvit::constraints::format_view _Fmt, class... 
 class throw_exception
 {
 public:
-#if defined(HAS_STD_FORMAT)
-	constexpr throw_exception(_Fmt&& format = {}, _Args&&... arguments, std::source_location&& srcl = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
+	constexpr throw_exception(_Fmt&& format = {}, _Args&&... arguments, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
 	{
-		throw _Exception(std::move(format), std::forward_as_tuple(arguments...), std::move(srcl), std::move(thread));
+		throw _Exception(std::move(format), std::forward_as_tuple(arguments...), std::move(location), std::move(thread));
 	}
 #else
-	constexpr throw_exception(_Fmt&& message, std::source_location&& srcl = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
+	constexpr throw_exception(_Fmt&& message, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
 	{
-		throw _Exception(std::move(message), std::move(srcl), std::move(thread));
+		throw _Exception(std::move(message), std::move(location), std::move(thread));
 	}
 #endif
 };

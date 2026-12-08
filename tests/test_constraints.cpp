@@ -1,137 +1,67 @@
-#include "janecekvit/memory/cloneable.h"
-#include "janecekvit/storage/heterogeneous_container.h"
-#include "janecekvit/synchronization/concurrent.h"
-#include "janecekvit/utility/container.h"
+#include "janecekvit/constraints/constraints.h"
 
-#include <future>
+#include <cstddef>
 #include <gtest/gtest.h>
-#include <iostream>
+#include <iterator>
+#include <list>
 #include <map>
-#include <ranges>
+#include <memory>
+#include <set>
 #include <string>
-#include <thread>
-#if _WIN32 || _WIN64
-#if _WIN64
-#define ENVIRONMENT_64
-#else
-#define ENVIRONMENT_32
-#endif
-#endif
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 using namespace janecekvit;
-using namespace std::string_literals;
-struct impl : public virtual memory::cloneable<impl>
-{
-	std::unique_ptr<impl> clone() const override
-	{
-		return std::make_unique<impl>(*this);
-	}
-};
-class Ports
-{
-public:
-	unsigned int uSourcePort, uDestinationPort;
-	Ports(unsigned int uSPort, unsigned int uDPort)
-		: uSourcePort(uSPort)
-		, uDestinationPort(uDPort)
-	{
-		m_mapINT.emplace(uSPort, uDPort);
-	}
-	void Compute() const
-	{
-		utility::execute_on_container(m_mapINT, 5, [](auto& oResult)
-			{
-				return oResult;
-			});
-	}
-
-private:
-	std::unordered_map<int, int> m_mapINT;
-};
-struct PortsCmp
-{
-	size_t operator()(const Ports& x) const
-	{
-		return (std::hash<int>()(x.uSourcePort) ^ std::hash<int>()(x.uDestinationPort));
-	}
-	bool operator()(const Ports& a, const Ports& b) const
-	{
-		return a.uSourcePort == b.uSourcePort && a.uDestinationPort == b.uDestinationPort;
-	}
-};
 
 namespace framework_tests
 {
 class test_constraints : public ::testing::Test
 {
-protected:
-	void SetUp() override
-	{
-	}
-	void TearDown() override
-	{
-	}
 };
 
 TEST_F(test_constraints, TestContainerTraitsSTL)
 {
-	std::vector<int> vec;
-	std::list<int> list;
-	std::set<std::string> set;
-	std::map<int, std::string> map;
-	std::unordered_set<int> uset;
-	std::unordered_map<std::string, int> umap;
+	using int_string_map = std::map<int, std::string>;
+	using string_int_map = std::unordered_map<std::string, int>;
 
-	ASSERT_EQ(constraints::is_container_v<decltype(vec)>, true);
-	ASSERT_EQ(constraints::is_container_v<decltype(list)>, true);
-	ASSERT_EQ(constraints::is_container_v<decltype(set)>, true);
-	ASSERT_EQ(constraints::is_container_v<decltype(map)>, true);
-	ASSERT_EQ(constraints::is_container_v<decltype(uset)>, true);
-	ASSERT_EQ(constraints::is_container_v<decltype(umap)>, true);
+	ASSERT_TRUE(constraints::is_container_v<std::vector<int>>);
+	ASSERT_TRUE(constraints::is_container_v<std::list<int>>);
+	ASSERT_TRUE(constraints::is_container_v<std::set<std::string>>);
+	ASSERT_TRUE(constraints::is_container_v<int_string_map>);
+	ASSERT_TRUE(constraints::is_container_v<std::unordered_set<int>>);
+	ASSERT_TRUE(constraints::is_container_v<string_int_map>);
 }
 
 TEST_F(test_constraints, TestContainerTraits)
 {
-	struct WithoutEnd
+	struct without_end
 	{
 		int* begin()
 		{
 			return nullptr;
 		}
 
-		size_t size()
+		std::size_t size()
 		{
 			return 0;
 		}
 	};
 
-	struct WithoutBegin
+	struct without_begin
 	{
 		int* end()
 		{
 			return nullptr;
 		}
 
-		size_t size()
+		std::size_t size()
 		{
 			return 0;
 		}
 	};
 
-	struct WithoutSize
-	{
-		int* begin()
-		{
-			return nullptr;
-		}
-
-		int* end()
-		{
-			return nullptr;
-		}
-	};
-
-	struct MyContainer
+	struct without_size
 	{
 		int* begin()
 		{
@@ -142,30 +72,37 @@ TEST_F(test_constraints, TestContainerTraits)
 		{
 			return nullptr;
 		}
+	};
 
-		size_t size()
+	struct custom_container
+	{
+		int* begin()
+		{
+			return nullptr;
+		}
+
+		int* end()
+		{
+			return nullptr;
+		}
+
+		std::size_t size()
 		{
 			return 0;
 		}
 	};
 
-	int a;
-	std::string b;
-	WithoutEnd c;
-	WithoutBegin d;
-	WithoutSize e;
-	MyContainer f;
-	ASSERT_EQ(constraints::is_container_v<decltype(a)>, false);
-	ASSERT_EQ(constraints::is_container_v<decltype(b)>, true);
-	ASSERT_EQ(constraints::is_container_v<decltype(c)>, false);
-	ASSERT_EQ(constraints::is_container_v<decltype(d)>, false);
-	ASSERT_EQ(constraints::is_container_v<decltype(e)>, false);
-	ASSERT_EQ(constraints::is_container_v<decltype(f)>, true);
+	ASSERT_FALSE(constraints::is_container_v<int>);
+	ASSERT_TRUE(constraints::is_container_v<std::string>);
+	ASSERT_FALSE(constraints::is_container_v<without_end>);
+	ASSERT_FALSE(constraints::is_container_v<without_begin>);
+	ASSERT_FALSE(constraints::is_container_v<without_size>);
+	ASSERT_TRUE(constraints::is_container_v<custom_container>);
 }
 
 TEST_F(test_constraints, TestTraitsEdgeCases)
 {
-	struct IntDeleter
+	struct int_deleter
 	{
 		void operator()(int* value) const
 		{
@@ -173,7 +110,7 @@ TEST_F(test_constraints, TestTraitsEdgeCases)
 		}
 	};
 
-	static_assert(constraints::is_unique_ptr_v<std::unique_ptr<int, IntDeleter>>);
+	static_assert(constraints::is_unique_ptr_v<std::unique_ptr<int, int_deleter>>);
 	static_assert(constraints::is_iterator_v<std::back_insert_iterator<std::vector<int>>>);
 	static_assert(constraints::is_iterator_v<std::vector<int>::iterator>);
 	static_assert(!constraints::is_iterator_v<int>);

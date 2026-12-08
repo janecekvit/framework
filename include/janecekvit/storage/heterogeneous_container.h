@@ -5,14 +5,22 @@
 #include "janecekvit/synchronization/concurrent.h"
 
 #include <any>
+#include <cstddef>
 #include <functional>
+#include <iterator>
 #include <list>
 #include <memory>
+#include <source_location>
 #include <stdexcept>
+#include <string>
+#include <thread>
 #include <tuple>
 #include <type_traits>
+#include <typeinfo>
 #include <unordered_map>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace janecekvit::storage
 {
@@ -39,18 +47,18 @@ public:
 	class bad_access : public exception::exception
 	{
 	public:
-		bad_access(const std::type_info& type_info, const std::string& error, std::source_location&& srcl = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
-#if defined(HAS_STD_FORMAT)
-			: exception::exception(std::move(srcl), std::move(thread), "heterogeneous_container: {} with type: {}", error, type_info.name())
+		bad_access(const std::type_info& type_info, const std::string& error, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
+			: exception::exception(std::move(location), std::move(thread), "heterogeneous_container: {} with type: {}", error, type_info.name())
 #else
-			: exception::exception("heterogeneous_container: " + error + " with type: " + type_info.name(), std::move(srcl), std::move(thread))
+			: exception::exception("heterogeneous_container: " + error + " with type: " + type_info.name(), std::move(location), std::move(thread))
 #endif
 			, _type_info(type_info)
 		{
 		}
 
-		bad_access(const std::type_info& type_info, const std::exception& ex, std::source_location&& srcl = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
-			: bad_access(type_info, std::string(ex.what()), std::move(srcl), std::move(thread))
+		bad_access(const std::type_info& type_info, const std::exception& ex, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
+			: bad_access(type_info, std::string(ex.what()), std::move(location), std::move(thread))
 		{
 		}
 
@@ -80,16 +88,18 @@ public:
 		{
 		}
 
-		template <typename _T, std::enable_if_t<is_known_type<std::decay_t<_T>>, int> = 0>
+		template <typename _T>
+			requires is_known_type<std::decay_t<_T>>
 		item(_T&& value)
-			: _key(TypeKey<std::decay_t<_T>>())
+			: _key(_type_key<std::decay_t<_T>>())
 			, _value(std::in_place_type<known_types>, std::in_place_type<std::decay_t<_T>>, std::forward<_T>(value))
 		{
 		}
 
-		template <typename _T, std::enable_if_t<!is_known_type<std::decay_t<_T>>, int> = 0>
+		template <typename _T>
+			requires(!is_known_type<std::decay_t<_T>>)
 		item(_T&& value)
-			: _key(TypeKey<std::decay_t<_T>>())
+			: _key(_type_key<std::decay_t<_T>>())
 			, _value(std::in_place_type<std::any>, std::in_place_type<std::decay_t<_T>>, std::forward<_T>(value))
 		{
 		}
@@ -97,7 +107,7 @@ public:
 		template <typename _T>
 		[[nodiscard]] constexpr bool is_type() const
 		{
-			return TypeKey<_T>() == _key;
+			return _type_key<_T>() == _key;
 		}
 
 		template <typename _T>
@@ -190,7 +200,7 @@ public:
 	private:
 		container_iterator _map_it;
 		container_iterator _map_end;
-		size_t _vector_index;
+		size_t _vector_index = 0;
 	};
 
 	class iterator : public base_iterator<false>
@@ -247,23 +257,22 @@ public:
 	template <class _T>
 	constexpr void reserve(size_t capacity)
 	{
-		_values[TypeKey<_T>()].reserve(capacity);
+		_values[_type_key<_T>()].reserve(capacity);
 	}
 
-public:
 	template <class _T = void>
 	[[nodiscard]] constexpr size_t size() const noexcept
 	{
 		if constexpr (!std::is_same_v<_T, void>)
 		{
-			auto it = _values.find(TypeKey<_T>());
-			return (it != _values.end()) ? it->second.size() : 0;
+			auto storage = _values.find(_type_key<_T>());
+			return (storage != _values.end()) ? storage->second.size() : 0;
 		}
 		else
 		{
 			size_t total = 0;
-			for (const auto& [key, vec] : _values)
-				total += vec.size();
+			for (const auto& [key, items] : _values)
+				total += items.size();
 			return total;
 		}
 	}
@@ -332,48 +341,48 @@ public:
 		requires std::is_invocable_r_v<std::invoke_result_t<_Func, _Args...>, _Func, _Args...>
 	constexpr decltype(auto) call_first(_Args&&... args) const
 	{
-		auto&& oFunc = first<_Func>();
-		return std::invoke(oFunc, std::forward<_Args>(args)...);
+		auto&& function = first<_Func>();
+		return std::invoke(function, std::forward<_Args>(args)...);
 	}
 
 	template <class _Func, class... _Args>
 		requires std::is_invocable_r_v<std::invoke_result_t<_Func, _Args...>, _Func, _Args...>
 	constexpr decltype(auto) call(size_t position, _Args&&... args) const
 	{
-		auto&& oFunc = get<_Func>(position);
-		return std::invoke(oFunc, std::forward<_Args>(args)...);
+		auto&& function = get<_Func>(position);
+		return std::invoke(function, std::forward<_Args>(args)...);
 	}
 
 	template <class _Func, class... _Args>
 		requires std::is_invocable_r_v<std::invoke_result_t<_Func, _Args...>, _Func, _Args...>
 	constexpr decltype(auto) call_all(_Args&&... args) const
 	{
-		using RetType = std::invoke_result_t<_Func, _Args...>;
+		using result_type = std::invoke_result_t<_Func, _Args...>;
 		const auto& functions = _get_storage_by_find<_Func>();
-		size_t index = 0;
-		auto invoke = [&](const item& element) -> RetType
+		size_t invoked = 0;
+		auto invoke = [&](const item& element) -> result_type
 		{
-			const auto& func = _get_item<_Func>(element);
-			if (++index == functions.size())
-				return std::invoke(func, std::forward<_Args>(args)...);
+			const auto& function = _get_item<_Func>(element);
+			if (++invoked == functions.size())
+				return std::invoke(function, std::forward<_Args>(args)...);
 
 			if constexpr (std::is_invocable_v<const _Func&, std::remove_reference_t<_Args>&...>)
-				return std::invoke(func, args...);
+				return std::invoke(function, args...);
 			else
-				return std::invoke(func, _forward_copy<_Args>(args)...);
+				return std::invoke(function, _forward_copy<_Args>(args)...);
 		};
 
-		if constexpr (std::is_void_v<RetType>)
+		if constexpr (std::is_void_v<result_type>)
 		{
-			for (auto&& func : functions)
-				invoke(func);
+			for (auto&& element : functions)
+				invoke(element);
 		}
 		else
 		{
-			std::list<RetType> oList = {};
-			for (auto&& func : functions)
-				oList.emplace_back(invoke(func));
-			return oList;
+			std::list<result_type> results = {};
+			for (auto&& element : functions)
+				results.emplace_back(invoke(element));
+			return results;
 		}
 	}
 
@@ -413,23 +422,23 @@ private:
 	{
 		auto process = [&](auto&& value)
 		{
-			using _T = std::decay_t<decltype(value)>;
-			if constexpr (constraints::is_tuple_v<_T>)
+			using argument_type = std::decay_t<decltype(value)>;
+			if constexpr (constraints::is_tuple_v<argument_type>)
 			{
-				std::apply([&](auto&&... tupleArgs)
+				std::apply([&](auto&&... tuple_args)
 					{
-						_insert(std::forward<decltype(tupleArgs)>(tupleArgs)...);
+						_insert(std::forward<decltype(tuple_args)>(tuple_args)...);
 					},
 					std::forward<decltype(value)>(value));
 			}
-			else if constexpr (constraints::is_initializer_list_v<_T>)
+			else if constexpr (constraints::is_initializer_list_v<argument_type>)
 			{
 				for (auto&& element : value)
 					_insert(std::forward<decltype(element)>(element));
 			}
 			else
 			{
-				_values[TypeKey<_T>()].emplace_back(std::forward<decltype(value)>(value));
+				_values[_type_key<argument_type>()].emplace_back(std::forward<decltype(value)>(value));
 			}
 		};
 
@@ -448,10 +457,10 @@ private:
 	template <class _T, bool _IsConst>
 	[[nodiscard]] constexpr decltype(auto) _get() const
 	{
-		using _Value = std::conditional_t<_IsConst, const _T, _T>;
-		std::list<std::reference_wrapper<_Value>> values = {};
+		using element_type = std::conditional_t<_IsConst, const _T, _T>;
+		std::list<std::reference_wrapper<element_type>> values = {};
 		for (const auto& element : _get_storage_by_find<_T>())
-			values.emplace_back(const_cast<_Value&>(_get_item<_T>(element)));
+			values.emplace_back(const_cast<element_type&>(_get_item<_T>(element)));
 
 		return values;
 	}
@@ -508,10 +517,10 @@ private:
 	template <typename _T>
 	constexpr const std::vector<item>& _get_storage_by_find() const
 	{
-		auto it = _values.find(TypeKey<_T>());
-		if (it == _values.end())
+		auto storage = _values.find(_type_key<_T>());
+		if (storage == _values.end())
 			throw bad_access(typeid(_T), "Cannot find type in container.");
-		return it->second;
+		return storage->second;
 	}
 
 	template <typename _T>
@@ -520,9 +529,8 @@ private:
 		return const_cast<std::vector<item>&>(std::as_const(*this).template _get_storage_by_find<_T>());
 	}
 
-private:
 	template <typename _T>
-	inline static size_t TypeKey() noexcept
+	static size_t _type_key() noexcept
 	{
 		return typeid(_T).hash_code();
 	}
