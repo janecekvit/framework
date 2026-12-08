@@ -1,0 +1,143 @@
+# janecekvit framework - agent rules
+
+Rules for coding agents and contributors working in this repository. They describe the current state; history belongs to `git log`.
+
+## What the library is
+
+- Header-only C++ library, namespace `janecekvit`, version in `project()` of `CMakeLists.txt`. One CMake target, `framework` (alias `framework::framework`), `INTERFACE`, requires `cxx_std_20` and links `Threads::Threads`.
+- Headers live in `include/janecekvit/<area>/<name>.h`, one area per sub-namespace: `compatibility`, `constraints`, `exception`, `extensions`, `memory`, `storage`, `synchronization`, `thread`, `tracing`, `utility` (`janecekvit::<area>`). `include/janecekvit/framework.h` is the umbrella header and includes every public header.
+- Includes are quoted and rooted at `include/`: `#include "janecekvit/utility/finally.h"`.
+- Supported: C++20 and C++23 on MSVC (VS 2026), GCC 14, Clang 18 and Apple Clang. C++20 gets fallbacks where the standard library lacks a feature, detected by feature-test macros (`compatibility/compiler_support.h`: `JANECEKVIT_HAS_JTHREAD`, `JANECEKVIT_HAS_STD_FORMAT`; `thread/sync_thread_pool.h`: its own `move_only_function` without `__cpp_lib_move_only_function`).
+- Consumers are external projects that are not visible here. A header must compile on its own, warning-free under `/W4 /WX` and `-Wall -Wextra -Wpedantic -Werror -Wshadow`.
+
+## C++ rules
+
+Follow the [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines). The rules below are the ones that change how code here is written.
+
+### Design and resources
+
+- RAII for every resource. Rule of Zero by default; once any copy, move or destructor is declared (defined, `= default` or `= delete`), declare all five (C.21). On an existing public type, adding the missing ones changes behavior (moves start to move), so it is listed like an API change. No owning raw pointer, no naked `new` / `delete` outside low-level internals.
+- Single-argument constructors are `explicit`. Values are always initialized; a scalar member gets an in-class default.
+- `noexcept` only where nothing inside can throw: a move, `swap`, a destructor. A function that allocates, locks a mutex or runs a user callback is not `noexcept`.
+- `[[nodiscard]]` on factories and on functions whose result must not be dropped; `[[deprecated("use X")]]` before a public API changes meaning or goes away.
+- New templates are constrained with concepts (`template <std::invocable _F>`), not SFINAE. An existing `enable_if` template parameter on a public function is part of its signature: convert it only on constructors, otherwise list it as an API change. `if constexpr` over template metaprogramming. `constexpr` whatever can be.
+- No C-style casts, `(void) expr` included: discard a result with `std::ignore = expr;` or `static_cast<void>(expr)`. `reinterpret_cast` only with a stated reason.
+- `final` only where the repo already uses it.
+- Unused parameters are unnamed, never commented out, also in `= delete` declarations and lambdas (`void f(int, const foo&)`).
+- User-defined move assignment guards self-move with `this != std::addressof(other)`; `&other` breaks on types that overload `operator&`.
+- Before writing a helper, search `include/` for one. Duplicated internals are merged into one; variants that behave differently get different names.
+- A header includes what it uses. Removing an include it no longer needs can break consumers that rely on it, so that is an API change.
+- A header never has `using namespace` at file or namespace scope; function scope is fine.
+- Every macro a header defines, even one it `#undef`s again, is `JANECEKVIT_SCREAMING_CASE`. Library code tests `JANECEKVIT_HAS_*`; the unprefixed `HAS_*` aliases exist only for consumers.
+
+### Standard library traps
+
+- `std::string_view` / `std::span` bound to a temporary dangles; never return one into a local or a by-value result.
+- `return local;`, never `return std::move(local);` (blocks NRVO). `std::move` of a `const` object copies.
+- `auto x = m[k];` copies, `auto& x = m[k];` aliases. Bind proxy ranges (`std::vector<bool>`, `views::transform`) with `auto&&`.
+- Iterators: `vector` / `string` insertion may invalidate all of them; node containers keep them. Use `std::erase_if`.
+- `emplace` / `emplace_back` / `try_emplace` over `insert` / `push_back`.
+- `std::chrono` types for every duration, `steady_clock` for intervals.
+
+### Concurrency
+
+- Assume every type is used from several threads. Every piece of shared mutable data has a mutex or is an atomic; declare the mutex next to the data it guards.
+- Locks only through RAII (`std::lock_guard`, `std::scoped_lock`, `std::unique_lock`); `std::scoped_lock` for several mutexes. Never plain `lock()` / `unlock()`.
+- Do not call unknown code (callbacks, virtuals, user functors) under a lock unless running it under the lock is the documented contract (`concurrent` accessors).
+- Never hand out a reference into guarded data that outlives the lock; return values.
+- `std::condition_variable::wait` always with a predicate. A `std::future` from `std::async` blocks in its destructor.
+- `std::atomic` for a single flag or counter, or for values written under a mutex and read lock-free one at a time; any other shared invariant takes a mutex. Prefer `a = x` / `if (a)` over `store` / `load` unless the memory order is a deliberate choice.
+- No `detach()`. A thread owner joins (or stops a `std::jthread`) before the members the thread uses are destroyed; keep the thread as the last member.
+
+### Formatting and source
+
+- `.clang-format` at the root: Allman braces (lambdas too), tabs of width 4, no column limit, `{ 1, 2 }` with inner spaces, `Type* p`, no namespace indentation, access specifiers at column 0. Format only the lines you change.
+- ASCII only in source and comments.
+
+## Naming
+
+STL style, not the C++ Core Guidelines naming examples.
+
+- Types, functions, variables, namespaces and files: `snake_case`.
+- Private and protected data members: `_member`. Private methods: `_private_method()`. Public data members: plain `snake_case`.
+- Protected and public members are API: new ones follow these rules, existing ones keep their names (`lock_information::Location`, `lock_holder_base::_resourceType`).
+- Template parameters: `_Template` (`_T`, `_F`, `_Args`).
+- No `C` / `I` / `S` type prefixes, no `m_`, no PascalCase, no Hungarian prefixes (`p`, `b`, `n`, `sz`).
+- Locals carry descriptive names; a one-letter name only for a loop index.
+
+## Comments
+
+No explanatory comments in code or tests. A comment earns its place only with a fact the code cannot show: an invariant outside the type system, a known quirk, a non-obvious choice. At most two lines.
+
+- Public API gets XML doc comments (`///`), not Doxygen. Every public type has a one- or two-line `<summary>` and nothing more: no `<example>`, `<typeparam>` or `<exception>`. A function gets `<summary>`, `<param>`, `<returns>` only where the name and signature do not say it; a usage fact (a throw, a precedence trap, what a binding copies) goes on the member it concerns. Namespaces and aliases: a one-line `<summary>` or none.
+- `<summary>` tags sit on their own lines, also for a one-line text. A doc comment sits directly above its declaration, never above an `#if`. No HTML entities (`&lt;`); write `<` as is.
+- Nothing on private helpers, trivial code, constructors, overrides, `#include` lines or test bodies.
+- No history ("used to", "previously"), no issue or PR numbers, no dates, no `// ===` banners.
+- `assert(condition && "contract")`, not `assert(condition); // explanation`.
+
+## Tests
+
+GoogleTest only; GMock is disabled and the configure fails if it gets built.
+
+- One file per component: `tests/test_<component>.cpp`, fixture `class test_<component> : public ::testing::Test`, tests as `TEST_F`. Register the file in `TEST_SOURCES` in `CMakeLists.txt`.
+- File layout: includes, then `using namespace` lines, then `namespace framework_tests`. Test helpers go in one anonymous namespace at the top of `framework_tests`, before the fixture.
+- Assertions: `ASSERT_*` (the family this repo uses), one family per test. Comparisons with `ASSERT_EQ` / `ASSERT_NE`, never `ASSERT_TRUE(a == b)`; `ASSERT_TRUE` / `ASSERT_FALSE` only for predicates.
+- New test names: PascalCase without `_` (GoogleTest reserves it), saying what is proven, not narrating.
+- Every test names the defect it catches: if the code under test were wrong, an assertion fails. Every bug fix gets a regression test that fails on the old code - run it against the old code to prove it.
+- One behavior per test. Cases that differ only by input and expectation become one `TEST_P` table.
+- Not worth a test: the standard library, a trivial mapping, pure forwarding, a duplicate of a test through the public API.
+- No empty `SetUp()` / `TearDown()` overrides. State a test installs process-wide (a logging callback, a tracking switch) is restored by an RAII guard or the fixture's `TearDown`, so a failed assertion cannot leak it into later tests. Declare the locals a callback captures before any object whose destructor can call it.
+- Deterministic: wait on a primitive with a 10 s timeout (`std::latch`, `std::promise` / `std::future::wait_for`, condition variable) and assert that it did not time out; never sleep to order threads. No `DISABLED_` or commented-out tests, no machine-dependent `GTEST_SKIP`, no `assert` (the Release run checks nothing).
+- A helper that can fail returns `::testing::AssertionResult`; a helper that asserts itself is called through `ASSERT_NO_FATAL_FAILURE`.
+
+## Public API
+
+- Consumers are external, so zero references in this repo does not make an API unused. Do not delete or rename public API for that reason.
+- Justified API changes (bug fix, safety, performance) are fine; list each one in the summary and the PR.
+- Internal duplicates and helpers added in a change may be merged freely.
+
+## Build and test
+
+CMake 4.2+ is required for the `Visual Studio 18 2026` generator (toolset v145) used by the presets and CI. The one bundled with VS 2026 works: `C:/Program Files/Microsoft Visual Studio/18/Community/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`.
+
+```bash
+cmake --preset cpp23-debug -B out/build/cpp23-debug
+cmake --build out/build/cpp23-debug --config Debug
+out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1
+```
+
+- Run all three presets before declaring done: `cpp23-debug`, `cpp23-release` (`--config Release`), `cpp20-debug`. C++20 exercises the fallbacks.
+- Threaded suites race only under repetition; run them 100 times:
+
+  ```bash
+  out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1 --gtest_repeat=100 --gtest_filter="test_signal.*:test_wait_for_multiple_signals.*:test_lock_owner.*:test_sync_thread_pool.*:test_concurrent.*"
+  ```
+
+- CI builds with GCC 14, Clang 18 and Apple Clang under `-Werror`. Check a test file locally with clang (LLVM in `C:/Program Files/LLVM/bin`, gtest from the configured build):
+
+  ```bash
+  clang++ -std=c++20 -fsyntax-only -Wall -Wextra -Wpedantic -Werror -Iinclude -isystem out/build/cpp23-debug/_deps/googletest-src/googletest/include tests/test_finally.cpp
+  ```
+
+  Repeat with `-std=c++23`.
+- Format only changed lines. `git-clang-format` is a Python script; on Windows its `python3` shebang hits the Microsoft Store alias, so call it through Python:
+
+  ```bash
+  python "C:/Program Files/LLVM/bin/git-clang-format" --diff HEAD -- include tests
+  ```
+
+  Without Python: `clang-format -style=file -i --lines=<first>:<last> <file>` on each changed range.
+- Performance-sensitive changes: compare against `master` with an allocation-counting benchmark outside the repo (MSVC `/O2`, alternating runs, median).
+
+## Consumer view
+
+- Everything except the `framework` target and the install rules sits under `if(PROJECT_IS_TOP_LEVEL)`. A consumer using `add_subdirectory` or FetchContent gets no tests, no global flags and no install rules; `FRAMEWORK_INSTALL` defaults to `PROJECT_IS_TOP_LEVEL`.
+- A new public header goes into `FRAMEWORK_HEADERS` and into `include/janecekvit/framework.h`. `framework_tests` compiles every header of `FRAMEWORK_HEADERS` in its own translation unit (`header_check/` in the build tree), so a header that misses an include fails the build.
+- `tests/package` is a minimal consumer. CI builds it against the installed package (`find_package(framework 2.0)`) and as a subproject (`-DFRAMEWORK_SOURCE_DIR=<checkout>`).
+
+## Workflow
+
+- GitHub only: `github.com/janecekvit/framework`, GitHub Actions is the only CI. Track the work as a GitHub issue; the pull request closes it. The retired Azure DevOps repository (remote `ado` in older clones) gets no pushes and no PRs.
+- Commit messages in English, imperative mood. Commits are signed. No `Co-Authored-By` trailer and no AI attribution in commits, PRs or issues.
+- Leave changes uncommitted for review unless asked to commit.
+- Git stores LF; the working copy is CRLF (`core.autocrlf=true`, `.clang-format` `LineEnding: CRLF`). Never mix line endings in one file.
