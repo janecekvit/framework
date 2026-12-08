@@ -440,6 +440,27 @@ TEST_F(test_lock_owner, TestLoggingCallback)
 	ASSERT_EQ(owner.get_mutex().get(), std::get<1>(logged_events[0]));
 }
 
+TEST_F(test_lock_owner, LockingAddsNoMutexReference)
+{
+	synchronization::lock_tracking_runtime::enable_tracking();
+
+	std::vector<long> use_counts_during_lock;
+	synchronization::lock_owner_runtime<> owner;
+
+	synchronization::lock_tracking_runtime::set_logging_callback(
+		[&use_counts_during_lock, &owner](const synchronization::lock_information&, const void*)
+		{
+			use_counts_during_lock.emplace_back(owner.get_mutex().use_count());
+		});
+
+	{
+		auto lock = owner.exclusive();
+	}
+
+	ASSERT_EQ(1, use_counts_during_lock.size());
+	ASSERT_EQ(1, use_counts_during_lock[0]);
+}
+
 TEST_F(test_lock_owner, TestLoggingCallbackConcurrent)
 {
 	synchronization::lock_tracking_runtime::enable_tracking();
