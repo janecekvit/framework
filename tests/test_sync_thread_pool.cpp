@@ -1,10 +1,11 @@
 #include "janecekvit/thread/sync_thread_pool.h"
 
+#include <atomic>
+#include <exception>
 #include <future>
 #include <gtest/gtest.h>
 #include <list>
 #include <stdexcept>
-#include <string>
 #include <utility>
 
 using namespace janecekvit::thread;
@@ -15,6 +16,7 @@ namespace framework_tests
 {
 namespace
 {
+constexpr size_t thread_size = 4;
 
 struct throwing_copy_task
 {
@@ -37,16 +39,8 @@ struct exposed_pool : sync_thread_pool
 };
 } // namespace
 
-constexpr const size_t thread_size = 4;
 class test_sync_thread_pool : public ::testing::Test
 {
-protected:
-	void SetUp() override
-	{
-	}
-	void TearDown() override
-	{
-	}
 };
 
 TEST_F(test_sync_thread_pool, PoolSize)
@@ -89,7 +83,6 @@ TEST_F(test_sync_thread_pool, AddTask)
 			});
 
 		pool.add_task(std::move(task));
-		std::this_thread::sleep_for(std::chrono::milliseconds(10));
 	}
 	ASSERT_EQ(counter, 1);
 }
@@ -103,7 +96,6 @@ TEST_F(test_sync_thread_pool, AddTaskLambda)
 			{
 				counter++;
 			});
-		std::this_thread::sleep_for(std::chrono::milliseconds(10));
 	}
 	ASSERT_EQ(counter, 1);
 }
@@ -162,12 +154,12 @@ TEST_F(test_sync_thread_pool, AddMultipleTasks)
 	sync_thread_pool pool(thread_size);
 	std::list<std::future<void>> results;
 
-	for (size_t i = 0; i < task_count; i++)
+	for (int i = 0; i < task_count; i++)
 	{
-		results.emplace_back(pool.add_waitable_task(([&]()
+		results.emplace_back(pool.add_waitable_task([&counter]()
 			{
 				counter++;
-			})));
+			}));
 	}
 
 	for (auto& result : results)
@@ -204,7 +196,7 @@ TEST_F(test_sync_thread_pool, AddWaitableTaskPropagatesExceptionFromTaskCopy)
 {
 	sync_thread_pool pool(thread_size);
 	throwing_copy_task task;
-	ASSERT_THROW((void) pool.add_waitable_task(task), std::runtime_error);
+	ASSERT_THROW(static_cast<void>(pool.add_waitable_task(task)), std::runtime_error);
 }
 
 TEST_F(test_sync_thread_pool, AddWorkersMayThrow)

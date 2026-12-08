@@ -1,10 +1,10 @@
 #include "janecekvit/thread/async.h"
 
+#include <atomic>
+#include <exception>
 #include <future>
 #include <gtest/gtest.h>
-#include <iostream>
 #include <stdexcept>
-#include <string>
 
 using namespace janecekvit::thread;
 
@@ -29,13 +29,6 @@ struct throwing_copy_task
 
 class test_async : public ::testing::Test
 {
-protected:
-	void SetUp() override
-	{
-	}
-	void TearDown() override
-	{
-	}
 };
 
 TEST_F(test_async, Create)
@@ -106,7 +99,7 @@ TEST_F(test_async, CreateWithException)
 TEST_F(test_async, CreatePropagatesExceptionFromTaskCopy)
 {
 	throwing_copy_task task;
-	ASSERT_THROW((void) async::create(task), std::runtime_error);
+	ASSERT_THROW(static_cast<void>(async::create(task)), std::runtime_error);
 }
 
 } // namespace framework_tests

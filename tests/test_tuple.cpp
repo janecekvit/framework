@@ -1,5 +1,6 @@
 #include "janecekvit/utility/tuple.h"
 
+#include <cstddef>
 #include <gtest/gtest.h>
 #include <string>
 #include <tuple>
@@ -10,24 +11,16 @@ namespace framework_tests
 {
 class test_tuple : public ::testing::Test
 {
-protected:
-	void SetUp() override
-	{
-	}
-	void TearDown() override
-	{
-	}
 };
 
 TEST_F(test_tuple, TestTupleGenerate)
 {
-	auto callback = [](auto&&... oArgs) -> int
+	auto index_to_int = [](std::size_t index)
 	{
-		auto tt = std::forward_as_tuple(oArgs...);
-		return static_cast<int>(std::get<0>(tt));
+		return static_cast<int>(index);
 	};
-	auto oResultGenerator = utility::tuple::generate<10>(callback);
-	ASSERT_EQ(oResultGenerator, std::make_tuple(0, 1, 2, 3, 4, 5, 6, 7, 8, 9));
+	auto generated = utility::tuple::generate<10>(index_to_int);
+	ASSERT_EQ(generated, std::make_tuple(0, 1, 2, 3, 4, 5, 6, 7, 8, 9));
 }
 
 TEST_F(test_tuple, TestTuplePrint)

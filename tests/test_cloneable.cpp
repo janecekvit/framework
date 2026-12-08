@@ -3,8 +3,11 @@
 #include <gtest/gtest.h>
 
 using namespace janecekvit;
-using namespace std::string_literals;
 
+namespace framework_tests
+{
+namespace
+{
 struct impl : public virtual memory::cloneable<impl>
 {
 	std::unique_ptr<impl> clone() const override
@@ -12,26 +15,18 @@ struct impl : public virtual memory::cloneable<impl>
 		return std::make_unique<impl>(*this);
 	}
 };
+} // namespace
 
-namespace framework_tests
-{
 class test_cloneable : public ::testing::Test
 {
-protected:
-	void SetUp() override
-	{
-	}
-	void TearDown() override
-	{
-	}
 };
 
 TEST_F(test_cloneable, TestCloneable)
 {
-	auto s = std::make_unique<impl>();
-	auto f = s->clone();
-	ASSERT_NE(nullptr, s.get());
-	ASSERT_NE(nullptr, f.get());
-};
+	auto original = std::make_unique<impl>();
+	auto copy = original->clone();
+	ASSERT_NE(nullptr, copy.get());
+	ASSERT_NE(original.get(), copy.get());
+}
 
 } // namespace framework_tests

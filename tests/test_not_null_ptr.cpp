@@ -1,6 +1,10 @@
 #include "janecekvit/memory/not_null_ptr.h"
 
 #include <gtest/gtest.h>
+#include <list>
+#include <memory>
+#include <type_traits>
+#include <vector>
 
 using namespace janecekvit;
 
@@ -21,26 +25,19 @@ struct destruction_counter
 
 class test_not_null_ptr : public ::testing::Test
 {
-protected:
-	void SetUp() override
-	{
-	}
-	void TearDown() override
-	{
-	}
 };
 
 TEST_F(test_not_null_ptr, TestRawPtr)
 {
-	auto intPtr = new int(5);
-	memory::not_null_ptr<int*> ptr(intPtr, memory::owning);
+	auto raw_value = new int(5);
+	memory::not_null_ptr<int*> ptr(raw_value, memory::owning);
 	ASSERT_EQ(*ptr, 5);
 
 	*ptr = 10;
 	ASSERT_EQ(*ptr.get(), 10);
 
-	ASSERT_TRUE(ptr == intPtr);
-	ASSERT_FALSE(ptr == nullptr);
+	ASSERT_EQ(ptr, raw_value);
+	ASSERT_NE(ptr, nullptr);
 
 	constexpr int* null_pointer = nullptr;
 	ASSERT_THROW(memory::not_null_ptr<int*> rejected(null_pointer, memory::owning), std::exception);
@@ -48,33 +45,33 @@ TEST_F(test_not_null_ptr, TestRawPtr)
 
 TEST_F(test_not_null_ptr, TestRawPtrDeallocateManually)
 {
-	auto intPtr = new int(5);
-	memory::not_null_ptr<int*> ptr(intPtr, nullptr);
+	auto raw_value = new int(5);
+	memory::not_null_ptr<int*> ptr(raw_value, nullptr);
 	ASSERT_EQ(*ptr, 5);
 
 	*ptr = 10;
 	ASSERT_EQ(*ptr.get(), 10);
 
-	ASSERT_TRUE(ptr == intPtr);
-	ASSERT_FALSE(ptr == nullptr);
+	ASSERT_EQ(ptr, raw_value);
+	ASSERT_NE(ptr, nullptr);
 
 	constexpr int* null_pointer = nullptr;
 	ASSERT_THROW(memory::not_null_ptr<int*> rejected(null_pointer, memory::non_owning), std::exception);
 
-	delete intPtr;
+	delete raw_value;
 }
 
 TEST_F(test_not_null_ptr, TestSharedPtr)
 {
-	auto intPtr = std::make_shared<std::list<int>>(5);
-	memory::not_null_ptr<std::shared_ptr<std::list<int>>> ptr(intPtr);
+	auto list = std::make_shared<std::list<int>>(5);
+	memory::not_null_ptr<std::shared_ptr<std::list<int>>> ptr(list);
 	ASSERT_EQ((*ptr).size(), 5);
 
 	(*ptr).emplace_back(10);
 	ASSERT_EQ(ptr.get()->size(), 6);
 
 	ASSERT_EQ(ptr->size(), 6);
-	ASSERT_FALSE(ptr == nullptr);
+	ASSERT_NE(ptr, nullptr);
 
 	std::shared_ptr<int> null_pointer = nullptr;
 	ASSERT_THROW(memory::not_null_ptr<std::shared_ptr<int>> rejected(null_pointer), std::exception);
@@ -82,15 +79,15 @@ TEST_F(test_not_null_ptr, TestSharedPtr)
 
 TEST_F(test_not_null_ptr, TestUniquePtr)
 {
-	auto intPtr = std::make_unique<std::list<int>>(5);
-	memory::not_null_ptr<std::unique_ptr<std::list<int>>> ptr(std::move(intPtr));
+	auto list = std::make_unique<std::list<int>>(5);
+	memory::not_null_ptr<std::unique_ptr<std::list<int>>> ptr(std::move(list));
 	ASSERT_EQ((*ptr).size(), 5);
 
 	(*ptr).emplace_back(10);
 	ASSERT_EQ(ptr.get()->size(), 6);
 
 	ASSERT_EQ(ptr->size(), 6);
-	ASSERT_FALSE(ptr == nullptr);
+	ASSERT_NE(ptr, nullptr);
 
 	std::unique_ptr<int> null_pointer = nullptr;
 	ASSERT_THROW(memory::not_null_ptr<std::unique_ptr<int>> rejected(std::move(null_pointer)), std::exception);
@@ -169,8 +166,8 @@ TEST_F(test_not_null_ptr, TestComparison)
 	auto second = first;
 	auto third = memory::make_not_null_ptr<std::shared_ptr<int>>(1);
 
-	ASSERT_TRUE(first == second);
-	ASSERT_FALSE(first == third);
+	ASSERT_EQ(first, second);
+	ASSERT_NE(first, third);
 	ASSERT_TRUE(first < third || third < first);
 }
 

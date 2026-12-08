@@ -1,197 +1,183 @@
-#include "janecekvit/memory/cloneable.h"
-#include "janecekvit/storage/heterogeneous_container.h"
-#include "janecekvit/synchronization/concurrent.h"
 #include "janecekvit/utility/property.h"
 
 #include <cstddef>
 #include <gtest/gtest.h>
-#include <iostream>
-#include <string>
-#include <thread>
-#if _WIN32 || _WIN64
-#if _WIN64
-#define ENVIRONMENT_64
-#else
-#define ENVIRONMENT_32
-#endif
-#endif
+#include <iterator>
+#include <memory>
+#include <utility>
+#include <vector>
 
 using namespace janecekvit;
-using namespace std::string_literals;
-
-struct SimpleValue
-{
-	SimpleValue(int val)
-		: Value()
-	{
-		// reserve + push_back: vector(count) here trips a GCC 14 -Warray-bounds false positive in Release.
-		Value.reserve(val);
-		for (int i = 0; i < val; ++i) {
-			Value.push_back(i);  // Explicit element insertion
-		}
-	}
-
-	std::vector<int> Value;
-};
-
-struct PropertyHolder
-{
-	utility::property<SimpleValue, PropertyHolder, PropertyHolder> Value;
-
-	PropertyHolder()
-		: Value(0)
-	{
-	}
-
-	PropertyHolder(const SimpleValue& value)
-		: Value(value)
-	{
-	}
-
-	PropertyHolder(SimpleValue&& value)
-		: Value(std::move(value))
-	{
-	}
-
-	PropertyHolder(const utility::property<SimpleValue, PropertyHolder, PropertyHolder>& value)
-		: Value(value)
-	{
-	}
-
-	PropertyHolder(utility::property<SimpleValue, PropertyHolder, PropertyHolder>&& value)
-		: Value(std::move(value))
-	{
-	}
-
-	PropertyHolder& operator=(const SimpleValue& value)
-	{
-		Value = value;
-		return *this;
-	}
-
-	PropertyHolder& operator=(SimpleValue&& value)
-	{
-		Value = std::move(value);
-		return *this;
-	}
-
-	SimpleValue* operator->()
-	{
-		return Value.operator->();
-	}
-
-	const SimpleValue* operator->() const
-	{
-		return Value.operator->();
-	}
-
-	bool CheckValue(const SimpleValue& value) const
-	{
-		return value.Value == Value->Value;
-	}
-};
 
 namespace framework_tests
 {
+namespace
+{
+struct simple_value
+{
+	explicit simple_value(int count)
+	{
+		// reserve + push_back: vector(count) here trips a GCC 14 -Warray-bounds false positive in Release.
+		values.reserve(static_cast<std::size_t>(count));
+		for (int index = 0; index < count; ++index)
+			values.push_back(index);
+	}
+
+	std::vector<int> values;
+};
+
+struct property_holder
+{
+	using value_property = utility::property<simple_value, property_holder, property_holder>;
+
+	value_property value;
+
+	property_holder()
+		: value(0)
+	{
+	}
+
+	explicit property_holder(const simple_value& source)
+		: value(source)
+	{
+	}
+
+	explicit property_holder(simple_value&& source)
+		: value(std::move(source))
+	{
+	}
+
+	explicit property_holder(const value_property& source)
+		: value(source)
+	{
+	}
+
+	explicit property_holder(value_property&& source)
+		: value(std::move(source))
+	{
+	}
+
+	property_holder& operator=(const simple_value& source)
+	{
+		value = source;
+		return *this;
+	}
+
+	property_holder& operator=(simple_value&& source)
+	{
+		value = std::move(source);
+		return *this;
+	}
+
+	simple_value* operator->()
+	{
+		return value.operator->();
+	}
+
+	const simple_value* operator->() const
+	{
+		return value.operator->();
+	}
+
+	bool holds(const simple_value& expected) const
+	{
+		return expected.values == value->values;
+	}
+};
+} // namespace
+
 class test_property : public ::testing::Test
 {
-protected:
-	void SetUp() override
-	{
-	}
-	void TearDown() override
-	{
-	}
 };
 
 TEST_F(test_property, TestPropertyConstruction)
 {
-	SimpleValue intHolder(5);
-	const SimpleValue intHolderConst(10);
-	SimpleValue intHolderMove(15);
+	simple_value source(5);
+	const simple_value const_source(10);
+	simple_value moved_source(15);
 
-	utility::property<SimpleValue> value(intHolder);
-	ASSERT_EQ(value->Value.size(), size_t(5));
+	utility::property<simple_value> value(source);
+	ASSERT_EQ(value->values.size(), std::size_t{ 5 });
 
-	const utility::property<SimpleValue> valueConst(intHolderConst);
-	ASSERT_EQ(valueConst->Value.size(), size_t(10));
+	const utility::property<simple_value> const_value(const_source);
+	ASSERT_EQ(const_value->values.size(), std::size_t{ 10 });
 
-	utility::property<SimpleValue> valueMove(std::move(intHolderMove));
-	ASSERT_EQ(valueMove->Value.size(), size_t(15));
+	utility::property<simple_value> moved_value(std::move(moved_source));
+	ASSERT_EQ(moved_value->values.size(), std::size_t{ 15 });
 
-	utility::property<SimpleValue> valueByProperty(value);
-	ASSERT_EQ(valueByProperty->Value.size(), size_t(5));
+	utility::property<simple_value> copied_property(value);
+	ASSERT_EQ(copied_property->values.size(), std::size_t{ 5 });
 
-	utility::property<SimpleValue> valueByPropertyConst(valueConst);
-	ASSERT_EQ(valueByPropertyConst->Value.size(), size_t(10));
+	utility::property<simple_value> copied_const_property(const_value);
+	ASSERT_EQ(copied_const_property->values.size(), std::size_t{ 10 });
 
-	utility::property<SimpleValue> valueByPropertyMove(std::move(valueMove));
-	ASSERT_EQ(valueByPropertyMove->Value.size(), size_t(15));
+	utility::property<simple_value> moved_property(std::move(moved_value));
+	ASSERT_EQ(moved_property->values.size(), std::size_t{ 15 });
 }
 
 TEST_F(test_property, TestPropertyConstructionPrivate)
 {
-	SimpleValue intHolder(5);
-	const SimpleValue intHolderConst(10);
-	SimpleValue intHolderMove(15);
+	simple_value source(5);
+	const simple_value const_source(10);
+	simple_value moved_source(15);
 
-	PropertyHolder value(intHolder);
-	ASSERT_TRUE(value.CheckValue(5));
+	property_holder value(source);
+	ASSERT_TRUE(value.holds(simple_value(5)));
 
-	PropertyHolder valueConst(intHolderConst);
-	ASSERT_TRUE(valueConst.CheckValue(10));
+	property_holder const_value(const_source);
+	ASSERT_TRUE(const_value.holds(simple_value(10)));
 
-	PropertyHolder valueMove(std::move(intHolderMove));
-	ASSERT_TRUE(valueMove.CheckValue(15));
+	property_holder moved_value(std::move(moved_source));
+	ASSERT_TRUE(moved_value.holds(simple_value(15)));
 
-	PropertyHolder valueByProperty(value);
-	ASSERT_TRUE(valueByProperty.CheckValue(size_t(5)));
+	property_holder copied_holder(value);
+	ASSERT_TRUE(copied_holder.holds(simple_value(5)));
 
-	PropertyHolder valueByPropertyConst(valueConst);
-	ASSERT_TRUE(valueByPropertyConst.CheckValue(size_t(10)));
+	property_holder copied_const_holder(const_value);
+	ASSERT_TRUE(copied_const_holder.holds(simple_value(10)));
 
-	PropertyHolder valueByPropertyMove(std::move(valueMove));
-	ASSERT_TRUE(valueByPropertyMove.CheckValue(size_t(15)));
+	property_holder moved_holder(std::move(moved_value));
+	ASSERT_TRUE(moved_holder.holds(simple_value(15)));
 }
 
 TEST_F(test_property, TestPropertyAssign)
 {
-	SimpleValue intHolder(5);
-	const SimpleValue intHolderConst(10);
-	SimpleValue intHolderMove(15);
+	simple_value source(5);
+	const simple_value const_source(10);
+	simple_value moved_source(15);
 
-	auto value = utility::property<SimpleValue>(intHolder);
-	const auto valueConst = utility::property<SimpleValue>(intHolderConst);
-	auto valueMove = utility::property<SimpleValue>(std::move(intHolderMove));
+	auto value = utility::property<simple_value>(source);
+	const auto const_value = utility::property<simple_value>(const_source);
+	auto moved_value = utility::property<simple_value>(std::move(moved_source));
 
-	auto valueCopy = value;
-	ASSERT_EQ(valueCopy->Value.size(), size_t(5));
+	auto copied_value = value;
+	ASSERT_EQ(copied_value->values.size(), std::size_t{ 5 });
 
-	const auto valueCopyConst = valueConst;
-	ASSERT_EQ(valueCopyConst->Value.size(), size_t(10));
+	const auto copied_const_value = const_value;
+	ASSERT_EQ(copied_const_value->values.size(), std::size_t{ 10 });
 
-	auto valueCopyMove = std::move(valueMove);
-	ASSERT_EQ(valueCopyMove->Value.size(), size_t(15));
-	ASSERT_EQ(valueMove->Value.size(), size_t(0));
+	auto moved_to_value = std::move(moved_value);
+	ASSERT_EQ(moved_to_value->values.size(), std::size_t{ 15 });
+	ASSERT_EQ(moved_value->values.size(), std::size_t{ 0 });
 }
 
 TEST_F(test_property, TestPropertyAssignPrivate)
 {
-	SimpleValue intHolder(5);
-	const SimpleValue intHolderConst(10);
-	SimpleValue intHolderMove(15);
+	simple_value source(5);
+	const simple_value const_source(10);
+	simple_value moved_source(15);
 
-	PropertyHolder value;
-	value = intHolder;
-	ASSERT_TRUE(value.CheckValue(5));
+	property_holder value;
+	value = source;
+	ASSERT_TRUE(value.holds(simple_value(5)));
 
-	PropertyHolder valueConst;
-	valueConst = intHolderConst;
-	ASSERT_TRUE(valueConst.CheckValue(10));
+	property_holder const_value;
+	const_value = const_source;
+	ASSERT_TRUE(const_value.holds(simple_value(10)));
 
-	PropertyHolder valueMove;
-	valueMove = std::move(intHolderMove);
-	ASSERT_TRUE(valueMove.CheckValue(15));
+	property_holder moved_value;
+	moved_value = std::move(moved_source);
+	ASSERT_TRUE(moved_value.holds(simple_value(15)));
 }
 
 TEST_F(test_property, TestPropertyUserDefinedConversions)
@@ -216,7 +202,7 @@ TEST_F(test_property, TestPropertyUserDefinedConversions)
 TEST_F(test_property, TestPropertyContainersMethods)
 {
 	auto value = utility::property<std::vector<int>>(5);
-	ASSERT_EQ(value.size(), size_t(5));
+	ASSERT_EQ(value.size(), std::size_t{ 5 });
 	ASSERT_EQ(*value.begin(), 0);
 	ASSERT_EQ(*std::prev(value.end()), 0);
 }
@@ -225,231 +211,222 @@ TEST_F(test_property, TestPropertyArrowOperator)
 {
 	auto property = utility::property<std::vector<int>>(std::vector<int>(5));
 	property->emplace_back(10);
-	ASSERT_EQ(property->size(), size_t(6));
+	ASSERT_EQ(property->size(), std::size_t{ 6 });
 
-	const auto propertyConst = property;
-	ASSERT_EQ(propertyConst->at(5), 10);
+	const auto const_property = property;
+	ASSERT_EQ(const_property->at(5), 10);
 }
 
 TEST_F(test_property, TestPropertyArrowOperatorPrivate)
 {
-	SimpleValue intHolder(5);
-	PropertyHolder property(intHolder);
+	simple_value source(5);
+	property_holder holder(source);
 
-	property->Value.emplace_back(10);
-	ASSERT_EQ(property->Value.size(), size_t(6));
+	holder->values.emplace_back(10);
+	ASSERT_EQ(holder->values.size(), std::size_t{ 6 });
 
-	const auto propertyConst = property;
-	ASSERT_EQ(propertyConst->Value.at(5), 10);
+	const auto const_holder = holder;
+	ASSERT_EQ(const_holder->values.at(5), 10);
 }
 
 TEST_F(test_property, TestPropertyArrowOperatorOnPointer)
 {
-	auto vector = new std::vector<int>(5);
-	auto clean = utility::make_finally([&]
-		{
-			delete vector;
-		});
+	std::vector<int> items(5);
 
-	auto property = utility::property<std::vector<int>*>(vector);
+	auto property = utility::property<std::vector<int>*>(&items);
 	property->emplace_back(10);
-	ASSERT_EQ(property->size(), size_t(6));
+	ASSERT_EQ(property->size(), std::size_t{ 6 });
 
-	const auto propertyConst = property;
-	ASSERT_EQ(propertyConst->at(5), 10);
+	const auto const_property = property;
+	ASSERT_EQ(const_property->at(5), 10);
 }
 
 TEST_F(test_property, TestPropertyArrowOperatorOnPointerPrivate)
 {
-	struct PropertyHolderPtr
+	struct pointer_holder
 	{
-		PropertyHolderPtr(std::vector<int>* value)
-			: Value(value)
+		explicit pointer_holder(std::vector<int>* items)
+			: value(items)
 		{
 		}
 
 		std::vector<int>* operator->()
 		{
-			return Value.operator->();
+			return value.operator->();
 		}
 
 		const std::vector<int>* operator->() const
 		{
-			return Value.operator->();
+			return value.operator->();
 		}
 
-		utility::property<std::vector<int>*, PropertyHolderPtr, PropertyHolderPtr> Value;
+		utility::property<std::vector<int>*, pointer_holder, pointer_holder> value;
 	};
 
-	auto vector = new std::vector<int>(5);
-	auto clean = utility::make_finally([&]
-		{
-			delete vector;
-		});
+	std::vector<int> items(5);
 
-	auto property = PropertyHolderPtr(vector);
-	property->emplace_back(10);
-	ASSERT_EQ(property->size(), size_t(6));
-	ASSERT_GT(property->size(), 5);
+	pointer_holder holder(&items);
+	holder->emplace_back(10);
+	ASSERT_EQ(holder->size(), std::size_t{ 6 });
 
-	const auto propertyConst = property;
-	ASSERT_EQ(propertyConst->at(5), 10);
+	const auto const_holder = holder;
+	ASSERT_EQ(const_holder->at(5), 10);
 }
 
 TEST_F(test_property, TestPropertyAddressMethods)
 {
-	auto intPtr = std::make_shared<int>(5);
-	utility::property<std::shared_ptr<int>> property(intPtr);
-	ASSERT_TRUE(*&property == intPtr);
+	auto shared_value = std::make_shared<int>(5);
+	utility::property<std::shared_ptr<int>> property(shared_value);
+	ASSERT_EQ(*&property, shared_value);
 
-	const auto propertyconst = property;
-	ASSERT_TRUE(*&propertyconst == intPtr);
+	const auto const_property = property;
+	ASSERT_EQ(*&const_property, shared_value);
 }
 
 TEST_F(test_property, TestPropertyAddressMethodsPrivate)
 {
-	auto intPtr = std::make_shared<SimpleValue>(5);
+	auto shared_value = std::make_shared<simple_value>(5);
 
-	struct PropertyHolderPtr
+	struct shared_holder
 	{
-		PropertyHolderPtr(const std::shared_ptr<SimpleValue>& value)
-			: Value(value)
+		explicit shared_holder(const std::shared_ptr<simple_value>& source)
+			: value(source)
 		{
 		}
 
-		utility::property<std::shared_ptr<SimpleValue>, PropertyHolderPtr, PropertyHolderPtr> Value;
+		utility::property<std::shared_ptr<simple_value>, shared_holder, shared_holder> value;
 
-		const std::shared_ptr<SimpleValue>* operator&() const
+		const std::shared_ptr<simple_value>* operator&() const
 		{
-			return &Value;
+			return &value;
 		}
 	};
 
-	PropertyHolderPtr property(intPtr);
-	ASSERT_TRUE(*&property == intPtr);
+	shared_holder holder(shared_value);
+	ASSERT_EQ(*&holder, shared_value);
 
-	const auto propertyconst = property;
-	ASSERT_TRUE(*&propertyconst == intPtr);
+	const auto const_holder = holder;
+	ASSERT_EQ(*&const_holder, shared_value);
 }
 
 TEST_F(test_property, TestPropertyWithLambda)
 {
-	struct PropertyHolderLambda
+	struct lambda_holder
 	{
-		utility::property<int> Value;
+		utility::property<int> value;
 
-		PropertyHolderLambda()
-			: Value([&]() -> const int&
+		lambda_holder()
+			: value([&]() -> const int&
 				  {
-					  return hiddenValue;
+					  return hidden_value;
 				  },
-				  [&](int newValue)
+				  [&](int new_value)
 				  {
-					  hiddenValue = newValue * newValue;
+					  hidden_value = new_value * new_value;
 				  })
 		{
 		}
 
-		int hiddenValue = 10;
+		int hidden_value = 10;
 	};
 
-	PropertyHolderLambda property;
+	lambda_holder holder;
 
-	ASSERT_EQ((int) property.Value, 10);
-	ASSERT_EQ((int) property.hiddenValue, 10);
+	ASSERT_EQ(static_cast<int>(holder.value), 10);
+	ASSERT_EQ(holder.hidden_value, 10);
 
-	property.Value = 10;
-	ASSERT_EQ((int) property.Value, 100);
-	ASSERT_EQ((int) property.hiddenValue, 100);
+	holder.value = 10;
+	ASSERT_EQ(static_cast<int>(holder.value), 100);
+	ASSERT_EQ(holder.hidden_value, 100);
 }
 
 TEST_F(test_property, TestPropertyWithLambdaPrivate)
 {
-	struct PropertyHolderLambda
+	struct lambda_holder
 	{
-		utility::property<int, PropertyHolderLambda, PropertyHolderLambda> Value;
+		utility::property<int, lambda_holder, lambda_holder> value;
 
-		PropertyHolderLambda()
-			: Value([&]() -> const int&
+		lambda_holder()
+			: value([&]() -> const int&
 				  {
-					  return hiddenValue;
+					  return hidden_value;
 				  },
-				  [&](int newValue)
+				  [&](int new_value)
 				  {
-					  hiddenValue = newValue * newValue;
+					  hidden_value = new_value * new_value;
 				  })
 		{
 		}
 
-		int GetValue() const
+		int get_value() const
 		{
-			return Value;
+			return value;
 		}
 
-		void SetValue(int newValue)
+		void set_value(int new_value)
 		{
-			Value = newValue;
+			value = new_value;
 		}
 
-		int hiddenValue = 10;
+		int hidden_value = 10;
 	};
 
-	PropertyHolderLambda property;
+	lambda_holder holder;
 
-	ASSERT_EQ(property.GetValue(), 10);
-	ASSERT_EQ((int) property.hiddenValue, 10);
+	ASSERT_EQ(holder.get_value(), 10);
+	ASSERT_EQ(holder.hidden_value, 10);
 
-	property.SetValue(10);
-	ASSERT_EQ(property.GetValue(), 100);
-	ASSERT_EQ((int) property.hiddenValue, 100);
+	holder.set_value(10);
+	ASSERT_EQ(holder.get_value(), 100);
+	ASSERT_EQ(holder.hidden_value, 100);
 }
 
 TEST_F(test_property, TestPropertyWithLambdaUserDefinedConversions)
 {
-	std::vector<int> hiddenValue(10);
+	std::vector<int> hidden_items(10);
 	utility::property<std::vector<int>> property([&]() -> const std::vector<int>&
 		{
-			return hiddenValue;
+			return hidden_items;
 		},
-		[&](const std::vector<int>& newValue)
+		[&](const std::vector<int>& new_items)
 		{
-			hiddenValue = newValue;
-			hiddenValue.emplace_back(1);
+			hidden_items = new_items;
+			hidden_items.emplace_back(1);
 		});
 
-	ASSERT_EQ((int) property.size(), 10);
-	ASSERT_EQ((int) hiddenValue.size(), 10);
+	ASSERT_EQ(property.size(), std::size_t{ 10 });
+	ASSERT_EQ(hidden_items.size(), std::size_t{ 10 });
 
 	std::vector<int>& items = property;
 	items.emplace_back(1);
 
-	ASSERT_EQ((int) property.size(), 11);
-	ASSERT_EQ((int) hiddenValue.size(), 11);
+	ASSERT_EQ(property.size(), std::size_t{ 11 });
+	ASSERT_EQ(hidden_items.size(), std::size_t{ 11 });
 
-	std::vector<int> vecMove = std::move(property);
-	ASSERT_EQ((int) vecMove.size(), 11);
-	ASSERT_EQ((int) hiddenValue.size(), 0);
+	std::vector<int> moved_items = std::move(property);
+	ASSERT_EQ(moved_items.size(), std::size_t{ 11 });
+	ASSERT_EQ(hidden_items.size(), std::size_t{ 0 });
 }
 
 TEST_F(test_property, TestPropertyCopyKeepsAccessors)
 {
-	int hiddenValue = 1;
+	int hidden_value = 1;
 	utility::property<int> source([&]() -> const int&
 		{
-			return hiddenValue;
+			return hidden_value;
 		},
-		[&](int newValue)
+		[&](int new_value)
 		{
-			hiddenValue = newValue;
+			hidden_value = new_value;
 		});
 
 	auto copy = source;
-	hiddenValue = 42;
+	hidden_value = 42;
 	ASSERT_EQ(42, static_cast<int>(copy));
 
 	utility::property<int> assigned;
 	assigned = source;
-	hiddenValue = 7;
+	hidden_value = 7;
 	ASSERT_EQ(7, static_cast<int>(assigned));
 }
 
@@ -461,9 +438,9 @@ TEST_F(test_property, TestPropertySetLvalueAndSetter)
 	ASSERT_EQ(5, static_cast<int>(value));
 
 	int captured = 0;
-	value.set(utility::property<int>::setter([&captured](const int& newValue)
+	value.set(utility::property<int>::setter([&captured](const int& new_value)
 		{
-			captured = newValue;
+			captured = new_value;
 		}));
 	value = 9;
 	ASSERT_EQ(9, captured);

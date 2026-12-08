@@ -1,28 +1,42 @@
 #include "janecekvit/synchronization/lock_owner.h"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <future>
 #include <gtest/gtest.h>
 #include <mutex>
+#include <optional>
+#include <shared_mutex>
+#include <stdexcept>
 #include <string>
 #include <system_error>
+#include <thread>
+#include <tuple>
+#include <type_traits>
 #include <utility>
+#include <vector>
 
 using namespace janecekvit;
-using namespace janecekvit::synchronization;
 
 namespace framework_tests
 {
 
 class test_lock_owner : public ::testing::Test
 {
+protected:
+	void TearDown() override
+	{
+		synchronization::lock_tracking_runtime::clear_logging_callback();
+		synchronization::lock_tracking_runtime::disable_tracking();
+	}
 };
 
 TEST_F(test_lock_owner, TestExclusiveAccess)
 {
 	synchronization::lock_owner_debug<> owner;
-	auto&& lock = owner.exclusive();
+	auto lock = owner.exclusive();
 
 	ASSERT_TRUE(lock);
 	ASSERT_TRUE(lock.owns_lock());
@@ -42,7 +56,7 @@ TEST_F(test_lock_owner, TestExclusiveAccess)
 TEST_F(test_lock_owner, TestExclusiveAccessMutex)
 {
 	synchronization::lock_owner_debug<std::mutex> owner;
-	auto&& lock = owner.exclusive();
+	auto lock = owner.exclusive();
 
 	ASSERT_TRUE(lock);
 	ASSERT_TRUE(lock.owns_lock());
@@ -59,7 +73,7 @@ TEST_F(test_lock_owner, TestExclusiveAccessScope)
 	synchronization::lock_owner_debug<> owner;
 
 	{
-		auto&& lock = owner.exclusive();
+		auto lock = owner.exclusive();
 		ASSERT_TRUE(lock);
 		ASSERT_TRUE(lock.owns_lock());
 		ASSERT_TRUE(owner.get_exclusive_lock_details().has_value());
@@ -72,7 +86,7 @@ TEST_F(test_lock_owner, TestExclusiveAccessTryLock)
 {
 	synchronization::lock_owner_debug<> owner;
 
-	auto&& lock = owner.exclusive();
+	auto lock = owner.exclusive();
 	ASSERT_TRUE(lock);
 
 	lock.unlock();
@@ -86,45 +100,45 @@ TEST_F(test_lock_owner, TestExclusiveAccessMove)
 {
 	synchronization::lock_owner_debug<> owner;
 
-	auto&& lock = owner.exclusive();
+	auto lock = owner.exclusive();
 	ASSERT_TRUE(lock);
 	ASSERT_TRUE(owner.get_exclusive_lock_details().has_value());
 
-	auto lock2 = std::move(lock);
+	auto moved_lock = std::move(lock);
 	ASSERT_FALSE(lock);
 
-	ASSERT_TRUE(lock2);
+	ASSERT_TRUE(moved_lock);
 	ASSERT_TRUE(owner.get_exclusive_lock_details().has_value());
 }
 
 TEST_F(test_lock_owner, TestExclusiveAccessWait)
 {
 	synchronization::lock_owner_debug<> owner;
-	std::condition_variable_any cv;
+	std::condition_variable_any condition;
 
-	auto&& lock = owner.exclusive();
+	auto lock = owner.exclusive();
 	ASSERT_TRUE(lock);
-	bool bWaited = false;
+	bool waited = false;
 
-	lock.wait(cv, [&]
+	lock.wait(condition, [&]
 		{
-			bWaited = true;
-			return true; // Dummy predicate to satisfy the wait
+			waited = true;
+			return true;
 		});
 
-	ASSERT_TRUE(bWaited);
+	ASSERT_TRUE(waited);
 	ASSERT_TRUE(lock);
 }
 
 TEST_F(test_lock_owner, TestExclusiveAccessWaitFor)
 {
 	synchronization::lock_owner_debug<> owner;
-	std::condition_variable_any cv;
+	std::condition_variable_any condition;
 
-	auto&& lock = owner.exclusive();
+	auto lock = owner.exclusive();
 	ASSERT_TRUE(lock);
 
-	auto result = lock.wait_for(cv, std::chrono::microseconds(0));
+	const auto result = lock.wait_for(condition, std::chrono::microseconds(0));
 	ASSERT_EQ(result, std::cv_status::timeout);
 	ASSERT_TRUE(lock);
 }
@@ -132,9 +146,8 @@ TEST_F(test_lock_owner, TestExclusiveAccessWaitFor)
 TEST_F(test_lock_owner, TestExclusiveAccessDoubleLock)
 {
 	synchronization::lock_owner_debug<> owner;
-	std::condition_variable_any cv;
 
-	auto&& lock = owner.exclusive();
+	auto lock = owner.exclusive();
 	ASSERT_TRUE(lock);
 
 	ASSERT_THROW(
@@ -147,9 +160,8 @@ TEST_F(test_lock_owner, TestExclusiveAccessDoubleLock)
 TEST_F(test_lock_owner, TestExclusiveAccessDoubleTryLock)
 {
 	synchronization::lock_owner_debug<> owner;
-	std::condition_variable_any cv;
 
-	auto&& lock = owner.exclusive();
+	auto lock = owner.exclusive();
 	ASSERT_TRUE(lock);
 
 	ASSERT_THROW(
@@ -162,9 +174,8 @@ TEST_F(test_lock_owner, TestExclusiveAccessDoubleTryLock)
 TEST_F(test_lock_owner, TestExclusiveAccessDoubleUnlock)
 {
 	synchronization::lock_owner_debug<> owner;
-	std::condition_variable_any cv;
 
-	auto&& lock = owner.exclusive();
+	auto lock = owner.exclusive();
 	ASSERT_TRUE(lock);
 	lock.unlock();
 	ASSERT_FALSE(lock);
@@ -179,7 +190,7 @@ TEST_F(test_lock_owner, TestExclusiveAccessDoubleUnlock)
 TEST_F(test_lock_owner, TestConcurrentAccess)
 {
 	synchronization::lock_owner_debug<> owner;
-	auto&& lock = owner.concurrent();
+	auto lock = owner.concurrent();
 
 	ASSERT_TRUE(lock);
 	ASSERT_TRUE(lock.owns_lock());
@@ -200,7 +211,7 @@ TEST_F(test_lock_owner, TestConcurrentAccessScope)
 {
 	synchronization::lock_owner_debug<> owner;
 	{
-		auto&& lock = owner.concurrent();
+		auto lock = owner.concurrent();
 
 		ASSERT_TRUE(lock);
 		ASSERT_TRUE(lock.owns_lock());
@@ -214,7 +225,7 @@ TEST_F(test_lock_owner, TestConcurrentAccessTryLock)
 {
 	synchronization::lock_owner_debug<> owner;
 
-	auto&& lock = owner.concurrent();
+	auto lock = owner.concurrent();
 	ASSERT_TRUE(lock);
 
 	lock.unlock();
@@ -227,23 +238,23 @@ TEST_F(test_lock_owner, TestConcurrentAccessTryLock)
 TEST_F(test_lock_owner, TestConcurrentMultipleAccess)
 {
 	synchronization::lock_owner_debug<> owner;
-	auto&& lock = owner.concurrent();
-	auto&& lock2 = owner.concurrent();
+	auto first_lock = owner.concurrent();
+	auto second_lock = owner.concurrent();
 
-	ASSERT_TRUE(lock);
-	ASSERT_TRUE(lock.owns_lock());
-	ASSERT_TRUE(lock2);
-	ASSERT_TRUE(lock2.owns_lock());
+	ASSERT_TRUE(first_lock);
+	ASSERT_TRUE(first_lock.owns_lock());
+	ASSERT_TRUE(second_lock);
+	ASSERT_TRUE(second_lock.owns_lock());
 
 	ASSERT_EQ(2, owner.get_concurrent_lock_details().size());
 
-	lock.unlock();
-	lock2.unlock();
+	first_lock.unlock();
+	second_lock.unlock();
 
-	ASSERT_FALSE(lock);
-	ASSERT_FALSE(lock.owns_lock());
-	ASSERT_FALSE(lock2);
-	ASSERT_FALSE(lock2.owns_lock());
+	ASSERT_FALSE(first_lock);
+	ASSERT_FALSE(first_lock.owns_lock());
+	ASSERT_FALSE(second_lock);
+	ASSERT_FALSE(second_lock.owns_lock());
 	ASSERT_EQ(0, owner.get_concurrent_lock_details().size());
 }
 
@@ -251,45 +262,45 @@ TEST_F(test_lock_owner, TestConcurrentAccessMove)
 {
 	synchronization::lock_owner_debug<> owner;
 
-	auto&& lock = owner.concurrent();
+	auto lock = owner.concurrent();
 	ASSERT_TRUE(lock);
 	ASSERT_EQ(1, owner.get_concurrent_lock_details().size());
 
-	auto lock2 = std::move(lock);
+	auto moved_lock = std::move(lock);
 	ASSERT_FALSE(lock);
 
-	ASSERT_TRUE(lock2);
+	ASSERT_TRUE(moved_lock);
 	ASSERT_EQ(1, owner.get_concurrent_lock_details().size());
 }
 
 TEST_F(test_lock_owner, TestConcurrentAccessWait)
 {
 	synchronization::lock_owner_debug<> owner;
-	std::condition_variable_any cv;
+	std::condition_variable_any condition;
 
-	auto&& lock = owner.concurrent();
+	auto lock = owner.concurrent();
 	ASSERT_TRUE(lock);
-	bool bWaited = false;
+	bool waited = false;
 
-	lock.wait(cv, [&]
+	lock.wait(condition, [&]
 		{
-			bWaited = true;
-			return true; // Dummy predicate to satisfy the wait
+			waited = true;
+			return true;
 		});
 
-	ASSERT_TRUE(bWaited);
+	ASSERT_TRUE(waited);
 	ASSERT_TRUE(lock);
 }
 
 TEST_F(test_lock_owner, TestConcurrentAccessWaitFor)
 {
 	synchronization::lock_owner_debug<> owner;
-	std::condition_variable_any cv;
+	std::condition_variable_any condition;
 
-	auto&& lock = owner.concurrent();
+	auto lock = owner.concurrent();
 	ASSERT_TRUE(lock);
 
-	auto result = lock.wait_for(cv, std::chrono::microseconds(0));
+	const auto result = lock.wait_for(condition, std::chrono::microseconds(0));
 	ASSERT_EQ(result, std::cv_status::timeout);
 	ASSERT_TRUE(lock);
 }
@@ -297,9 +308,8 @@ TEST_F(test_lock_owner, TestConcurrentAccessWaitFor)
 TEST_F(test_lock_owner, TestConcurrentAccessDoubleLock)
 {
 	synchronization::lock_owner_debug<> owner;
-	std::condition_variable_any cv;
 
-	auto&& lock = owner.concurrent();
+	auto lock = owner.concurrent();
 	ASSERT_TRUE(lock);
 
 	ASSERT_THROW(
@@ -312,9 +322,8 @@ TEST_F(test_lock_owner, TestConcurrentAccessDoubleLock)
 TEST_F(test_lock_owner, TestConcurrentAccessDoubleTryLock)
 {
 	synchronization::lock_owner_debug<> owner;
-	std::condition_variable_any cv;
 
-	auto&& lock = owner.concurrent();
+	auto lock = owner.concurrent();
 	ASSERT_TRUE(lock);
 
 	ASSERT_THROW(
@@ -327,9 +336,8 @@ TEST_F(test_lock_owner, TestConcurrentAccessDoubleTryLock)
 TEST_F(test_lock_owner, TestConcurrentAccessDoubleUnlock)
 {
 	synchronization::lock_owner_debug<> owner;
-	std::condition_variable_any cv;
 
-	auto&& lock = owner.concurrent();
+	auto lock = owner.concurrent();
 	ASSERT_TRUE(lock);
 	lock.unlock();
 	ASSERT_FALSE(lock);
@@ -348,28 +356,24 @@ TEST_F(test_lock_owner, TestRuntimePolicyEnableDisable)
 	synchronization::lock_tracking_runtime::enable_tracking();
 
 	{
-		auto&& lock = owner.exclusive();
-		(void) lock;
+		auto lock = owner.exclusive();
 		ASSERT_TRUE(owner.get_exclusive_lock_details().has_value());
 	}
 
 	{
-		auto&& lock = owner.concurrent();
-		(void) lock;
+		auto lock = owner.concurrent();
 		ASSERT_EQ(1, owner.get_concurrent_lock_details().size());
 	}
 
 	synchronization::lock_tracking_runtime::disable_tracking();
 
 	{
-		auto&& lock = owner.exclusive();
-		(void) lock;
+		auto lock = owner.exclusive();
 		ASSERT_FALSE(owner.get_exclusive_lock_details().has_value());
 	}
 
 	{
-		auto&& lock = owner.concurrent();
-		(void) lock;
+		auto lock = owner.concurrent();
 		ASSERT_EQ(0, owner.get_concurrent_lock_details().size());
 	}
 }
@@ -404,14 +408,12 @@ TEST_F(test_lock_owner, TestRuntimePolicyDefault)
 	synchronization::lock_owner_runtime<> owner;
 
 	{
-		auto&& lock = owner.exclusive();
-		(void) lock;
+		auto lock = owner.exclusive();
 		ASSERT_FALSE(owner.get_exclusive_lock_details().has_value());
 	}
 
 	{
-		auto&& lock = owner.concurrent();
-		(void) lock;
+		auto lock = owner.concurrent();
 		ASSERT_EQ(0, owner.get_concurrent_lock_details().size());
 	}
 }
@@ -423,22 +425,19 @@ TEST_F(test_lock_owner, TestLoggingCallback)
 	std::vector<std::tuple<std::string, const void*>> logged_events;
 
 	synchronization::lock_tracking_runtime::set_logging_callback(
-		[&logged_events](const lock_information& info, const void* mutex_ptr)
+		[&logged_events](const synchronization::lock_information& information, const void* mutex_ptr)
 		{
-			logged_events.emplace_back(std::string(info.Location.file_name()), mutex_ptr);
+			logged_events.emplace_back(std::string(information.Location.file_name()), mutex_ptr);
 		});
 
 	synchronization::lock_owner_runtime<> owner;
 
 	{
-		auto&& lock = owner.exclusive();
-		(void) lock;
+		auto lock = owner.exclusive();
 	}
 
 	ASSERT_EQ(1, logged_events.size());
 	ASSERT_EQ(owner.get_mutex().get(), std::get<1>(logged_events[0]));
-	synchronization::lock_tracking_runtime::clear_logging_callback();
-	synchronization::lock_tracking_runtime::disable_tracking();
 }
 
 TEST_F(test_lock_owner, TestLoggingCallbackConcurrent)
@@ -447,7 +446,7 @@ TEST_F(test_lock_owner, TestLoggingCallbackConcurrent)
 
 	int event_count = 0;
 	synchronization::lock_tracking_runtime::set_logging_callback(
-		[&event_count](const lock_information&, const void*)
+		[&event_count](const synchronization::lock_information&, const void*)
 		{
 			event_count++;
 		});
@@ -455,15 +454,11 @@ TEST_F(test_lock_owner, TestLoggingCallbackConcurrent)
 	synchronization::lock_owner_runtime<> owner;
 
 	{
-		auto&& lock1 = owner.concurrent();
-		auto&& lock2 = owner.concurrent();
-		(void) lock1;
-		(void) lock2;
+		auto first_lock = owner.concurrent();
+		auto second_lock = owner.concurrent();
 	}
 
 	ASSERT_EQ(2, event_count);
-	synchronization::lock_tracking_runtime::clear_logging_callback();
-	synchronization::lock_tracking_runtime::disable_tracking();
 }
 
 TEST_F(test_lock_owner, TestLoggingCallbackTryLock)
@@ -473,7 +468,7 @@ TEST_F(test_lock_owner, TestLoggingCallbackTryLock)
 	int event_count = 0;
 
 	synchronization::lock_tracking_runtime::set_logging_callback(
-		[&event_count](const lock_information&, const void*)
+		[&event_count](const synchronization::lock_information&, const void*)
 		{
 			event_count++;
 		});
@@ -481,36 +476,32 @@ TEST_F(test_lock_owner, TestLoggingCallbackTryLock)
 	synchronization::lock_owner_runtime<> owner;
 
 	{
-		auto&& lock = owner.exclusive();
+		auto lock = owner.exclusive();
 		ASSERT_TRUE(lock.owns_lock());
 		lock.unlock();
 		ASSERT_TRUE(lock.try_lock());
 
 		lock.unlock();
-		auto&& lock2 = owner.exclusive();
-		ASSERT_TRUE(lock2.owns_lock());
+		auto other_lock = owner.exclusive();
+		ASSERT_TRUE(other_lock.owns_lock());
 
 		ASSERT_FALSE(lock.try_lock());
-		(void) lock;
-		(void) lock2;
 	}
 	ASSERT_EQ(3, event_count);
-	synchronization::lock_tracking_runtime::clear_logging_callback();
-	synchronization::lock_tracking_runtime::disable_tracking();
 }
 
 TEST_F(test_lock_owner, TestLoggingCallbackLockInformation)
 {
 	synchronization::lock_tracking_runtime::enable_tracking();
 
-	std::optional<lock_information> captured_info;
+	std::optional<synchronization::lock_information> captured_information;
 
 	synchronization::lock_tracking_runtime::set_logging_callback(
-		[&captured_info](const lock_information& info, const void*)
+		[&captured_information](const synchronization::lock_information& information, const void*)
 		{
-			if (!captured_info.has_value())
+			if (!captured_information.has_value())
 			{
-				captured_info = info;
+				captured_information = information;
 			}
 		});
 
@@ -519,18 +510,15 @@ TEST_F(test_lock_owner, TestLoggingCallbackLockInformation)
 
 	{
 		test_line = __LINE__ + 1;
-		auto&& lock = owner.exclusive();
-		(void) lock;
+		auto lock = owner.exclusive();
 	}
 
-	ASSERT_TRUE(captured_info.has_value());
-	ASSERT_STREQ(captured_info->Location.file_name(), __FILE__);
-	ASSERT_EQ(captured_info->Location.line(), static_cast<uint_least32_t>(test_line));
-	ASSERT_EQ(std::hash<std::thread::id>()(captured_info->ThreadId), std::hash<std::thread::id>()(std::this_thread::get_id()));
-	ASSERT_STREQ(captured_info->MutexType.name(), typeid(*owner.get_mutex()).name());
-	ASSERT_FALSE(captured_info->ResourceType.has_value());
-	synchronization::lock_tracking_runtime::clear_logging_callback();
-	synchronization::lock_tracking_runtime::disable_tracking();
+	ASSERT_TRUE(captured_information.has_value());
+	ASSERT_STREQ(captured_information->Location.file_name(), __FILE__);
+	ASSERT_EQ(captured_information->Location.line(), static_cast<std::uint_least32_t>(test_line));
+	ASSERT_EQ(captured_information->ThreadId, std::this_thread::get_id());
+	ASSERT_STREQ(captured_information->MutexType.name(), typeid(*owner.get_mutex()).name());
+	ASSERT_FALSE(captured_information->ResourceType.has_value());
 }
 
 TEST_F(test_lock_owner, TestLoggingCallbackMultipleMutexes)
@@ -540,38 +528,33 @@ TEST_F(test_lock_owner, TestLoggingCallbackMultipleMutexes)
 	std::vector<const void*> logged_mutexes;
 
 	synchronization::lock_tracking_runtime::set_logging_callback(
-		[&logged_mutexes](const lock_information&, const void* mutex_ptr)
+		[&logged_mutexes](const synchronization::lock_information&, const void* mutex_ptr)
 		{
-			logged_mutexes.push_back(mutex_ptr);
+			logged_mutexes.emplace_back(mutex_ptr);
 		});
 
-	synchronization::lock_owner_runtime<> owner1;
-	synchronization::lock_owner_runtime<> owner2;
+	synchronization::lock_owner_runtime<> first_owner;
+	synchronization::lock_owner_runtime<> second_owner;
 
 	{
-		auto&& lock1 = owner1.exclusive();
-		auto&& lock2 = owner2.exclusive();
-		(void) lock1;
-		(void) lock2;
+		auto first_lock = first_owner.exclusive();
+		auto second_lock = second_owner.exclusive();
 	}
 
 	ASSERT_EQ(2, logged_mutexes.size());
-	ASSERT_EQ(owner1.get_mutex().get(), logged_mutexes[0]);
-	ASSERT_EQ(owner2.get_mutex().get(), logged_mutexes[1]);
+	ASSERT_EQ(first_owner.get_mutex().get(), logged_mutexes[0]);
+	ASSERT_EQ(second_owner.get_mutex().get(), logged_mutexes[1]);
 	ASSERT_NE(logged_mutexes[0], logged_mutexes[1]);
-	synchronization::lock_tracking_runtime::clear_logging_callback();
-	synchronization::lock_tracking_runtime::disable_tracking();
 }
 
 TEST_F(test_lock_owner, TestLoggingCallbackDisabledWhenNoTracking)
 {
-	using namespace synchronization;
 	synchronization::lock_tracking_runtime::disable_tracking();
 
 	int callback_count = 0;
 
 	synchronization::lock_tracking_runtime::set_logging_callback(
-		[&callback_count](const lock_information&, const void*)
+		[&callback_count](const synchronization::lock_information&, const void*)
 		{
 			callback_count++;
 		});
@@ -579,12 +562,10 @@ TEST_F(test_lock_owner, TestLoggingCallbackDisabledWhenNoTracking)
 	synchronization::lock_owner_runtime<> owner;
 
 	{
-		auto&& lock = owner.exclusive();
-		(void) lock;
+		auto lock = owner.exclusive();
 	}
 
 	ASSERT_EQ(0, callback_count);
-	synchronization::lock_tracking_runtime::clear_logging_callback();
 }
 
 TEST_F(test_lock_owner, TestLoggingCallbackExceptionSafety)
@@ -592,7 +573,7 @@ TEST_F(test_lock_owner, TestLoggingCallbackExceptionSafety)
 	synchronization::lock_tracking_runtime::enable_tracking();
 
 	synchronization::lock_tracking_runtime::set_logging_callback(
-		[](const lock_information&, const void*)
+		[](const synchronization::lock_information&, const void*)
 		{
 			throw std::runtime_error("Callback exception");
 		});
@@ -600,41 +581,34 @@ TEST_F(test_lock_owner, TestLoggingCallbackExceptionSafety)
 	synchronization::lock_owner_runtime<> owner;
 
 	ASSERT_NO_THROW({
-		auto&& lock = owner.exclusive();
-		(void) lock;
+		auto lock = owner.exclusive();
 	});
 
 	{
-		auto&& lock = owner.exclusive();
-		(void) lock;
+		auto lock = owner.exclusive();
 		ASSERT_TRUE(owner.get_exclusive_lock_details().has_value());
 	}
-	synchronization::lock_tracking_runtime::clear_logging_callback();
-	synchronization::lock_tracking_runtime::disable_tracking();
 }
 
 TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabled)
 {
+	int callback_count = 0;
+	std::vector<std::uint_least32_t> logged_lines;
 	synchronization::lock_owner_debug<> owner;
 
-	int callback_count = 0;
-	std::vector<uint_least32_t> logged_lines;
 	synchronization::lock_tracking_enabled::set_logging_callback(
-		[&callback_count, &logged_lines](const lock_information& info, const void* mutex_ptr)
+		[&callback_count, &logged_lines](const synchronization::lock_information& information, const void*)
 		{
 			callback_count++;
-			logged_lines.push_back(info.Location.line());
-			(void) mutex_ptr;
+			logged_lines.emplace_back(information.Location.line());
 		});
 
 	{
 		auto lock = owner.exclusive();
-		(void) lock;
 	}
 
 	ASSERT_EQ(1, callback_count);
 	ASSERT_EQ(1, logged_lines.size());
-	synchronization::lock_tracking_enabled::clear_logging_callback();
 }
 
 TEST_F(test_lock_owner, TestLoggingCallbackSharedBetweenPolicies)
@@ -646,26 +620,20 @@ TEST_F(test_lock_owner, TestLoggingCallbackSharedBetweenPolicies)
 	synchronization::lock_tracking_runtime::enable_tracking();
 
 	synchronization::lock_tracking_enabled::set_logging_callback(
-		[&callback_count](const lock_information& info, const void* mutex_ptr)
+		[&callback_count](const synchronization::lock_information&, const void*)
 		{
 			callback_count++;
-			(void) info;
-			(void) mutex_ptr;
 		});
 
 	{
-		auto lock1 = enabled_owner.exclusive();
-		(void) lock1;
+		auto enabled_lock = enabled_owner.exclusive();
 	}
 
 	{
-		auto lock2 = runtime_owner.exclusive();
-		(void) lock2;
+		auto runtime_lock = runtime_owner.exclusive();
 	}
 
 	ASSERT_EQ(2, callback_count);
-	synchronization::lock_tracking_enabled::clear_logging_callback();
-	synchronization::lock_tracking_runtime::disable_tracking();
 }
 
 TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabledConcurrent)
@@ -674,32 +642,26 @@ TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabledConcurrent)
 	synchronization::lock_owner_debug<> owner;
 
 	synchronization::lock_tracking_enabled::set_logging_callback(
-		[&callback_count](const lock_information& info, const void* mutex_ptr)
+		[&callback_count](const synchronization::lock_information&, const void*)
 		{
 			callback_count++;
-			(void) info;
-			(void) mutex_ptr;
 		});
 
 	{
-		auto lock1 = owner.concurrent();
-		auto lock2 = owner.concurrent();
-		(void) lock1;
-		(void) lock2;
+		auto first_lock = owner.concurrent();
+		auto second_lock = owner.concurrent();
 	}
 
 	ASSERT_EQ(2, callback_count);
-	synchronization::lock_tracking_enabled::clear_logging_callback();
 }
 
 TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabledDefaultLogging)
 {
-	lock_owner_debug<> owner;
-	lock_tracking_enabled::clear_logging_callback();
+	synchronization::lock_owner_debug<> owner;
+	synchronization::lock_tracking_enabled::clear_logging_callback();
 
 	ASSERT_NO_THROW({
 		auto lock = owner.exclusive();
-		(void) lock;
 		ASSERT_TRUE(owner.get_exclusive_lock_details().has_value());
 	});
 }
@@ -710,11 +672,9 @@ TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabledTryLock)
 	synchronization::lock_owner_debug<> owner;
 
 	synchronization::lock_tracking_enabled::set_logging_callback(
-		[&callback_count](const lock_information& info, const void* mutex_ptr)
+		[&callback_count](const synchronization::lock_information&, const void*)
 		{
 			callback_count++;
-			(void) info;
-			(void) mutex_ptr;
 		});
 
 	{
@@ -725,14 +685,12 @@ TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabledTryLock)
 
 		lock.unlock();
 
-		auto lock2 = owner.exclusive();
-		(void) lock2;
+		auto other_lock = owner.exclusive();
 
 		ASSERT_FALSE(lock.try_lock());
 	}
 
 	ASSERT_EQ(3, callback_count);
-	synchronization::lock_tracking_enabled::clear_logging_callback();
 }
 
 TEST_F(test_lock_owner, TestDefaultLockOwnerAlias)
@@ -785,11 +743,11 @@ TEST_F(test_lock_owner, TestDefaultLockOwnerAliasConcurrent)
 {
 	synchronization::lock_owner<> owner;
 
-	auto lock1 = owner.concurrent();
-	auto lock2 = owner.concurrent();
+	auto first_lock = owner.concurrent();
+	auto second_lock = owner.concurrent();
 
-	ASSERT_TRUE(lock1.owns_lock());
-	ASSERT_TRUE(lock2.owns_lock());
+	ASSERT_TRUE(first_lock.owns_lock());
+	ASSERT_TRUE(second_lock.owns_lock());
 
 #if defined(SYNCHRONIZATION_RUNTIME_TRACKING)
 	ASSERT_EQ(0, owner.get_concurrent_lock_details().size());
@@ -800,13 +758,13 @@ TEST_F(test_lock_owner, TestDefaultLockOwnerAliasConcurrent)
 
 TEST_F(test_lock_owner, TestDefaultLockOwnerAliasDeduction)
 {
-	synchronization::lock_owner<> owner1;
-	auto lock1 = owner1.exclusive();
-	ASSERT_TRUE(lock1.owns_lock());
+	synchronization::lock_owner<> shared_mutex_owner;
+	auto shared_mutex_lock = shared_mutex_owner.exclusive();
+	ASSERT_TRUE(shared_mutex_lock.owns_lock());
 
-	synchronization::lock_owner<std::mutex> owner2;
-	auto lock2 = owner2.exclusive();
-	ASSERT_TRUE(lock2.owns_lock());
+	synchronization::lock_owner<std::mutex> mutex_owner;
+	auto mutex_lock = mutex_owner.exclusive();
+	ASSERT_TRUE(mutex_lock.owns_lock());
 }
 
 TEST_F(test_lock_owner, TestMoveAssignReleasesPreviousTracking)
@@ -831,7 +789,7 @@ TEST_F(test_lock_owner, TestMoveAssignReleasesPreviousTracking)
 TEST_F(test_lock_owner, TestExclusiveWaitRestoresTracking)
 {
 	synchronization::lock_owner_debug<> owner;
-	std::condition_variable_any cv;
+	std::condition_variable_any condition;
 	bool ready = false;
 
 	auto lock = owner.exclusive();
@@ -839,10 +797,10 @@ TEST_F(test_lock_owner, TestExclusiveWaitRestoresTracking)
 		{
 			auto other_lock = owner.exclusive();
 			ready = true;
-			cv.notify_all();
+			condition.notify_all();
 		});
 
-	lock.wait(cv, [&]()
+	lock.wait(condition, [&]()
 		{
 			return ready;
 		});
@@ -887,7 +845,7 @@ TEST_F(test_lock_owner, TestLockDetailsReadWhileLocking)
 TEST_F(test_lock_owner, TestWaitDoesNotMoveLvaluePredicate)
 {
 	synchronization::lock_owner_debug<> owner;
-	std::condition_variable_any cv;
+	std::condition_variable_any condition;
 	std::string expected = "predicate state that does not fit into small string buffer";
 	auto predicate = [expected]()
 	{
@@ -895,14 +853,14 @@ TEST_F(test_lock_owner, TestWaitDoesNotMoveLvaluePredicate)
 	};
 
 	auto lock = owner.exclusive();
-	lock.wait(cv, predicate);
+	lock.wait(condition, predicate);
 	ASSERT_TRUE(predicate());
 }
 
 TEST_F(test_lock_owner, TestLockHolderConvertsToBoolOnlyExplicitly)
 {
-	using exclusive_holder_type = decltype(std::declval<lock_owner_debug<>&>().exclusive());
-	using concurrent_holder_type = decltype(std::declval<lock_owner_debug<>&>().concurrent());
+	using exclusive_holder_type = decltype(std::declval<synchronization::lock_owner_debug<>&>().exclusive());
+	using concurrent_holder_type = decltype(std::declval<synchronization::lock_owner_debug<>&>().concurrent());
 
 	constexpr bool exclusive_converts_implicitly = std::is_convertible_v<exclusive_holder_type, bool>;
 	constexpr bool concurrent_converts_implicitly = std::is_convertible_v<concurrent_holder_type, bool>;

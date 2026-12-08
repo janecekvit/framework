@@ -1,6 +1,7 @@
 #include "janecekvit/storage/resource_wrapper.h"
 #include "janecekvit/synchronization/concurrent.h"
 #include "janecekvit/utility/container.h"
+#include "janecekvit/utility/finally.h"
 
 #include <fstream>
 #include <future>
@@ -14,36 +15,37 @@ using namespace janecekvit::synchronization;
 
 namespace framework_tests
 {
+namespace
+{
+constexpr size_t iteration_count = 500000;
 
-constexpr size_t IterationCount = 500000;
+[[nodiscard]] concurrent::map<int, int> prepare_testing_data()
+{
+	concurrent::map<int, int> container;
+	container.exclusive()->emplace(5, 5);
+
+	auto scope = container.exclusive();
+	scope->emplace(10, 10);
+	scope->emplace(15, 15);
+
+	return container;
+}
+
+[[nodiscard]] concurrent::resource_owner<int> prepare_counter()
+{
+	concurrent::resource_owner<int> container;
+	container.exclusive()--;
+
+	auto scope = container.exclusive();
+	scope++;
+	scope++;
+
+	return container;
+}
+} // namespace
 
 class test_concurrent : public ::testing::Test
 {
-protected:
-	void SetUp() override
-	{
-	}
-	void TearDown() override
-	{
-	}
-	[[nodiscard]] static concurrent::map<int, int> _prepare_testing_data()
-	{
-		concurrent::map<int, int> container;
-		container.exclusive()->emplace(5, 5); // exclusive access with lifetime of one operation
-		auto scope = container.exclusive();
-		scope->emplace(10, 10);
-		scope->emplace(15, 15);
-		return container;
-	}
-	[[nodiscard]] static concurrent::resource_owner<int> _prepare_testing_data_perf_test()
-	{
-		concurrent::resource_owner<int> container;
-		container.exclusive()--; // exclusive access with lifetime of one operation
-		auto scope = container.exclusive();
-		scope++;
-		scope++;
-		return container;
-	}
 };
 
 TEST_F(test_concurrent, TestContainerAliases)
@@ -70,13 +72,13 @@ TEST_F(test_concurrent, TestContainerAliases)
 TEST_F(test_concurrent, TestExclusiveAccessDirect)
 {
 	concurrent::unordered_map<int, int> container;
-	container.exclusive()->emplace(5, 5); // exclusive access with lifetime of one operation
+	container.exclusive()->emplace(5, 5);
 	ASSERT_EQ(container.exclusive()->at(5), 5);
 }
 
 TEST_F(test_concurrent, TestExclusiveAccessScope)
 {
-	auto container = _prepare_testing_data();
+	auto container = prepare_testing_data();
 
 	auto scope = container.exclusive();
 	ASSERT_EQ(scope->at(5), 5);
@@ -91,12 +93,12 @@ TEST_F(test_concurrent, TestExclusiveAccessScope)
 
 TEST_F(test_concurrent, TestExclusiveAccessMultipleThreads)
 {
-	auto&& container = _prepare_testing_data_perf_test();
+	auto&& container = prepare_counter();
 
-	ASSERT_EQ((int) container.exclusive(), 1);
+	ASSERT_EQ(static_cast<int>(container.exclusive()), 1);
 	auto thread1 = std::thread([&]()
 		{
-			for (size_t i = 0; i < IterationCount; i++)
+			for (size_t i = 0; i < iteration_count; i++)
 			{
 				auto&& writer = container.exclusive();
 				writer++;
@@ -105,7 +107,7 @@ TEST_F(test_concurrent, TestExclusiveAccessMultipleThreads)
 
 	auto thread2 = std::thread([&]()
 		{
-			for (size_t i = 0; i < IterationCount; i++)
+			for (size_t i = 0; i < iteration_count; i++)
 			{
 				auto&& writer = container.exclusive();
 				writer++;
@@ -114,21 +116,21 @@ TEST_F(test_concurrent, TestExclusiveAccessMultipleThreads)
 
 	thread1.join();
 	thread2.join();
-	ASSERT_EQ((int) container.exclusive(), (int) IterationCount * 2 + 1);
+	ASSERT_EQ(static_cast<int>(container.exclusive()), static_cast<int>(iteration_count) * 2 + 1);
 }
 
 TEST_F(test_concurrent, TestConcurrentAccessDirect)
 {
-	auto container = _prepare_testing_data();
+	auto container = prepare_testing_data();
 
-	ASSERT_EQ(container.concurrent()->at(5), 5); // concurrent access with lifetime of one operation
+	ASSERT_EQ(container.concurrent()->at(5), 5);
 	ASSERT_EQ(container.concurrent()->at(10), 10);
 }
 
 TEST_F(test_concurrent, TestConcurrentAccessScope)
 {
-	auto container = _prepare_testing_data();
-	{ // concurrent access with extended lifetime for more operations that can be done simultaneously
+	auto container = prepare_testing_data();
+	{
 		auto scope = container.concurrent();
 		auto scope2 = container.concurrent();
 		auto scope3 = container.concurrent();
@@ -165,10 +167,10 @@ TEST_F(test_concurrent, TestConcurrentAccessScope)
 			});
 
 		ASSERT_EQ(result, 10);
+	}
 
-	} // concurrent access ends, release all scopes
-	{ // concurrent access with scope
-		auto oAccess = container.concurrent();
+	{
+		auto first_access = container.concurrent();
 		ASSERT_EQ(container.concurrent()->at(10), 10);
 		auto second_access = container.concurrent();
 	}
@@ -176,11 +178,11 @@ TEST_F(test_concurrent, TestConcurrentAccessScope)
 
 TEST_F(test_concurrent, TestConcurrentAccessMultipleThreads)
 {
-	auto&& container = _prepare_testing_data_perf_test();
-	ASSERT_EQ((int) container.concurrent(), 1);
+	auto&& container = prepare_counter();
+	ASSERT_EQ(static_cast<int>(container.concurrent()), 1);
 	auto thread1 = std::thread([&]()
 		{
-			for (size_t i = 0; i < IterationCount; i++)
+			for (size_t i = 0; i < iteration_count; i++)
 			{
 				auto&& scope = container.concurrent();
 				[[maybe_unused]] int value = scope;
@@ -189,7 +191,7 @@ TEST_F(test_concurrent, TestConcurrentAccessMultipleThreads)
 
 	auto thread2 = std::thread([&]()
 		{
-			for (size_t i = 0; i < IterationCount; i++)
+			for (size_t i = 0; i < iteration_count; i++)
 			{
 				auto&& scope = container.concurrent();
 				[[maybe_unused]] int value = scope;
@@ -198,37 +200,37 @@ TEST_F(test_concurrent, TestConcurrentAccessMultipleThreads)
 
 	thread1.join();
 	thread2.join();
-	ASSERT_EQ((int) container.concurrent(), 1);
+	ASSERT_EQ(static_cast<int>(container.concurrent()), 1);
 }
 
 TEST_F(test_concurrent, TestIterators)
 {
-	auto container = _prepare_testing_data();
+	auto container = prepare_testing_data();
 	auto begin = container.exclusive()->begin();
 	auto end = container.exclusive()->end();
 	auto size = container.exclusive()->size();
 
 	ASSERT_EQ(size, 3);
-	ASSERT_FALSE(begin == end);
+	ASSERT_NE(begin, end);
 	container.exclusive()->emplace(20, 20);
 
-	auto beginConst = container.concurrent()->begin();
-	auto endConst = container.concurrent()->end();
+	auto const_begin = container.concurrent()->begin();
+	auto const_end = container.concurrent()->end();
 	size = container.concurrent()->size();
-	ASSERT_FALSE(beginConst == endConst);
+	ASSERT_NE(const_begin, const_end);
 	ASSERT_EQ(size, 4);
 
-	{ // begin const
-		auto beginScope = container.exclusive()->begin();
-		beginScope->second++; // exclusive
-		ASSERT_EQ(beginScope->second, 6);
+	{
+		auto scope_begin = container.exclusive()->begin();
+		scope_begin->second++;
+		ASSERT_EQ(scope_begin->second, 6);
 	}
 }
 
 TEST_F(test_concurrent, TestRangeLoop)
 {
 	int result = 0;
-	auto container = _prepare_testing_data();
+	auto container = prepare_testing_data();
 
 	for (auto&& item : container.exclusive())
 	{
@@ -246,7 +248,7 @@ TEST_F(test_concurrent, TestRangeLoop)
 
 TEST_F(test_concurrent, TestExclusiveAccessSynchroAsync)
 {
-	auto container = _prepare_testing_data();
+	auto container = prepare_testing_data();
 
 	std::promise<void> promise;
 	auto future = promise.get_future();
@@ -263,7 +265,7 @@ TEST_F(test_concurrent, TestExclusiveAccessSynchroAsync)
 			promise.set_value();
 		});
 
-	future.wait();
+	ASSERT_EQ(future.wait_for(std::chrono::seconds(10)), std::future_status::ready);
 
 	int expected_value = 6;
 	for (auto&& item : container.exclusive())
@@ -300,7 +302,7 @@ TEST_F(test_concurrent, TestIndexOperator)
 
 TEST_F(test_concurrent, TestFunctionCallOperator)
 {
-	auto container = _prepare_testing_data();
+	auto container = prepare_testing_data();
 	{
 		auto scope = container.exclusive();
 		scope().emplace(30, 30);
@@ -320,7 +322,7 @@ TEST_F(test_concurrent, TestFunctionCallOperator)
 
 TEST_F(test_concurrent, TestSwapSemantics)
 {
-	auto container = _prepare_testing_data();
+	auto container = prepare_testing_data();
 
 	std::map<int, int> other_container;
 	other_container.emplace(30, 30);
@@ -364,7 +366,7 @@ TEST_F(test_concurrent, TestSwapSemantics)
 
 TEST_F(test_concurrent, TestMoveSemantics)
 {
-	auto container = _prepare_testing_data();
+	auto container = prepare_testing_data();
 	auto&& scope = container.exclusive();
 	auto other_container = scope.move();
 
@@ -376,7 +378,7 @@ TEST_F(test_concurrent, TestMoveSemantics)
 
 TEST_F(test_concurrent, TestSetSemantics)
 {
-	auto container = _prepare_testing_data();
+	auto container = prepare_testing_data();
 
 	std::map<int, int> other_container;
 	other_container.emplace(30, 30);
@@ -409,7 +411,7 @@ TEST_F(test_concurrent, TestSetSemantics)
 
 TEST_F(test_concurrent, TestGetSemantics)
 {
-	auto container = _prepare_testing_data();
+	auto container = prepare_testing_data();
 	{
 		auto scope = container.exclusive();
 		scope.get().emplace(30, 30);
@@ -429,55 +431,56 @@ TEST_F(test_concurrent, TestGetSemantics)
 
 TEST_F(test_concurrent, TestUserDefinedConversion)
 {
-	int iCalls = 0;
-	auto container = _prepare_testing_data();
-	auto testLambda = [&](std::map<int, int>&)
+	int call_count = 0;
+	auto container = prepare_testing_data();
+	auto take_mutable = [&](std::map<int, int>&)
 	{
-		iCalls++;
+		call_count++;
 	};
 
-	auto testLambdaConst = [&](const std::map<int, int>&)
+	auto take_const = [&](const std::map<int, int>&)
 	{
-		iCalls++;
+		call_count++;
 	};
 
-	testLambda(container.exclusive());
-	testLambdaConst(container.exclusive());
-	testLambdaConst(container.concurrent());
+	take_mutable(container.exclusive());
+	take_const(container.exclusive());
+	static_assert(!std::is_convertible_v<decltype(container.concurrent()), std::map<int, int>&>);
+	take_const(container.concurrent());
 
-	ASSERT_EQ(iCalls, 3);
+	ASSERT_EQ(call_count, 3);
 }
 
 TEST_F(test_concurrent, TestSynchronisationSemantics)
 {
 	size_t size = 0;
-	std::condition_variable_any cv;
-	auto container = _prepare_testing_data();
-	auto oFuture = std::async(std::launch::async, [&size, &cv, &container]()
+	std::condition_variable_any condition;
+	auto container = prepare_testing_data();
+	auto waiter = std::async(std::launch::async, [&size, &condition, &container]()
 		{
-			container.exclusive().wait(cv);
-			container.exclusive().wait(cv, [&size]()
+			container.exclusive().wait(condition);
+			container.exclusive().wait(condition, [&size]()
 				{
 					return ++size == 2;
 				});
 
-			container.concurrent().wait(cv);
-			container.concurrent().wait(cv, [&size]()
+			container.concurrent().wait(condition);
+			container.concurrent().wait(condition, [&size]()
 				{
 					return ++size == 4;
 				});
 		});
 
-	for (; oFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready;)
-		cv.notify_one();
+	for (; waiter.wait_for(std::chrono::seconds(0)) != std::future_status::ready;)
+		condition.notify_one();
 
-	oFuture.get();
+	waiter.get();
 	ASSERT_EQ(size, 4);
 }
 
 TEST_F(test_concurrent, TestUnlockSemantics)
 {
-	auto container = _prepare_testing_data();
+	auto container = prepare_testing_data();
 	{
 		auto scope = container.exclusive();
 		ASSERT_TRUE(scope().contains(15));
@@ -507,8 +510,8 @@ TEST_F(test_concurrent, TestUnlockSemantics)
 
 TEST_F(test_concurrent, TestLockSemantics)
 {
-	auto container = _prepare_testing_data();
-	{ // lock write
+	auto container = prepare_testing_data();
+	{
 		auto&& scope = container.exclusive();
 		scope->emplace(40, 40);
 		ASSERT_EQ(scope().at(40), 40);
@@ -533,7 +536,7 @@ TEST_F(test_concurrent, TestLockSemantics)
 		ASSERT_EQ(scope().at(226), 226);
 	}
 
-	{ // Acquire read
+	{
 		auto&& scope = container.concurrent();
 		ASSERT_EQ(scope().at(40), 40);
 		scope.unlock();
@@ -555,7 +558,7 @@ TEST_F(test_concurrent, TestLockSemantics)
 
 TEST_F(test_concurrent, TestReassign)
 {
-	auto container = _prepare_testing_data();
+	auto container = prepare_testing_data();
 	auto scope(container.exclusive());
 	ASSERT_THROW(
 		{
@@ -617,54 +620,54 @@ TEST_F(test_concurrent, TestReassign)
 
 TEST_F(test_concurrent, TestContainerCopy)
 {
-	{ // exclusive
-		concurrent::map<int, int> container2;
-		int originalValue = 0;
+	{
+		concurrent::map<int, int> copied_container;
+		int original_value = 0;
 		{
-			auto container = _prepare_testing_data();
+			auto container = prepare_testing_data();
 			auto&& scope = container.exclusive();
 			ASSERT_EQ(scope->at(15), 15);
-			originalValue = scope->at(15);
+			original_value = scope->at(15);
 			scope.unlock();
-			container2 = container;
+			copied_container = container;
 		}
 
-		auto scope = container2.exclusive();
-		ASSERT_EQ(scope->at(15), originalValue);
+		auto scope = copied_container.exclusive();
+		ASSERT_EQ(scope->at(15), original_value);
 
 		scope.unlock();
 		scope.lock();
 
-		ASSERT_EQ(scope->at(15), originalValue);
+		ASSERT_EQ(scope->at(15), original_value);
 	}
 
-	{ // concurrent
-		concurrent::map<int, int> container2;
-		int originalValue = 0;
+	{
+		concurrent::map<int, int> copied_container;
+		int original_value = 0;
 
 		{
-			auto container = _prepare_testing_data();
+			auto container = prepare_testing_data();
 			auto scope = container.concurrent();
 			ASSERT_EQ(scope->at(15), 15);
-			originalValue = scope->at(15);
+			original_value = scope->at(15);
 			scope.unlock();
-			container2 = container;
+			copied_container = container;
 		}
 
-		auto scope = container2.concurrent();
-		ASSERT_EQ(scope->at(15), originalValue);
+		auto scope = copied_container.concurrent();
+		ASSERT_EQ(scope->at(15), original_value);
 
 		scope.unlock();
 		scope.lock();
 
-		ASSERT_EQ(scope->at(15), originalValue);
+		ASSERT_EQ(scope->at(15), original_value);
 	}
 }
 
 TEST_F(test_concurrent, TestDebugLocksInformation)
 {
 	concurrent::resource_owner_debug<std::unordered_set<int>> container;
-	{ // exclusive
+	{
 		ASSERT_FALSE(container.get_exclusive_lock_details().has_value());
 		{
 			[[maybe_unused]] auto&& scope = container.exclusive();
@@ -680,13 +683,13 @@ TEST_F(test_concurrent, TestDebugLocksInformation)
 		ASSERT_TRUE(container.get_exclusive_lock_details().has_value());
 	}
 
-	{ // concurrent
+	{
 		ASSERT_TRUE(container.get_concurrent_lock_details().empty());
 		{
 			[[maybe_unused]] auto&& first_scope = container.concurrent();
 			[[maybe_unused]] auto&& second_scope = container.concurrent();
 
-			ASSERT_EQ((size_t) 2, container.get_concurrent_lock_details().size());
+			ASSERT_EQ(size_t{ 2 }, container.get_concurrent_lock_details().size());
 		}
 
 		ASSERT_TRUE(container.get_concurrent_lock_details().empty());
@@ -701,18 +704,21 @@ TEST_F(test_concurrent, TestDebugLocksInformation)
 
 TEST_F(test_concurrent, TestDebugConcurrentLoggingCallback)
 {
-	using namespace synchronization;
 	concurrent::resource_owner_debug<std::vector<int>> container;
 
 	int callback_count = 0;
 	std::vector<uint_least32_t> logged_lines;
 
+	const auto clear_callback = utility::make_finally([]()
+		{
+			lock_tracking_enabled::clear_logging_callback();
+		});
+
 	lock_tracking_enabled::set_logging_callback(
-		[&callback_count, &logged_lines](const lock_information& info, const void* mutex_ptr)
+		[&callback_count, &logged_lines](const lock_information& info, const void*)
 		{
 			callback_count++;
 			logged_lines.push_back(info.Location.line());
-			(void) mutex_ptr;
 		});
 
 	{
@@ -722,49 +728,49 @@ TEST_F(test_concurrent, TestDebugConcurrentLoggingCallback)
 
 	ASSERT_EQ(1, callback_count);
 	ASSERT_EQ(1, logged_lines.size());
-	lock_tracking_enabled::clear_logging_callback();
 }
 
 TEST_F(test_concurrent, TestDebugConcurrentLoggingCallbackConcurrentAccess)
 {
-	using namespace synchronization;
 	concurrent::resource_owner_debug<int> container;
 
 	int callback_count = 0;
 
+	const auto clear_callback = utility::make_finally([]()
+		{
+			lock_tracking_enabled::clear_logging_callback();
+		});
+
 	lock_tracking_enabled::set_logging_callback(
-		[&callback_count](const lock_information& info, const void* mutex_ptr)
+		[&callback_count](const lock_information&, const void*)
 		{
 			callback_count++;
-			(void) info;
-			(void) mutex_ptr;
 		});
 
 	{
-		auto scope1 = container.concurrent();
-		auto scope2 = container.concurrent();
-		(void) scope1;
-		(void) scope2;
+		[[maybe_unused]] auto first_scope = container.concurrent();
+		[[maybe_unused]] auto second_scope = container.concurrent();
 	}
 
 	ASSERT_EQ(2, callback_count);
-	lock_tracking_enabled::clear_logging_callback();
 }
 
 TEST_F(test_concurrent, TestDebugConcurrentLoggingCallbackWithConvenienceAlias)
 {
-	using namespace synchronization;
 #if !defined(NDEBUG) && !defined(SYNCHRONIZATION_NO_TRACKING)
 	concurrent::deque<int> container;
 
 	int callback_count = 0;
 
+	const auto clear_callback = utility::make_finally([]()
+		{
+			lock_tracking_enabled::clear_logging_callback();
+		});
+
 	lock_tracking_enabled::set_logging_callback(
-		[&callback_count](const lock_information& info, const void* mutex_ptr)
+		[&callback_count](const lock_information&, const void*)
 		{
 			callback_count++;
-			(void) info;
-			(void) mutex_ptr;
 		});
 
 	{
@@ -774,22 +780,23 @@ TEST_F(test_concurrent, TestDebugConcurrentLoggingCallbackWithConvenienceAlias)
 	}
 
 	ASSERT_EQ(1, callback_count);
-	lock_tracking_enabled::clear_logging_callback();
 #endif
 }
 
 TEST_F(test_concurrent, TestConcurrentLoggingCallbackMixed)
 {
-	using namespace synchronization;
 	concurrent::resource_owner_debug<std::map<int, int>> container;
 
 	int count = 0;
 
-	lock_tracking_enabled::set_logging_callback(
-		[&count](const lock_information& info, const void* mutex_ptr)
+	const auto clear_callback = utility::make_finally([]()
 		{
-			(void) info;
-			(void) mutex_ptr;
+			lock_tracking_enabled::clear_logging_callback();
+		});
+
+	lock_tracking_enabled::set_logging_callback(
+		[&count](const lock_information&, const void*)
+		{
 			count++;
 		});
 
@@ -801,21 +808,23 @@ TEST_F(test_concurrent, TestConcurrentLoggingCallbackMixed)
 	ASSERT_EQ(1, count);
 
 	{
-		auto concurrent_scope = container.concurrent();
-		(void) concurrent_scope;
+		[[maybe_unused]] auto concurrent_scope = container.concurrent();
 	}
 
 	ASSERT_EQ(2, count);
-	lock_tracking_enabled::clear_logging_callback();
 }
 
 TEST_F(test_concurrent, TestResourceTypeTracking)
 {
-	using namespace synchronization;
 	concurrent::resource_owner_debug<std::unordered_map<int, std::string>> container;
 
 	std::optional<lock_information> captured_exclusive_info;
 	std::optional<lock_information> captured_concurrent_info;
+
+	const auto clear_callback = utility::make_finally([]()
+		{
+			lock_tracking_enabled::clear_logging_callback();
+		});
 
 	lock_tracking_enabled::set_logging_callback(
 		[&captured_exclusive_info, &captured_concurrent_info](const lock_information& info, const void*)
@@ -840,8 +849,7 @@ TEST_F(test_concurrent, TestResourceTypeTracking)
 
 	{
 		auto scope = container.concurrent();
-		auto it = scope->find(1);
-		(void) it;
+		std::ignore = scope->find(1);
 	}
 
 	ASSERT_TRUE(captured_exclusive_info.has_value());
@@ -859,13 +867,16 @@ TEST_F(test_concurrent, TestResourceTypeTracking)
 	ASSERT_STREQ(
 		captured_exclusive_info->MutexType.name(),
 		typeid(std::shared_mutex).name());
-	lock_tracking_enabled::clear_logging_callback();
 }
 
 TEST_F(test_concurrent, TestResourceTypeTrackingRuntime)
 {
-	using namespace synchronization;
 	lock_tracking_runtime::enable_tracking();
+	const auto restore_tracking = utility::make_finally([]()
+		{
+			lock_tracking_runtime::clear_logging_callback();
+			lock_tracking_runtime::disable_tracking();
+		});
 
 	concurrent::resource_owner_runtime<std::vector<int>> container;
 
@@ -890,8 +901,6 @@ TEST_F(test_concurrent, TestResourceTypeTrackingRuntime)
 	ASSERT_STREQ(
 		captured_info->ResourceType->name(),
 		typeid(std::vector<int>).name());
-	lock_tracking_runtime::clear_logging_callback();
-	lock_tracking_runtime::disable_tracking();
 }
 
 TEST_F(test_concurrent, TestConcurrentReaderIsReadOnly)

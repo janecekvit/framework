@@ -1,7 +1,12 @@
 #include "janecekvit/storage/resource_wrapper.h"
 
+#include <cstdio>
 #include <fstream>
+#include <functional>
 #include <gtest/gtest.h>
+#include <list>
+#include <stdexcept>
+#include <string>
 
 using namespace janecekvit;
 using namespace std::string_literals;
@@ -10,56 +15,47 @@ namespace framework_tests
 {
 class test_resource_wrapper : public ::testing::Test
 {
-protected:
-	void SetUp() override
-	{
-	}
-	void TearDown() override
-	{
-	}
 };
 
 TEST_F(test_resource_wrapper, TestRelease)
 {
-	int* iValueChecker = nullptr;
+	int* released_pointer = nullptr;
 	{
-		auto oWrapperInt = storage::resource_wrapper<int*>(new int(5), [&](int*& i)
+		auto wrapper = storage::resource_wrapper<int*>(new int(5), [&](int*& pointer)
 			{
-				if (iValueChecker == i)
-					iValueChecker = nullptr;
+				if (released_pointer == pointer)
+					released_pointer = nullptr;
 
-				delete i;
-				i = nullptr;
+				delete pointer;
+				pointer = nullptr;
 			});
 
-		iValueChecker = oWrapperInt;
-		ASSERT_NE(nullptr, iValueChecker);
-		ASSERT_EQ(*oWrapperInt, 5);
+		released_pointer = wrapper;
+		ASSERT_NE(nullptr, released_pointer);
+		ASSERT_EQ(*wrapper, 5);
 	}
 
-	ASSERT_EQ(nullptr, iValueChecker);
+	ASSERT_EQ(nullptr, released_pointer);
 }
 
 TEST_F(test_resource_wrapper, TestUserConversion)
 {
-	{
-		auto oWrapperInt = storage::resource_wrapper<int*>(new int(5), [](int*& i)
-			{
-				delete i;
-				i = nullptr;
-			});
+	auto wrapper = storage::resource_wrapper<int*>(new int(5), [](int*& pointer)
+		{
+			delete pointer;
+			pointer = nullptr;
+		});
 
-		int& iReference = *oWrapperInt;
-		int* iUserDefinedCast = oWrapperInt; // user defined conversion
-		bool bTrue = oWrapperInt;			 // user defined conversion bool -> true
+	int& reference = *wrapper;
+	int* converted_pointer = wrapper;
+	bool converted_bool = wrapper;
 
-		ASSERT_NE(nullptr, iUserDefinedCast);
+	ASSERT_NE(nullptr, converted_pointer);
 
-		ASSERT_EQ(*iUserDefinedCast, 5);
-		ASSERT_EQ(*oWrapperInt, 5);
-		ASSERT_EQ(iReference, 5);
-		ASSERT_TRUE(bTrue);
-	}
+	ASSERT_EQ(*converted_pointer, 5);
+	ASSERT_EQ(*wrapper, 5);
+	ASSERT_EQ(reference, 5);
+	ASSERT_TRUE(converted_bool);
 }
 
 TEST_F(test_resource_wrapper, TestDeductionLValue)
@@ -77,9 +73,9 @@ TEST_F(test_resource_wrapper, TestDeductionLValue)
 TEST_F(test_resource_wrapper, TestDeductionConstLvalue)
 {
 	const int value = 100;
-	auto wrapper = storage::resource_wrapper(value, [](int& v)
+	auto wrapper = storage::resource_wrapper(value, [](int& resource)
 		{
-			v = 0;
+			resource = 0;
 		});
 
 	ASSERT_EQ(static_cast<int>(wrapper), 100);
@@ -87,188 +83,168 @@ TEST_F(test_resource_wrapper, TestDeductionConstLvalue)
 
 TEST_F(test_resource_wrapper, TestReset)
 {
-	int* iValueChecker = nullptr;
+	int* released_pointer = nullptr;
 	{
-		auto oWrapperInt = storage::resource_wrapper<int*>(new int(5), [&](int*& i)
+		auto wrapper = storage::resource_wrapper<int*>(new int(5), [&](int*& pointer)
 			{
-				if (iValueChecker == i)
-					iValueChecker = nullptr;
+				if (released_pointer == pointer)
+					released_pointer = nullptr;
 
-				delete i;
-				i = nullptr;
+				delete pointer;
+				pointer = nullptr;
 			});
 
-		iValueChecker = oWrapperInt;
-		ASSERT_NE(nullptr, iValueChecker);
+		released_pointer = wrapper;
+		ASSERT_NE(nullptr, released_pointer);
 
-		oWrapperInt.reset();
+		wrapper.reset();
 
-		ASSERT_EQ(nullptr, iValueChecker);
+		ASSERT_EQ(nullptr, released_pointer);
 	}
 
-	ASSERT_EQ(nullptr, iValueChecker);
+	ASSERT_EQ(nullptr, released_pointer);
 }
 
 TEST_F(test_resource_wrapper, TestRetrieve)
 {
-	auto oWrapperList = storage::resource_wrapper<std::list<int>>(std::list<int>{ 1, 2 }, [](std::list<int>& i)
+	auto wrapper = storage::resource_wrapper<std::list<int>>(std::list<int>{ 1, 2 }, [](std::list<int>& list)
 		{
-			i.clear();
+			list.clear();
 		});
 
-	ASSERT_EQ(size_t{ 2 }, oWrapperList->size());
+	ASSERT_EQ(size_t{ 2 }, wrapper->size());
 
-	bool bRetrieveCalled = false;
-	oWrapperList.retrieve([&](auto&&)
+	bool retrieve_called = false;
+	wrapper.retrieve([&](auto&&)
 		{
-			ASSERT_EQ(size_t{ 2 }, oWrapperList->size());
-			bRetrieveCalled = true;
+			ASSERT_EQ(size_t{ 2 }, wrapper->size());
+			retrieve_called = true;
 		});
 
-	ASSERT_TRUE(bRetrieveCalled);
+	ASSERT_TRUE(retrieve_called);
 }
 
 TEST_F(test_resource_wrapper, TestUpdate)
 {
-	auto oWrapperList = storage::resource_wrapper<std::list<int>>(std::list<int>{ 1, 2 }, [](std::list<int>& i)
+	auto wrapper = storage::resource_wrapper<std::list<int>>(std::list<int>{ 1, 2 }, [](std::list<int>& list)
 		{
-			i.clear();
+			list.clear();
 		});
 
-	ASSERT_EQ(size_t{ 2 }, oWrapperList->size());
+	ASSERT_EQ(size_t{ 2 }, wrapper->size());
 
-	oWrapperList.update([](auto&& list)
+	wrapper.update([](auto&& list)
 		{
 			list.emplace_back(3);
 		});
 
-	ASSERT_EQ(size_t{ 3 }, oWrapperList->size());
+	ASSERT_EQ(size_t{ 3 }, wrapper->size());
 }
 
 TEST_F(test_resource_wrapper, TestContainers)
 {
-	{ // Copy constructible
-		auto list = std::list<int>{
-			10, 20, 30
-		};
-		auto oWrapperList = storage::resource_wrapper<std::list<int>>(std::move(list), [](std::list<int>& i)
-			{
-				i.clear();
-			});
+	auto list = std::list<int>{ 10, 20, 30 };
+	auto wrapper = storage::resource_wrapper<std::list<int>>(std::move(list), [](std::list<int>& resource)
+		{
+			resource.clear();
+		});
 
-		ASSERT_EQ(size_t{ 3 }, oWrapperList->size());
+	ASSERT_EQ(size_t{ 3 }, wrapper->size());
 
-		auto it = oWrapperList.begin();
-		auto it2 = --oWrapperList.end();
+	auto first = wrapper.begin();
+	auto last = --wrapper.end();
 
-		ASSERT_EQ(10, *it);
-		ASSERT_EQ(30, *it2);
+	ASSERT_EQ(10, *first);
+	ASSERT_EQ(30, *last);
 
-		ASSERT_EQ(size_t{ 3 }, oWrapperList->size());
-	}
+	ASSERT_EQ(size_t{ 3 }, wrapper->size());
 }
 
 TEST_F(test_resource_wrapper, TestReassignment)
 {
-	int uDeleterCalled = 0;
-	{ // wrapper scope -> copy constructor by assignment operator
-		auto oWrapperInt = storage::resource_wrapper<int*>(new int(5), [&uDeleterCalled](int*& i)
+	int deleter_calls = 0;
+	{
+		auto wrapper = storage::resource_wrapper<int*>(new int(5), [&deleter_calls](int*& pointer)
 			{
-				delete i;
-				i = nullptr;
-				uDeleterCalled++;
+				delete pointer;
+				pointer = nullptr;
+				deleter_calls++;
 			});
 
-		ASSERT_EQ(5, *oWrapperInt);
+		ASSERT_EQ(5, *wrapper);
 
-		oWrapperInt = new int(10);
-		ASSERT_EQ(10, *oWrapperInt);
-		ASSERT_EQ(1, uDeleterCalled);
+		wrapper = new int(10);
+		ASSERT_EQ(10, *wrapper);
+		ASSERT_EQ(1, deleter_calls);
 	}
 
-	ASSERT_EQ(2, uDeleterCalled);
+	ASSERT_EQ(2, deleter_calls);
 }
 
 TEST_F(test_resource_wrapper, TestMoveReassignmentWithCopyDestruction)
 {
-	int uDeleterCalled = 0;
-	{ // wrapper scope -> Copy constructor by assignment operator
-		auto oWrappedInt1 = storage::resource_wrapper<int*>(new int(5), [&uDeleterCalled](int*& i)
-			{
-				delete i;
-				i = nullptr;
-				uDeleterCalled++;
-			});
+	int deleter_calls = 0;
+	auto deleter = [&deleter_calls](int*& pointer)
+	{
+		delete pointer;
+		pointer = nullptr;
+		deleter_calls++;
+	};
 
-		int* result = oWrappedInt1;
+	{
+		auto first_wrapper = storage::resource_wrapper<int*>(new int(5), deleter);
+
+		int* result = first_wrapper;
 		ASSERT_EQ(*result, 5);
-		ASSERT_EQ(*oWrappedInt1, 5);
-		ASSERT_EQ(uDeleterCalled, 0);
+		ASSERT_EQ(*first_wrapper, 5);
+		ASSERT_EQ(deleter_calls, 0);
 
-		oWrappedInt1 = storage::resource_wrapper<int*>(new int(10), [&uDeleterCalled](int*& i)
-			{
-				delete i;
-				i = nullptr;
-				uDeleterCalled++;
-			});
+		first_wrapper = storage::resource_wrapper<int*>(new int(10), deleter);
 
-		ASSERT_EQ(*oWrappedInt1, 10);
-		ASSERT_EQ(uDeleterCalled, 1);
+		ASSERT_EQ(*first_wrapper, 10);
+		ASSERT_EQ(deleter_calls, 1);
 
-		auto oWrappedInt2 = storage::resource_wrapper<int*>(new int(15), [&uDeleterCalled](int*& i)
-			{
-				delete i;
-				i = nullptr;
-				uDeleterCalled++;
-			});
+		auto second_wrapper = storage::resource_wrapper<int*>(new int(15), deleter);
 
-		oWrappedInt1 = oWrappedInt2;
-		ASSERT_EQ(*oWrappedInt1, 15);
-		ASSERT_EQ(uDeleterCalled, 2);
+		first_wrapper = second_wrapper;
+		ASSERT_EQ(*first_wrapper, 15);
+		ASSERT_EQ(deleter_calls, 2);
 	}
-	ASSERT_EQ(uDeleterCalled, 3);
+	ASSERT_EQ(deleter_calls, 3);
 }
 
 TEST_F(test_resource_wrapper, TestDeleterException)
 {
-	auto oWrappedInt = storage::resource_wrapper(new int(5), [](int*& i)
+	auto wrapper = storage::resource_wrapper(new int(5), [](int*& pointer)
 		{
-			delete i;
-			i = nullptr;
+			delete pointer;
+			pointer = nullptr;
 			throw std::runtime_error("Deleter exception");
 		});
 
-	try
-	{
-		ASSERT_EQ(*oWrappedInt, 5);
-		oWrappedInt.reset();
-	}
-	catch (const std::exception&)
-	{
-		FAIL();
-	}
+	ASSERT_EQ(*wrapper, 5);
+	ASSERT_NO_THROW(wrapper.reset());
 }
 
 TEST_F(test_resource_wrapper, TestDeleterExceptionCallback)
 {
-	bool callbackCalled = false;
-	auto oWrappedInt = storage::resource_wrapper(
-		new int(5), [](int*& i)
+	std::string received_message;
+	auto wrapper = storage::resource_wrapper(
+		new int(5), [](int*& pointer)
 		{
-			delete i;
-			i = nullptr;
+			delete pointer;
+			pointer = nullptr;
 			throw std::runtime_error("Deleter exception");
 		},
-		[&callbackCalled](const std::exception& ex)
+		[&received_message](const std::exception& ex)
 		{
-			callbackCalled = true;
-			ASSERT_THROW(throw ex, std::exception);
+			received_message = ex.what();
 		});
 
-	ASSERT_EQ(*oWrappedInt, 5);
-	ASSERT_FALSE(callbackCalled);
-	oWrappedInt.reset();
-	ASSERT_TRUE(callbackCalled);
+	ASSERT_EQ(*wrapper, 5);
+	ASSERT_EQ(""s, received_message);
+	wrapper.reset();
+	ASSERT_EQ("Deleter exception"s, received_message);
 }
 
 TEST_F(test_resource_wrapper, TestDeleterExceptionCallbackLvalue)
@@ -303,10 +279,10 @@ TEST_F(test_resource_wrapper, TestMoveKeepsExceptionCallback)
 	{
 		auto source = storage::resource_wrapper<int*, std::function<void(int*&)>, std::function<void(const std::exception&)>>(
 			new int(5),
-			[](int*& i)
+			[](int*& pointer)
 			{
-				delete i;
-				i = nullptr;
+				delete pointer;
+				pointer = nullptr;
 				throw std::runtime_error("Deleter exception");
 			},
 			[&callback_calls](const std::exception&)
@@ -324,10 +300,10 @@ TEST_F(test_resource_wrapper, TestMoveKeepsExceptionCallback)
 
 TEST_F(test_resource_wrapper, TestDeleterNonStdException)
 {
-	auto wrapper = storage::resource_wrapper<int*>(new int(5), [](int*& i)
+	auto wrapper = storage::resource_wrapper<int*>(new int(5), [](int*& pointer)
 		{
-			delete i;
-			i = nullptr;
+			delete pointer;
+			pointer = nullptr;
 			throw 1;
 		});
 
@@ -338,101 +314,120 @@ TEST_F(test_resource_wrapper, TestDeleterNonStdException)
 
 TEST_F(test_resource_wrapper, TestSimpleStruct)
 {
-	struct SimpleStruct
+	struct simple_struct
 	{
 		int* value = nullptr;
 	};
 
-	int* valueChecker = new int(5);
-	SimpleStruct structValue = { valueChecker };
+	int* released_value = new int(5);
+	simple_struct resource = { released_value };
 
 	{
-		auto oWrapperStruct = storage::resource_wrapper<SimpleStruct>(structValue, [&valueChecker](SimpleStruct& s)
+		auto wrapper = storage::resource_wrapper<simple_struct>(resource, [&released_value](simple_struct& wrapped)
 			{
-				if (valueChecker == s.value)
-					valueChecker = nullptr;
-				delete s.value;
-				s.value = nullptr;
+				if (released_value == wrapped.value)
+					released_value = nullptr;
+				delete wrapped.value;
+				wrapped.value = nullptr;
 			});
-		ASSERT_NE(nullptr, valueChecker);
-		ASSERT_EQ(*(oWrapperStruct->value), 5);
+		ASSERT_NE(nullptr, released_value);
+		ASSERT_EQ(*(wrapper->value), 5);
 	}
 
-	ASSERT_EQ(nullptr, valueChecker);
+	ASSERT_EQ(nullptr, released_value);
 }
 
 TEST_F(test_resource_wrapper, TestNonCopyableResource)
 {
-	struct NonCopyable
+	struct non_copyable
 	{
-		int value;
-		NonCopyable(int v) : value(v) {}
-		NonCopyable(const NonCopyable&) = delete;
-		NonCopyable(NonCopyable&&) = default;
+		int value = 0;
+
+		explicit non_copyable(int initial)
+			: value(initial)
+		{
+		}
+
+		non_copyable(const non_copyable&) = delete;
+		non_copyable(non_copyable&&) = default;
+		non_copyable& operator=(const non_copyable&) = delete;
+		non_copyable& operator=(non_copyable&&) = default;
+		~non_copyable() = default;
 	};
 
-	bool deleterCalled = false;
+	bool deleter_called = false;
 	{
-		auto wrapper = storage::resource_wrapper<NonCopyable>(
-			NonCopyable{ 77 },
-			[&deleterCalled](NonCopyable& nc)
+		auto wrapper = storage::resource_wrapper<non_copyable>(
+			non_copyable{ 77 },
+			[&deleter_called](non_copyable& resource)
 			{
-				deleterCalled = true;
-				nc.value = 0;
+				deleter_called = true;
+				resource.value = 0;
 			});
 
 		ASSERT_EQ(wrapper->value, 77);
 	}
-	ASSERT_TRUE(deleterCalled);
+	ASSERT_TRUE(deleter_called);
 }
 
 TEST_F(test_resource_wrapper, TestPerfectForwardingPreservation)
 {
-	struct TrackableCopyMove
+	struct copy_move_counter
 	{
-		int* copyCount;
-		int* moveCount;
+		int* copy_count = nullptr;
+		int* move_count = nullptr;
 
-		TrackableCopyMove(int* cc, int* mc)
-			: copyCount(cc)
-			, moveCount(mc)
+		copy_move_counter(int* copy_counter, int* move_counter)
+			: copy_count(copy_counter)
+			, move_count(move_counter)
 		{
-		}
-		TrackableCopyMove(const TrackableCopyMove& other)
-			: copyCount(other.copyCount), moveCount(other.moveCount)
-		{
-			(*copyCount)++;
 		}
 
-		TrackableCopyMove(TrackableCopyMove&& other) noexcept
-			: copyCount(other.copyCount), moveCount(other.moveCount)
+		copy_move_counter(const copy_move_counter& other)
+			: copy_count(other.copy_count)
+			, move_count(other.move_count)
 		{
-			(*moveCount)++;
+			(*copy_count)++;
 		}
+
+		copy_move_counter(copy_move_counter&& other) noexcept
+			: copy_count(other.copy_count)
+			, move_count(other.move_count)
+		{
+			(*move_count)++;
+		}
+
+		copy_move_counter& operator=(const copy_move_counter&) = delete;
+		copy_move_counter& operator=(copy_move_counter&&) = delete;
+		~copy_move_counter() = default;
 	};
 
-	int copyCount = 0;
-	int moveCount = 0;
+	int copies = 0;
+	int moves = 0;
 
 	{
-		auto wrapper1 = storage::resource_wrapper<TrackableCopyMove>(
-			TrackableCopyMove{ &copyCount, &moveCount },
-			[](TrackableCopyMove&) {});
+		auto moved_wrapper = storage::resource_wrapper<copy_move_counter>(
+			copy_move_counter{ &copies, &moves },
+			[](copy_move_counter&)
+			{
+			});
 
-		ASSERT_EQ(copyCount, 0);
-		ASSERT_GE(moveCount, 1);
+		ASSERT_EQ(copies, 0);
+		ASSERT_GE(moves, 1);
 	}
 
-	copyCount = 0;
-	moveCount = 0;
+	copies = 0;
+	moves = 0;
 
 	{
-		TrackableCopyMove obj{ &copyCount, &moveCount };
-		auto wrapper2 = storage::resource_wrapper<TrackableCopyMove>(
-			obj,
-			[](TrackableCopyMove&) {});
+		copy_move_counter source{ &copies, &moves };
+		auto copied_wrapper = storage::resource_wrapper<copy_move_counter>(
+			source,
+			[](copy_move_counter&)
+			{
+			});
 
-		ASSERT_GE(copyCount, 1);
+		ASSERT_GE(copies, 1);
 	}
 }
 
