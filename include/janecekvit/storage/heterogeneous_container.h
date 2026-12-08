@@ -17,8 +17,7 @@
 namespace janecekvit::storage
 {
 /// <summary>
-/// Heterogeneous Container store any copy constructible object for the future processing
-///  Heterogeneous Container implement lazy evaluation idiom to enable processing input arguments as late as possible
+/// Container of copyable values of any types, grouped by type and read back by type.
 /// </summary>
 template <class... _UserDefinedTypes>
 class heterogeneous_container final

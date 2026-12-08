@@ -10,7 +10,6 @@
 #include <ranges>
 #include <string>
 #include <thread>
-
 #if _WIN32 || _WIN64
 #if _WIN64
 #define ENVIRONMENT_64
@@ -21,7 +20,6 @@
 
 using namespace janecekvit;
 using namespace std::string_literals;
-
 struct impl : public virtual memory::cloneable<impl>
 {
 	std::unique_ptr<impl> clone() const override
@@ -29,19 +27,16 @@ struct impl : public virtual memory::cloneable<impl>
 		return std::make_unique<impl>(*this);
 	}
 };
-
 class Ports
 {
 public:
 	unsigned int uSourcePort, uDestinationPort;
-
 	Ports(unsigned int uSPort, unsigned int uDPort)
 		: uSourcePort(uSPort)
 		, uDestinationPort(uDPort)
 	{
 		m_mapINT.emplace(uSPort, uDPort);
 	}
-
 	void Compute() const
 	{
 		utility::execute_on_container(m_mapINT, 5, [](auto& oResult)
@@ -53,14 +48,12 @@ public:
 private:
 	std::unordered_map<int, int> m_mapINT;
 };
-
 struct PortsCmp
 {
 	size_t operator()(const Ports& x) const
 	{
 		return (std::hash<int>()(x.uSourcePort) ^ std::hash<int>()(x.uDestinationPort));
 	}
-
 	bool operator()(const Ports& a, const Ports& b) const
 	{
 		return a.uSourcePort == b.uSourcePort && a.uDestinationPort == b.uDestinationPort;
@@ -75,7 +68,6 @@ protected:
 	void SetUp() override
 	{
 	}
-
 	void TearDown() override
 	{
 	}
@@ -163,7 +155,6 @@ TEST_F(test_constraints, TestContainerTraits)
 	WithoutBegin d;
 	WithoutSize e;
 	MyContainer f;
-
 	ASSERT_EQ(constraints::is_container_v<decltype(a)>, false);
 	ASSERT_EQ(constraints::is_container_v<decltype(b)>, true);
 	ASSERT_EQ(constraints::is_container_v<decltype(c)>, false);

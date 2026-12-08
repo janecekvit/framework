@@ -28,8 +28,8 @@ template <class _Callable>
 class extension_method_with_arguments;
 
 /// <summary>
-/// is_extension_method_v is true for extension_method and extension_method_with_arguments specializations.
-/// Such types are never treated as a subject of operator |, so ext1 | ext2 always composes.
+/// True for extension_method and extension_method_with_arguments. Such types are never a subject of operator |,
+/// so extension1 | extension2 always composes.
 /// </summary>
 template <class _Type>
 inline constexpr bool is_extension_method_v = false;
@@ -158,30 +158,9 @@ private:
 } // namespace details
 
 /// <summary>
-/// extension_method wraps a callable that takes the subject as its only argument and makes it usable
-/// as an extension method: subject | extension calls extension(subject).
-/// The operators are hidden friends, found only by argument-dependent lookup on the extension,
-/// so they work on any type, including std and third-party types, without a using directive.
-/// A subject the callable does not accept removes operator | from overload resolution
-/// instead of failing inside the callable.
-///	- subject | extension applies the extension.
-///	- extension1 | extension2 composes them: subject | (extension1 | extension2) == (subject | extension1) | extension2.
-///	- !extension, extension1 && extension2, extension1 || extension2 build predicates; they combine extensions only,
-///	  the built-in operators over bool stay untouched, and short-circuit happens when the predicate is applied.
-/// The extension is also a function object, so it can be passed to std::ranges algorithms as a predicate or projection.
-/// Operator | binds tighter than && and ||: write subject | (extension1 && extension2).
+/// Wraps a callable taking the subject as its only argument: subject | extension calls callable(subject).
+/// Also a function object, so it serves as a std::ranges predicate or projection.
 /// </summary>
-/// <example>
-/// <code>
-/// inline constexpr extensions::extension_method is_even{ [](int value) noexcept
-///	{
-///		return value % 2 == 0;
-///	} };
-///
-/// bool result = 4 | is_even;
-/// auto count = std::ranges::count_if(values, is_even && !is_negative);
-/// </code>
-/// </example>
 template <class _Callable>
 class [[nodiscard]] extension_method
 {
@@ -202,7 +181,8 @@ public:
 	}
 
 	/// <summary>
-	/// Applies the extension to the subject: subject | extension.
+	/// Applies the extension to the subject. A hidden friend, so it works on any subject type, std and third-party
+	/// types included, without a using directive; a subject the callable does not accept removes it from overload resolution.
 	/// </summary>
 	template <class _Subject>
 		requires(!is_extension_method_v<std::remove_cvref_t<_Subject>>) && std::invocable<const _Callable&, _Subject>
@@ -212,7 +192,7 @@ public:
 	}
 
 	/// <summary>
-	/// Composes two extensions: the result applies first, then second to its result.
+	/// Composes two extensions: subject | (first | second) is (subject | first) | second.
 	/// </summary>
 	template <class _Other>
 	[[nodiscard]] friend constexpr auto operator|(extension_method first, extension_method<_Other> second)
@@ -232,6 +212,7 @@ public:
 
 	/// <summary>
 	/// Builds a predicate that holds when both predicates hold; the second one is applied only when the first one holds.
+	/// Operator | binds tighter than &&: write subject | (first && second).
 	/// </summary>
 	template <class _Other>
 	[[nodiscard]] friend constexpr auto operator&&(extension_method first, extension_method<_Other> second)
@@ -243,6 +224,7 @@ public:
 
 	/// <summary>
 	/// Builds a predicate that holds when either predicate holds; the second one is applied only when the first one does not hold.
+	/// Operator | binds tighter than ||: write subject | (first || second).
 	/// </summary>
 	template <class _Other>
 	[[nodiscard]] friend constexpr auto operator||(extension_method first, extension_method<_Other> second)
@@ -256,29 +238,13 @@ private:
 	JANECEKVIT_NO_UNIQUE_ADDRESS _Callable _callable;
 };
 
-/// <summary>
-/// User-defined deduction guide CTAD for extension_method
-/// </summary>
 template <class _Callable>
 extension_method(_Callable) -> extension_method<_Callable>;
 
 /// <summary>
-/// extension_method_with_arguments wraps a callable taking the subject followed by further arguments.
-/// Calling it with the further arguments binds them after the subject, like std::bind_back,
-/// and returns an extension_method: subject | extension(arguments...) calls callable(subject, arguments...).
-/// The bound arguments are decay-copied into the returned extension, so pass owning types
-/// (std::string rather than std::string_view) when the extension outlives the expression it is built in.
+/// Wraps a callable taking the subject followed by further arguments: subject | extension(arguments...)
+/// calls callable(subject, arguments...).
 /// </summary>
-/// <example>
-/// <code>
-/// inline constexpr extensions::extension_method_with_arguments starts_with{ [](std::string_view text, std::string_view prefix) noexcept
-///	{
-///		return text.starts_with(prefix);
-///	} };
-///
-/// bool result = "hello"sv | starts_with("he");
-/// </code>
-/// </example>
 template <class _Callable>
 class [[nodiscard]] extension_method_with_arguments
 {
@@ -289,7 +255,9 @@ public:
 	}
 
 	/// <summary>
-	/// Binds the arguments after the subject and returns the extension_method to apply.
+	/// Binds the arguments after the subject, like std::bind_back, and returns the extension_method to apply.
+	/// The arguments are decay-copied, so pass owning types (std::string, not std::string_view)
+	/// when the extension outlives the expression it is built in.
 	/// </summary>
 	template <class... _Arguments>
 		requires std::copy_constructible<_Callable> && (std::constructible_from<std::decay_t<_Arguments>, _Arguments> && ...)
@@ -305,9 +273,6 @@ private:
 	JANECEKVIT_NO_UNIQUE_ADDRESS _Callable _callable;
 };
 
-/// <summary>
-/// User-defined deduction guide CTAD for extension_method_with_arguments
-/// </summary>
 template <class _Callable>
 extension_method_with_arguments(_Callable) -> extension_method_with_arguments<_Callable>;
 

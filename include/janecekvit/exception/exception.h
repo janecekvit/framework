@@ -17,10 +17,12 @@
 
 namespace janecekvit::exception
 {
+/// <summary>
+/// Exception whose what() starts with the source location and the thread it was created on.
+/// </summary>
 class exception : public std::exception
 {
 public:
-
 #if defined(HAS_STD_FORMAT)
 	template <janecekvit::constraints::format_view _Fmt, class... _Args>
 	exception(_Fmt&& format, std::tuple<_Args...> arguments = {}, std::source_location&& srcl = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
@@ -166,6 +168,9 @@ private:
 	std::thread::id _thread;
 };
 
+/// <summary>
+/// Throws _Exception from its constructor, built from the format, the arguments and the call site.
+/// </summary>
 template <class _Exception, janecekvit::constraints::format_view _Fmt, class... _Args>
 class throw_exception
 {

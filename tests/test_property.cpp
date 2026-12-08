@@ -8,7 +8,6 @@
 #include <iostream>
 #include <string>
 #include <thread>
-
 #if _WIN32 || _WIN64
 #if _WIN64
 #define ENVIRONMENT_64
@@ -25,6 +24,7 @@ struct SimpleValue
 	SimpleValue(int val)
 		: Value()
 	{
+		// reserve + push_back: vector(count) here trips a GCC 14 -Warray-bounds false positive in Release.
 		Value.reserve(val);
 		for (int i = 0; i < val; ++i) {
 			Value.push_back(i);  // Explicit element insertion
@@ -91,8 +91,6 @@ struct PropertyHolder
 	}
 };
 
-////////////////////////////////////////////////////////////////////////////////////////////
-
 namespace framework_tests
 {
 class test_property : public ::testing::Test
@@ -101,7 +99,6 @@ protected:
 	void SetUp() override
 	{
 	}
-
 	void TearDown() override
 	{
 	}
@@ -113,7 +110,6 @@ TEST_F(test_property, TestPropertyConstruction)
 	const SimpleValue intHolderConst(10);
 	SimpleValue intHolderMove(15);
 
-	// construction tests by value
 	utility::property<SimpleValue> value(intHolder);
 	ASSERT_EQ(value->Value.size(), size_t(5));
 
@@ -123,7 +119,6 @@ TEST_F(test_property, TestPropertyConstruction)
 	utility::property<SimpleValue> valueMove(std::move(intHolderMove));
 	ASSERT_EQ(valueMove->Value.size(), size_t(15));
 
-	// construction tests by property
 	utility::property<SimpleValue> valueByProperty(value);
 	ASSERT_EQ(valueByProperty->Value.size(), size_t(5));
 
@@ -140,7 +135,6 @@ TEST_F(test_property, TestPropertyConstructionPrivate)
 	const SimpleValue intHolderConst(10);
 	SimpleValue intHolderMove(15);
 
-	// construction tests by value
 	PropertyHolder value(intHolder);
 	ASSERT_TRUE(value.CheckValue(5));
 
@@ -150,7 +144,6 @@ TEST_F(test_property, TestPropertyConstructionPrivate)
 	PropertyHolder valueMove(std::move(intHolderMove));
 	ASSERT_TRUE(valueMove.CheckValue(15));
 
-	// construction tests by property
 	PropertyHolder valueByProperty(value);
 	ASSERT_TRUE(valueByProperty.CheckValue(size_t(5)));
 
@@ -171,7 +164,6 @@ TEST_F(test_property, TestPropertyAssign)
 	const auto valueConst = utility::property<SimpleValue>(intHolderConst);
 	auto valueMove = utility::property<SimpleValue>(std::move(intHolderMove));
 
-	// construction tests by property
 	auto valueCopy = value;
 	ASSERT_EQ(valueCopy->Value.size(), size_t(5));
 
@@ -204,13 +196,11 @@ TEST_F(test_property, TestPropertyAssignPrivate)
 
 TEST_F(test_property, TestPropertyUserDefinedConversions)
 {
-	// bool conversions
 	auto valueTrue = utility::property<int>(5);
 	ASSERT_TRUE(static_cast<bool>(valueTrue));
 	const auto valueFalse = utility::property<int>(0);
 	ASSERT_FALSE(static_cast<bool>(valueFalse));
 
-	// user defined conversions
 	auto value = utility::property<int>(10);
 	const int intValueConst = value;
 	const int& intRefValueConst = value;

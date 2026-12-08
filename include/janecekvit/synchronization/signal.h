@@ -12,10 +12,8 @@ namespace janecekvit::synchronization
 {
 
 /// <summary>
-/// The signal is used for synchronization between different threads.
-/// It sets an auto reset state by default, where it resets after each blocking call, or to the manual reset state.
-/// It could be used with std::condition_variable_any, std::condition_variable, or std::binary_semaphore.
-/// Manual reset works only with std::condition_variable_any, std::condition_variable.
+/// Signal between threads over a condition variable or a binary semaphore.
+/// Auto reset consumes the signal with each released waiter; manual reset (condition variables only) keeps it until reset().
 /// </summary>
 template <typename _SyncPrimitive = std::binary_semaphore, bool _ManualReset = false>
 	requires(constraints::semaphore_type<_SyncPrimitive, 1> || constraints::condition_variable_type<_SyncPrimitive>) && (!(constraints::semaphore_type<_SyncPrimitive> && _ManualReset))
@@ -161,7 +159,7 @@ public:
 			std::lock_guard lock(_state.state_mutex);
 			_state.signal_version.fetch_add(1, std::memory_order_acq_rel);
 
-			// auto-reset mode - current waiters are woken by the version, the flag is left for a next waiter only when nobody waits
+			// Auto reset: current waiters are released by the version; the flag is kept for a next waiter only when nobody waits.
 			if constexpr (_ManualReset)
 			{
 				_state.signalized.store(true, std::memory_order_release);
@@ -287,27 +285,18 @@ private:
 		if (_state.auto_reset_version.load(std::memory_order_acquire) != initial_ver)
 			return true;
 
-		// Auto-reset: atomically check and reset
 		return _state.signalized.exchange(false, std::memory_order_acq_rel);
 	}
 
 private:
-	/// <summary>
-	/// state management for persistent signaling
-	/// </summary>
 	struct signal_state
 	{
 		mutable std::mutex state_mutex;
 		std::atomic<bool> signalized{ false };
+		// Guarded by state_mutex.
 		std::atomic<uint64_t> signal_version{ 0 }; // Detects signal changes
-
-		// auto-reset mode - broadcast to all waiters signalize_all()
 		std::atomic<uint64_t> auto_reset_version{ 0 };
-
-		// manual-reset mode - wake all waiters
 		std::atomic<uint64_t> manual_reset_version{ 0 };
-
-		// condition variable mode - blocked waiters, guarded by state_mutex
 		uint64_t waiters = 0;
 	};
 

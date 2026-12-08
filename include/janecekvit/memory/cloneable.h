@@ -16,30 +16,14 @@ namespace janecekvit::memory
 {
 
 /// <summary>
-/// Interface for implementing the clone pattern.
+/// Interface of the clone pattern: clone() returns a copy of the object owned by a std::unique_ptr.
 /// </summary>
-/// <typeparam name="_T">The type of the class implementing the interface.</typeparam>
-/// <example>
-/// <code>
-/// struct impl : public virtual cloneable<impl>
-/// {
-/// 	std::unique_ptr<impl> clone() const override
-/// 	{
-///         return std::make_unique<impl>(*this);
-/// 	}
-/// };
-/// </code>
-/// </example>
 template <class _T>
 class cloneable
 {
 public:
 	virtual ~cloneable() = default;
 
-	/// <summary>
-	/// Method to clone the current instance of the object and wrap it in a RAII memory wrapper.
-	/// </summary>
-	/// <returns>Returns a memory-safe free pointer to this instance of the object.</returns>
 	virtual std::unique_ptr<_T> clone() const = 0;
 };
 

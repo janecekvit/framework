@@ -35,19 +35,11 @@ Purpose:	header file contains lock ownership tracking for concurrent containers
 #include <utility>
 #include <variant>
 
-/// Namespace owns set of thread-safe concurrent containers and methods that implemented over basic stl containers
-///  and thread-safe methods for every possible concurrent object
 namespace janecekvit::synchronization
 {
-/// <summary>
-/// Concept for supported mutex types
-/// </summary>
 template <class _Type>
 concept is_supported_mutex = constraints::is_shared_mutex_type<_Type> || constraints::is_mutex_type<_Type>;
 
-/// <summary>
-/// Concept for lock tracking policies
-/// </summary>
 template <typename Policy>
 concept lock_tracking_policy = requires {
 	{ Policy::is_compile_time } -> std::convertible_to<bool>;
@@ -55,9 +47,7 @@ concept lock_tracking_policy = requires {
 };
 
 /// <summary>
-/// Information about a lock acquisition event.
-/// Captures mutex type, resource type, source location, thread ID and timestamp.
-///
+/// One lock acquisition: mutex type, resource type, source location, thread and time.
 /// </summary>
 class lock_information
 {
@@ -71,16 +61,14 @@ public:
 };
 
 /// <summary>
-/// Callback function type for lock event logging.
-/// Called on successful lock acquisition with event details and specific mutex.
+/// Called on every tracked lock acquisition with its details and the address of the acquired mutex.
 /// </summary>
 using lock_event_callback = std::function<void(
 	const lock_information& lock_info,
 	const void* mutex_ptr)>;
 
 /// <summary>
-/// Base class providing shared logging infrastructure for lock tracking policies.
-/// Provides thread-safe callback management and event logging for every lock acquisition.
+/// Process-wide logging callback shared by the tracking policies.
 /// </summary>
 class lock_logging_support
 {
@@ -88,6 +76,9 @@ class lock_logging_support
 	friend class lock_holder_base;
 
 public:
+	/// <summary>
+	/// Replaces the callback for all tracking policies; exceptions it throws are swallowed.
+	/// </summary>
 	static void set_logging_callback(lock_event_callback&& callback)
 	{
 		std::unique_lock lock(_logging_callback_mutex());
@@ -118,7 +109,7 @@ private:
 		}
 		catch (...)
 		{
-			// Swallow all exceptions from user callback to prevent breaking lock semantics
+			// A throwing callback must not break the lock that is being acquired.
 		}
 	}
 
@@ -142,7 +133,7 @@ private:
 };
 
 /// <summary>
-/// Compile-time policy: tracking disabled
+/// Compile-time policy: tracking disabled.
 /// </summary>
 struct lock_tracking_disabled
 {
@@ -155,7 +146,7 @@ struct lock_tracking_disabled
 };
 
 /// <summary>
-/// Compile-time policy: tracking enabled with logging support
+/// Compile-time policy: tracking and logging enabled.
 /// </summary>
 struct lock_tracking_enabled : lock_logging_support
 {
@@ -168,7 +159,7 @@ struct lock_tracking_enabled : lock_logging_support
 };
 
 /// <summary>
-/// Runtime policy: enables/disables tracking at runtime via atomic flag
+/// Runtime policy: tracking switched on and off process-wide, disabled by default.
 /// </summary>
 struct lock_tracking_runtime : lock_logging_support
 {
@@ -197,15 +188,11 @@ private:
 	}
 };
 
-/// <summary>
-/// Forward declaration of lock owner base
-/// </summary>
 template <is_supported_mutex _MutexType, lock_tracking_policy _Policy = lock_tracking_disabled>
 class lock_owner_base;
 
 /// <summary>
-/// Base class for lock-holder types with common policy-based tracking utilities.
-/// Provides shared helper functions for both exclusive and concurrent lock holders.
+/// Common part of the exclusive and concurrent lock holders.
 /// </summary>
 template <class _Type, lock_tracking_policy _Policy, class _LockType>
 class lock_holder_base
@@ -423,10 +410,8 @@ protected:
 };
 
 /// <summary>
-/// RAII holder that acquires and manages an exclusive lock on a mutex owned by a lock_owner_base.
+/// RAII holder of an exclusive lock on the mutex of a lock_owner_base.
 /// </summary>
-/// <typeparam name="_Type">The mutex type used by the lock owner (e.g., std::mutex or a compatible mutex type).</typeparam>
-/// <typeparam name="_Policy">Lock-tracking policy type that controls whether lock acquisitions are recorded for debugging/tracing. Policy may decide tracking at compile-time or runtime.</typeparam>
 template <class _Type, lock_tracking_policy _Policy>
 class [[nodiscard]] exclusive_lock_holder : public lock_holder_base<_Type, _Policy, std::unique_lock<_Type>>
 {
@@ -478,10 +463,8 @@ public:
 };
 
 /// <summary>
-/// RAII holder that acquires and manages an shared lock on a mutex owned by a lock_owner_base.
+/// RAII holder of a shared lock on the mutex of a lock_owner_base.
 /// </summary>
-/// <typeparam name="_Type">The mutex type used by the lock owner (e.g., std::mutex or a compatible mutex type).</typeparam>
-/// <typeparam name="_Policy">Lock-tracking policy type that controls whether lock acquisitions are recorded for debugging/tracing. Policy may decide tracking at compile-time or runtime.</typeparam>
 template <class _Type, lock_tracking_policy _Policy>
 class [[nodiscard]] concurrent_lock_holder : public lock_holder_base<_Type, _Policy, std::shared_lock<_Type>>
 {
@@ -547,11 +530,9 @@ public:
 };
 
 /// <summary>
-/// This class is intended to be used by lock holder types to record and query lock acquisition locations and related information.
-/// If _MutexType is a shared mutex type (constraints::is_shared_mutex_type), the class maintains per-holder concurrent lock details,
-///	otherwise those concurrent-detail APIs are not available.
+/// Lock acquisitions recorded by the holders of one owner.
+/// Concurrent (per-holder) details exist only for a shared mutex.
 /// </summary>
-/// <typeparam name="_MutexType">The mutex type associated with the owner. Must satisfy the is_supported_mutex constraint.</typeparam>
 template <is_supported_mutex _MutexType>
 class [[nodiscard]] owner_lock_details
 {
@@ -614,7 +595,6 @@ private:
 				std::this_thread::get_id(),
 				std::chrono::system_clock::now(),
 				std::move(resourceType) });
-
 		return it->second;
 	}
 
@@ -639,10 +619,12 @@ private:
 private:
 	mutable mutex_lock_details _mutex_lock_details = std::make_shared<std::mutex>();
 	mutable exclusive_lock_details _exclusive_lock_details;
-
 	mutable concurrent_lock_details _concurrent_lock_details;
 };
 
+/// <summary>
+/// Owner of a mutex that hands out exclusive and concurrent lock holders and records their acquisitions as _Policy decides.
+/// </summary>
 template <is_supported_mutex _Type, lock_tracking_policy _Policy>
 class [[nodiscard]] lock_owner_base : public std::conditional_t<_Policy::is_compile_time && !_Policy::should_track(), std::monostate, owner_lock_details<_Type>>
 {
@@ -656,40 +638,32 @@ public:
 
 	~lock_owner_base()
 	{
-		// For compile-time tracking
 		if constexpr (_Policy::is_compile_time && _Policy::should_track())
 		{
-			// Ensure that no operations are running on resource while destruction is in the process
-			// -> Prevent this undefined behavior create deadlock in debugging mode
+			// Waits for running holders, so destroying a still locked owner deadlocks in debug instead of being undefined.
 			exclusive_lock_holder<_Type, _Policy> cleanup(*this, std::source_location::current());
 		}
-		// For runtime tracking
 		else if constexpr (!_Policy::is_compile_time)
 		{
 			if (_Policy::should_track())
 			{
-				// Ensure that no operations are running on resource while destruction is in the process
-				// -> Prevent this undefined behavior create deadlock in debugging mode
 				exclusive_lock_holder<_Type, _Policy> cleanup(*this, std::source_location::current());
 			}
 		}
 	}
 
-	// For compile-time disabled tracking
 	[[nodiscard]] constexpr auto exclusive() noexcept
 		requires(_Policy::is_compile_time && !_Policy::should_track())
 	{
 		return exclusive_lock_holder<_Type, _Policy>(*this);
 	}
 
-	// For compile-time enabled tracking
 	[[nodiscard]] constexpr auto exclusive(std::source_location srcl = std::source_location::current()) noexcept
 		requires(_Policy::is_compile_time && _Policy::should_track())
 	{
 		return exclusive_lock_holder<_Type, _Policy>(*this, std::move(srcl));
 	}
 
-	// For runtime tracking
 	[[nodiscard]] auto exclusive(std::source_location srcl = std::source_location::current()) noexcept
 		requires(!_Policy::is_compile_time)
 	{
@@ -699,21 +673,18 @@ public:
 		return exclusive_lock_holder<_Type, _Policy>(*this);
 	}
 
-	// For compile-time disabled tracking
 	[[nodiscard]] constexpr auto concurrent() const noexcept
 		requires(_Policy::is_compile_time && !_Policy::should_track() && constraints::is_shared_mutex_type<_Type>)
 	{
 		return concurrent_lock_holder<_Type, _Policy>(const_cast<lock_owner_base<_Type, _Policy>&>(*this));
 	}
 
-	// For compile-time enabled tracking
 	[[nodiscard]] constexpr auto concurrent(std::source_location srcl = std::source_location::current()) const noexcept
 		requires(_Policy::is_compile_time && _Policy::should_track() && constraints::is_shared_mutex_type<_Type>)
 	{
 		return concurrent_lock_holder<_Type, _Policy>(const_cast<lock_owner_base<_Type, _Policy>&>(*this), std::move(srcl));
 	}
 
-	// For runtime tracking
 	[[nodiscard]] auto concurrent(std::source_location srcl = std::source_location::current()) const noexcept
 		requires(!_Policy::is_compile_time && constraints::is_shared_mutex_type<_Type>)
 	{
@@ -732,23 +703,17 @@ private:
 	std::shared_ptr<_Type> _mutex = std::make_shared<_Type>();
 };
 
-/// <summary>
-/// Compile-time aliases for lock tracking
-/// </summary>
 template <class _Type = std::shared_mutex>
 using lock_owner_release = lock_owner_base<_Type, lock_tracking_disabled>;
 
 template <class _Type = std::shared_mutex>
 using lock_owner_debug = lock_owner_base<_Type, lock_tracking_enabled>;
 
-/// <summary>
-/// Runtime alias for lock tracking
-/// </summary>
 template <class _Type = std::shared_mutex>
 using lock_owner_runtime = lock_owner_base<_Type, lock_tracking_runtime>;
 
 /// <summary>
-/// Build configuration alias
+/// lock_owner_runtime with SYNCHRONIZATION_RUNTIME_TRACKING, lock_owner_release with NDEBUG or SYNCHRONIZATION_NO_TRACKING, otherwise lock_owner_debug.
 /// </summary>
 #if defined(SYNCHRONIZATION_RUNTIME_TRACKING)
 template <class _Type = std::shared_mutex>

@@ -15,6 +15,7 @@ namespace framework_tests
 {
 namespace
 {
+
 struct throwing_copy_task
 {
 	throwing_copy_task() = default;
@@ -37,14 +38,12 @@ struct exposed_pool : sync_thread_pool
 } // namespace
 
 constexpr const size_t thread_size = 4;
-
 class test_sync_thread_pool : public ::testing::Test
 {
 protected:
 	void SetUp() override
 	{
 	}
-
 	void TearDown() override
 	{
 	}

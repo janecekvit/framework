@@ -16,7 +16,7 @@ Purpose:	header file contains Getter/Setter mechanism
 namespace janecekvit::utility
 {
 /// <summary>
-/// Default setter that says that property wrapper is public.
+/// Access tag that leaves get or set of a property public.
 /// </summary>
 class public_access
 {
@@ -26,33 +26,9 @@ template <class _Access>
 constexpr bool public_access_v = std::is_same_v<_Access, public_access>;
 
 /// <summary>
-/// The property wrapper implements C++ like assessors to modify inner value of the defined resource type (_Resource).
-/// Wrapper via accessors can modify the visibility of set and get methods.
-/// Instead of default setter or default getter assign just type of the class that holds the resource.
-/// If you assign to the default setter the resource owner type, only resource owner can work with set methods.
-/// If you assign to the default getter the resource owner type, only resource owner can work with get methods.
+/// Wraps a value, or a getter and setter pair, with C#-like get and set access. An owner type passed as _SetterAccess
+/// or _GetterAccess instead of public_access makes set or get private to that owner.
 /// </summary>
-/// <example>
-/// <code>
-//   int hiddenValue = 10;
-//   utility::property<int> property([&]() -> const int&
-//	 {
-//	 	return hiddenValue;
-//	 },
-//	 [&](const int& newValue)
-//	 {
-//		hiddenValue = newValue * newValue;
-//	 });
-//
-//   utility::property<int> propertyNoLambda(10);
-//
-//   struct PropertyHolder
-//   {
-//		utility::property<int, PropertyHolder, PropertyHolder> Value;
-//   };
-
-/// </code>
-/// </example>
 template <class _Resource, class _SetterAccess = public_access, class _GetterAccess = public_access>
 class property
 {
@@ -68,7 +44,6 @@ public:
 	constexpr property() = default;
 	virtual ~property() = default;
 
-	// Constructors
 public: // public set
 	template <class _FwdResource = _Resource, class _TModifier = _SetterAccess, std::enable_if_t<public_access_v<_TModifier> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property>, int> = 0>
 	constexpr property(_FwdResource&& resource)
@@ -125,7 +100,6 @@ private: // private set
 	{
 	}
 
-	// assign operators
 public: // public set
 	template <class _TModifier = _SetterAccess, std::enable_if_t<public_access_v<_TModifier>, int> = 0>
 	property& operator=(property&& other)
@@ -162,7 +136,6 @@ private:
 		return *this;
 	}
 
-	// set/get methods
 private:
 	template <class _FwdResource = _Resource>
 	constexpr void set_detail(_FwdResource&& resource)
@@ -197,7 +170,6 @@ private: // private set
 		set_detail(std::forward<_Input>(value));
 	}
 
-	// user-defined conversions
 public: // public get
 	template <class _TModifier = _GetterAccess, std::enable_if_t<public_access_v<_TModifier>, int> = 0>
 	[[nodiscard]] constexpr operator const _Resource&() const& noexcept
@@ -254,7 +226,6 @@ private: // private get
 		return static_cast<bool>(get_detail());
 	}
 
-	// container accessors
 public: // public get
 	template <class _Quantified = _Resource, class _TModifier = _GetterAccess, std::enable_if_t<public_access_v<_TModifier> && constraints::is_container_v<_Quantified>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) begin() const noexcept
@@ -297,9 +268,7 @@ private: // private get
 		return get_detail().size();
 	}
 
-	// pointer accessors
 private:
-	// Helper for arrow operator
 	template <bool IsPointer>
 	[[nodiscard]] constexpr auto get_pointer() const noexcept -> std::conditional_t<IsPointer, const _Resource&, const _Resource*>
 	{
@@ -343,7 +312,6 @@ private: // private get
 		return get_pointer<std::is_pointer_v<_Quantified>>();
 	}
 
-	// Address accessors
 public: // public get
 	template <class _TModifier = _GetterAccess, std::enable_if_t<public_access_v<_TModifier>, int> = 0>
 	[[nodiscard]] constexpr const _Resource* operator&() const& noexcept

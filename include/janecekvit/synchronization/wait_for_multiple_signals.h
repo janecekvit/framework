@@ -10,6 +10,9 @@
 namespace janecekvit::synchronization
 {
 
+/// <summary>
+/// Signal that carries an enum state: signalize stores the state and every completed wait returns the last stored one.
+/// </summary>
 template <constraints::enum_type _Enum, class _SyncPrimitive = std::binary_semaphore>
 	requires constraints::semaphore_type<_SyncPrimitive, 1> || constraints::condition_variable_type<_SyncPrimitive>
 class wait_for_multiple_signals

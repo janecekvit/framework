@@ -19,12 +19,10 @@ protected:
 	void SetUp() override
 	{
 	}
-
 	void TearDown() override
 	{
 	}
 };
-
 std::mutex m_conditionMtx;
 enum class TestEnum
 {

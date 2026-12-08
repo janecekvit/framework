@@ -33,16 +33,14 @@ Purpose:	header file contains set of thread-safe concurrent containers,
 #include <utility>
 #include <vector>
 
-/// Namespace owns set of thread-safe concurrent containers and methods that implemented over basic stl containers
-///  and thread-safe methods for every possible concurrent object
+/// <summary>Thread-safe owners of a resource guarded by a shared mutex, and aliases for the standard containers.</summary>
 namespace janecekvit::synchronization::concurrent
 {
 template <class _Type, lock_tracking_policy _Policy = lock_tracking_disabled>
 class resource_owner_base;
 
 /// <summary>
-/// Class implements wrapper for exclusive use of input resource.
-/// Input resource is locked for exclusive use, can be modified by one accessors.
+/// Exclusive (read-write) access to the resource of a resource_owner_base for the lifetime of the holder.
 /// </summary>
 template <class _Type, lock_tracking_policy _Policy>
 class [[nodiscard]] exclusive_resource_holder : public exclusive_lock_holder<std::shared_mutex, _Policy>
@@ -163,8 +161,7 @@ private:
 };
 
 /// <summary>
-/// Class implements wrapper for concurrent use of input resource.
-/// Input resource is locked for concurrent use only. cannot be modified, but more accessors can read input resource.
+/// Shared (read-only) access to the resource of a resource_owner_base for the lifetime of the holder.
 /// </summary>
 template <class _Type, lock_tracking_policy _Policy>
 class [[nodiscard]] concurrent_resource_holder : public concurrent_lock_holder<std::shared_mutex, _Policy>
@@ -258,31 +255,8 @@ private:
 };
 
 /// <summary>
-/// Class implements wrapper that gains thread-safe concurrent or exclusive access to the input resource.
-/// Each access method creates unique holder object that owns access to input resource for the scope.
-/// Wrapper owns input resource for whole lifetime.
+/// Owns a resource and hands out exclusive() and concurrent() holders that lock it for their lifetime.
 /// </summary>
-/// <example>
-/// <code>
-///  concurrent::resource_owner<std::unordered_map<int, int>> oMap; //Can be concurrent::unordered_map<int, int> oMap;
-///
-/// // exclusive access with lifetime of one operation
-/// oMap.exclusive()->emplace(5, 3);
-/// { // exclusive access with extended lifetime for more that only one
-///		auto oScope = oMap.exclusive();
-///		oScope->emplace(6, 4);
-///	} // exclusive access ends
-///
-/// // concurrent access with lifetime of one operation
-/// auto iResult = oMap.concurrent()->at(5);
-///
-/// { // concurrent access with extended lifetime for more that only one
-///		auto oScope = oMap.concurrent();
-///		auto iResultScope = oScope->at(6);
-///	} // concurrent access ends
-/// </code>
-/// </example>
-
 template <class _Type, lock_tracking_policy _Policy>
 class [[nodiscard]] resource_owner_base : public lock_owner_base<std::shared_mutex, _Policy>
 {
@@ -305,21 +279,18 @@ public:
 	{
 	}
 
-	// For compile-time disabled tracking
 	[[nodiscard]] constexpr auto exclusive() noexcept
 		requires(_Policy::is_compile_time && !_Policy::should_track())
 	{
 		return exclusive_resource_holder<_Type, _Policy>(*this);
 	}
 
-	// For compile-time enabled tracking
 	[[nodiscard]] constexpr auto exclusive(std::source_location srcl = std::source_location::current()) noexcept
 		requires(_Policy::is_compile_time && _Policy::should_track())
 	{
 		return exclusive_resource_holder<_Type, _Policy>(*this, std::move(srcl));
 	}
 
-	// For runtime tracking
 	[[nodiscard]] auto exclusive(std::source_location srcl = std::source_location::current()) noexcept
 		requires(!_Policy::is_compile_time)
 	{
@@ -330,21 +301,18 @@ public:
 		return exclusive_resource_holder<_Type, _Policy>(*this);
 	}
 
-	// For compile-time disabled tracking
 	[[nodiscard]] constexpr auto concurrent() const noexcept
 		requires(_Policy::is_compile_time && !_Policy::should_track())
 	{
 		return concurrent_resource_holder<_Type, _Policy>(const_cast<resource_owner_base<_Type, _Policy>&>(*this));
 	}
 
-	// For compile-time enabled tracking
 	[[nodiscard]] constexpr auto concurrent(std::source_location srcl = std::source_location::current()) const noexcept
 		requires(_Policy::is_compile_time && _Policy::should_track())
 	{
 		return concurrent_resource_holder<_Type, _Policy>(const_cast<resource_owner_base<_Type, _Policy>&>(*this), std::move(srcl));
 	}
 
-	// For runtime tracking
 	[[nodiscard]] auto concurrent(std::source_location srcl = std::source_location::current()) const noexcept
 		requires(!_Policy::is_compile_time)
 	{
@@ -385,24 +353,18 @@ private:
 	std::shared_ptr<_Type> _resource = std::make_shared<_Type>();
 };
 
-/// <summary>
-/// Compile-time aliases for resource owner tracking
-/// </summary>
+/// <summary>Resource owner without lock tracking.</summary>
 template <class _Type>
 using resource_owner_release = resource_owner_base<_Type, lock_tracking_disabled>;
 
+/// <summary>Resource owner that always tracks its locks.</summary>
 template <class _Type>
 using resource_owner_debug = resource_owner_base<_Type, lock_tracking_enabled>;
 
-/// <summary>
-/// Runtime alias for lock tracking
-/// </summary>
+/// <summary>Resource owner whose lock tracking is switched on and off at run time.</summary>
 template <class _Type>
 using resource_owner_runtime = resource_owner_base<_Type, lock_tracking_runtime>;
 
-/// <summary>
-/// Build configuration alias
-/// </summary>
 #if defined(SYNCHRONIZATION_RUNTIME_TRACKING)
 template <class _Type>
 using resource_owner = resource_owner_runtime<_Type>;
@@ -414,7 +376,6 @@ template <class _Type>
 using resource_owner = resource_owner_debug<_Type>;
 #endif // _DEBUG
 
-/// Pre-defined conversions ///
 template <class... _Args>
 using list = resource_owner<std::list<_Args...>>;
 

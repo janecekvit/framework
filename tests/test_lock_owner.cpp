@@ -385,10 +385,7 @@ TEST_F(test_lock_owner, TestPolicyMixing)
 		auto release_lock = release_owner.exclusive();
 		auto runtime_lock = runtime_owner.exclusive();
 
-		// Debug always tracks
 		ASSERT_TRUE(debug_owner.get_exclusive_lock_details().has_value());
-
-		// runtime tracks depending on configuration (default: disabled)
 		ASSERT_FALSE(runtime_owner.get_exclusive_lock_details().has_value());
 	}
 
@@ -397,10 +394,7 @@ TEST_F(test_lock_owner, TestPolicyMixing)
 		auto release_lock = release_owner.concurrent();
 		auto runtime_lock = runtime_owner.concurrent();
 
-		// Debug always tracks
 		ASSERT_EQ(1, debug_owner.get_concurrent_lock_details().size());
-
-		// Runtime depends on configuration (default: disabled)
 		ASSERT_EQ(0, runtime_owner.get_concurrent_lock_details().size());
 	}
 }
@@ -443,7 +437,6 @@ TEST_F(test_lock_owner, TestLoggingCallback)
 
 	ASSERT_EQ(1, logged_events.size());
 	ASSERT_EQ(owner.get_mutex().get(), std::get<1>(logged_events[0]));
-
 	synchronization::lock_tracking_runtime::clear_logging_callback();
 	synchronization::lock_tracking_runtime::disable_tracking();
 }
@@ -469,7 +462,6 @@ TEST_F(test_lock_owner, TestLoggingCallbackConcurrent)
 	}
 
 	ASSERT_EQ(2, event_count);
-
 	synchronization::lock_tracking_runtime::clear_logging_callback();
 	synchronization::lock_tracking_runtime::disable_tracking();
 }
@@ -499,12 +491,10 @@ TEST_F(test_lock_owner, TestLoggingCallbackTryLock)
 		ASSERT_TRUE(lock2.owns_lock());
 
 		ASSERT_FALSE(lock.try_lock());
-
 		(void) lock;
 		(void) lock2;
 	}
 	ASSERT_EQ(3, event_count);
-
 	synchronization::lock_tracking_runtime::clear_logging_callback();
 	synchronization::lock_tracking_runtime::disable_tracking();
 }
@@ -539,7 +529,6 @@ TEST_F(test_lock_owner, TestLoggingCallbackLockInformation)
 	ASSERT_EQ(std::hash<std::thread::id>()(captured_info->ThreadId), std::hash<std::thread::id>()(std::this_thread::get_id()));
 	ASSERT_STREQ(captured_info->MutexType.name(), typeid(*owner.get_mutex()).name());
 	ASSERT_FALSE(captured_info->ResourceType.has_value());
-
 	synchronization::lock_tracking_runtime::clear_logging_callback();
 	synchronization::lock_tracking_runtime::disable_tracking();
 }
@@ -570,7 +559,6 @@ TEST_F(test_lock_owner, TestLoggingCallbackMultipleMutexes)
 	ASSERT_EQ(owner1.get_mutex().get(), logged_mutexes[0]);
 	ASSERT_EQ(owner2.get_mutex().get(), logged_mutexes[1]);
 	ASSERT_NE(logged_mutexes[0], logged_mutexes[1]);
-
 	synchronization::lock_tracking_runtime::clear_logging_callback();
 	synchronization::lock_tracking_runtime::disable_tracking();
 }
@@ -578,7 +566,6 @@ TEST_F(test_lock_owner, TestLoggingCallbackMultipleMutexes)
 TEST_F(test_lock_owner, TestLoggingCallbackDisabledWhenNoTracking)
 {
 	using namespace synchronization;
-
 	synchronization::lock_tracking_runtime::disable_tracking();
 
 	int callback_count = 0;
@@ -597,7 +584,6 @@ TEST_F(test_lock_owner, TestLoggingCallbackDisabledWhenNoTracking)
 	}
 
 	ASSERT_EQ(0, callback_count);
-
 	synchronization::lock_tracking_runtime::clear_logging_callback();
 }
 
@@ -623,7 +609,6 @@ TEST_F(test_lock_owner, TestLoggingCallbackExceptionSafety)
 		(void) lock;
 		ASSERT_TRUE(owner.get_exclusive_lock_details().has_value());
 	}
-
 	synchronization::lock_tracking_runtime::clear_logging_callback();
 	synchronization::lock_tracking_runtime::disable_tracking();
 }
@@ -634,7 +619,6 @@ TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabled)
 
 	int callback_count = 0;
 	std::vector<uint_least32_t> logged_lines;
-
 	synchronization::lock_tracking_enabled::set_logging_callback(
 		[&callback_count, &logged_lines](const lock_information& info, const void* mutex_ptr)
 		{
@@ -650,7 +634,6 @@ TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabled)
 
 	ASSERT_EQ(1, callback_count);
 	ASSERT_EQ(1, logged_lines.size());
-
 	synchronization::lock_tracking_enabled::clear_logging_callback();
 }
 
@@ -681,7 +664,6 @@ TEST_F(test_lock_owner, TestLoggingCallbackSharedBetweenPolicies)
 	}
 
 	ASSERT_EQ(2, callback_count);
-
 	synchronization::lock_tracking_enabled::clear_logging_callback();
 	synchronization::lock_tracking_runtime::disable_tracking();
 }
@@ -707,7 +689,6 @@ TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabledConcurrent)
 	}
 
 	ASSERT_EQ(2, callback_count);
-
 	synchronization::lock_tracking_enabled::clear_logging_callback();
 }
 
@@ -751,7 +732,6 @@ TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabledTryLock)
 	}
 
 	ASSERT_EQ(3, callback_count);
-
 	synchronization::lock_tracking_enabled::clear_logging_callback();
 }
 

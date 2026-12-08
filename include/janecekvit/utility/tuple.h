@@ -19,25 +19,17 @@ constexpr auto generate(_F func, std::index_sequence<_Is...>)
 } // namespace details
 
 /// <summary>
-/// generate sequence of integers from the input size N
+/// A std::tuple of generator(0), generator(1), ..., generator(_N - 1).
 /// </summary>
-/// <example>
-/// <code>
-///
-/// auto callback = [](auto&&... args) -> int
-/// {
-///		auto tt = std::forward_as_tuple(args...);
-///		return std::get<0>(tt);
-/// };
-/// auto oResultGenerator = utility::tuple::generate<10>(callback);
-/// </code>
-/// </example>
 template <char _N, typename _F>
 [[nodiscard]] constexpr decltype(auto) generate(_F func)
 {
 	return details::generate(func, std::make_index_sequence<_N>{});
 }
 
+/// <summary>
+/// Writes the elements of the tuple to the stream without a delimiter.
+/// </summary>
 template <class _Stream, class... _Args>
 auto& operator<<(_Stream& os, const std::tuple<_Args...>& t)
 {
@@ -49,6 +41,9 @@ auto& operator<<(_Stream& os, const std::tuple<_Args...>& t)
 	return os;
 }
 
+/// <summary>
+/// Writes each element of the tuple followed by the delimiter, the last one included.
+/// </summary>
 template <class... _Args>
 std::stringstream print(const std::tuple<_Args...>& t, const std::string& delimiter)
 {

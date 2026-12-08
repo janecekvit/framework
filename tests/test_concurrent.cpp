@@ -23,34 +23,25 @@ protected:
 	void SetUp() override
 	{
 	}
-
 	void TearDown() override
 	{
 	}
-
 	[[nodiscard]] static concurrent::map<int, int> _prepare_testing_data()
 	{
 		concurrent::map<int, int> container;
 		container.exclusive()->emplace(5, 5); // exclusive access with lifetime of one operation
-
-		// exclusive access with extended lifetime for more that only one
 		auto scope = container.exclusive();
 		scope->emplace(10, 10);
 		scope->emplace(15, 15);
-
 		return container;
 	}
-
 	[[nodiscard]] static concurrent::resource_owner<int> _prepare_testing_data_perf_test()
 	{
 		concurrent::resource_owner<int> container;
 		container.exclusive()--; // exclusive access with lifetime of one operation
-
-		// exclusive access with extended lifetime for more that only one
 		auto scope = container.exclusive();
 		scope++;
 		scope++;
-
 		return container;
 	}
 };
@@ -69,7 +60,6 @@ TEST_F(test_concurrent, TestContainerAliases)
 	auto vector = concurrent::vector<int>();
 	auto stack = concurrent::stack<int>();
 	auto queue = concurrent::queue<int>();
-	// auto array	   = concurrent::array<int, 4>();
 	auto functor = concurrent::functor<int()>();
 
 	concurrent::resource_owner<std::array<int, 4>> oArray;
@@ -177,7 +167,6 @@ TEST_F(test_concurrent, TestConcurrentAccessScope)
 		ASSERT_EQ(result, 10);
 
 	} // concurrent access ends, release all scopes
-
 	{ // concurrent access with scope
 		auto oAccess = container.concurrent();
 		ASSERT_EQ(container.concurrent()->at(10), 10);
@@ -214,11 +203,6 @@ TEST_F(test_concurrent, TestConcurrentAccessMultipleThreads)
 
 TEST_F(test_concurrent, TestIterators)
 {
-	// No [[nodiscard]] attribute
-	// container.exclusive();
-	// container.concurrent();
-
-	// Test iterators
 	auto container = _prepare_testing_data();
 	auto begin = container.exclusive()->begin();
 	auto end = container.exclusive()->end();
@@ -235,10 +219,7 @@ TEST_F(test_concurrent, TestIterators)
 	ASSERT_EQ(size, 4);
 
 	{ // begin const
-
 		auto beginScope = container.exclusive()->begin();
-
-		// beginConst->second++; //concurrent
 		beginScope->second++; // exclusive
 		ASSERT_EQ(beginScope->second, 6);
 	}
@@ -282,7 +263,6 @@ TEST_F(test_concurrent, TestExclusiveAccessSynchroAsync)
 			promise.set_value();
 		});
 
-	// Wait for first thread to complete
 	future.wait();
 
 	int i = 6;
@@ -300,7 +280,6 @@ TEST_F(test_concurrent, TestIndexOperator)
 {
 	auto container = concurrent::vector<int>();
 
-	// Index operators on unordered map
 	{
 		auto scope = container.exclusive();
 		ASSERT_THROW(
@@ -464,7 +443,6 @@ TEST_F(test_concurrent, TestUserDefinedConversion)
 
 	testLambda(container.exclusive());
 	testLambdaConst(container.exclusive());
-	// testLambda(container.concurrent()); -> cannot be done due constless
 	testLambdaConst(container.concurrent());
 
 	ASSERT_EQ(iCalls, 3);
@@ -578,7 +556,6 @@ TEST_F(test_concurrent, TestLockSemantics)
 TEST_F(test_concurrent, TestReassign)
 {
 	auto container = _prepare_testing_data();
-	// exclusive
 	auto scope(container.exclusive());
 	ASSERT_THROW(
 		{
@@ -609,7 +586,6 @@ TEST_F(test_concurrent, TestReassign)
 		},
 		std::system_error);
 
-	// concurrent
 	auto scopeRead(container.concurrent());
 	ASSERT_THROW(
 		{
@@ -726,7 +702,6 @@ TEST_F(test_concurrent, TestDebugLocksInformation)
 TEST_F(test_concurrent, TestDebugConcurrentLoggingCallback)
 {
 	using namespace synchronization;
-
 	concurrent::resource_owner_debug<std::vector<int>> container;
 
 	int callback_count = 0;
@@ -747,14 +722,12 @@ TEST_F(test_concurrent, TestDebugConcurrentLoggingCallback)
 
 	ASSERT_EQ(1, callback_count);
 	ASSERT_EQ(1, logged_lines.size());
-
 	lock_tracking_enabled::clear_logging_callback();
 }
 
 TEST_F(test_concurrent, TestDebugConcurrentLoggingCallbackConcurrentAccess)
 {
 	using namespace synchronization;
-
 	concurrent::resource_owner_debug<int> container;
 
 	int callback_count = 0;
@@ -775,14 +748,12 @@ TEST_F(test_concurrent, TestDebugConcurrentLoggingCallbackConcurrentAccess)
 	}
 
 	ASSERT_EQ(2, callback_count);
-
 	lock_tracking_enabled::clear_logging_callback();
 }
 
 TEST_F(test_concurrent, TestDebugConcurrentLoggingCallbackWithConvenienceAlias)
 {
 	using namespace synchronization;
-
 #if !defined(NDEBUG) && !defined(SYNCHRONIZATION_NO_TRACKING)
 	concurrent::deque<int> container;
 
@@ -803,7 +774,6 @@ TEST_F(test_concurrent, TestDebugConcurrentLoggingCallbackWithConvenienceAlias)
 	}
 
 	ASSERT_EQ(1, callback_count);
-
 	lock_tracking_enabled::clear_logging_callback();
 #endif
 }
@@ -811,7 +781,6 @@ TEST_F(test_concurrent, TestDebugConcurrentLoggingCallbackWithConvenienceAlias)
 TEST_F(test_concurrent, TestConcurrentLoggingCallbackMixed)
 {
 	using namespace synchronization;
-
 	concurrent::resource_owner_debug<std::map<int, int>> container;
 
 	int count = 0;
@@ -821,7 +790,6 @@ TEST_F(test_concurrent, TestConcurrentLoggingCallbackMixed)
 		{
 			(void) info;
 			(void) mutex_ptr;
-
 			count++;
 		});
 
@@ -844,7 +812,6 @@ TEST_F(test_concurrent, TestConcurrentLoggingCallbackMixed)
 TEST_F(test_concurrent, TestResourceTypeTracking)
 {
 	using namespace synchronization;
-
 	concurrent::resource_owner_debug<std::unordered_map<int, std::string>> container;
 
 	std::optional<lock_information> captured_exclusive_info;
@@ -853,7 +820,6 @@ TEST_F(test_concurrent, TestResourceTypeTracking)
 	lock_tracking_enabled::set_logging_callback(
 		[&captured_exclusive_info, &captured_concurrent_info](const lock_information& info, const void*)
 		{
-			// Capture first exclusive and first concurrent
 			if (info.MutexType == typeid(std::shared_mutex))
 			{
 				if (!captured_exclusive_info.has_value())
@@ -893,14 +859,12 @@ TEST_F(test_concurrent, TestResourceTypeTracking)
 	ASSERT_STREQ(
 		captured_exclusive_info->MutexType.name(),
 		typeid(std::shared_mutex).name());
-
 	lock_tracking_enabled::clear_logging_callback();
 }
 
 TEST_F(test_concurrent, TestResourceTypeTrackingRuntime)
 {
 	using namespace synchronization;
-
 	lock_tracking_runtime::enable_tracking();
 
 	concurrent::resource_owner_runtime<std::vector<int>> container;
@@ -926,7 +890,6 @@ TEST_F(test_concurrent, TestResourceTypeTrackingRuntime)
 	ASSERT_STREQ(
 		captured_info->ResourceType->name(),
 		typeid(std::vector<int>).name());
-
 	lock_tracking_runtime::clear_logging_callback();
 	lock_tracking_runtime::disable_tracking();
 }

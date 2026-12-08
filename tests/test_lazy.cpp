@@ -12,7 +12,6 @@ protected:
 	void SetUp() override
 	{
 	}
-
 	void TearDown() override
 	{
 	}
@@ -20,7 +19,6 @@ protected:
 
 TEST_F(test_lazy, TestLazyAction)
 {
-	// value by capture
 	int result = 0;
 	auto lazy_action = utility::lazy_action<void>([&]()
 		{
@@ -34,7 +32,6 @@ TEST_F(test_lazy, TestLazyAction)
 
 TEST_F(test_lazy, TestLazyActionReturnValue)
 {
-	// return value
 	int result = 0;
 	auto lambda = [&]()
 	{
@@ -48,7 +45,6 @@ TEST_F(test_lazy, TestLazyActionReturnValue)
 
 TEST_F(test_lazy, TestLazyActionParametersDefaultValues)
 {
-	// default parameter value
 	auto lambda = [&](int i, int j)
 	{
 		return i + j;
@@ -59,7 +55,6 @@ TEST_F(test_lazy, TestLazyActionParametersDefaultValues)
 
 TEST_F(test_lazy, TestLazyActionChangedValuesByParameter)
 {
-	// update value by parameters value
 	auto lambda = [&](int i, int j)
 	{
 		return i + j;
@@ -70,7 +65,6 @@ TEST_F(test_lazy, TestLazyActionChangedValuesByParameter)
 
 TEST_F(test_lazy, TestLazyMethod)
 {
-	// value by capture
 	int result = 0;
 	auto lazy_action = utility::lazy_action<void>([&]()
 		{
@@ -84,7 +78,6 @@ TEST_F(test_lazy, TestLazyMethod)
 
 TEST_F(test_lazy, TestLazyMethodReturnValue)
 {
-	// return value
 	int result = 0;
 	auto lambda = [&]()
 	{
@@ -98,7 +91,6 @@ TEST_F(test_lazy, TestLazyMethodReturnValue)
 
 TEST_F(test_lazy, TestLazyMethodParametersDefaultValues)
 {
-	// default parameter value
 	auto lambda = [&](int i, int j)
 	{
 		return i + j;
@@ -109,7 +101,6 @@ TEST_F(test_lazy, TestLazyMethodParametersDefaultValues)
 
 TEST_F(test_lazy, TestLazyMethodChangedValuesByParameter)
 {
-	// update value by parameters value
 	auto lambda = [&](int i, int j)
 	{
 		return i + j;

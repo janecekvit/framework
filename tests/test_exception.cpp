@@ -22,7 +22,6 @@ std::string GetStringLocation(const std::source_location& location, const std::t
 	auto function_name = location.function_name();
 	auto line = location.line();
 	auto column = location.column();
-
 #ifdef __cpp_lib_formatters
 	std::string thread_str = std::format("{}", thread);
 #else
@@ -30,7 +29,6 @@ std::string GetStringLocation(const std::source_location& location, const std::t
 	thread_oss << thread;
 	std::string thread_str = thread_oss.str();
 #endif
-
 #if defined(HAS_STD_FORMAT)
 	return std::vformat("File: {}({}:{}) '{}'. Thread: {}. {}", std::make_format_args(file_name, line, column, function_name, thread_str, suffix));
 #else
@@ -39,7 +37,6 @@ std::string GetStringLocation(const std::source_location& location, const std::t
 	return oss.str();
 #endif
 }
-
 TEST_F(test_exception, TestSimpleTextException)
 {
 #if defined(HAS_STD_FORMAT)
@@ -116,7 +113,6 @@ TEST_F(test_exception, TestSimpleTextException)
 	}
 #endif
 
-	// std exception catch test
 	bool caught = false;
 	try
 	{
@@ -128,7 +124,6 @@ TEST_F(test_exception, TestSimpleTextException)
 	}
 
 	ASSERT_TRUE(caught);
-
 	caught = false;
 	try
 	{
@@ -142,7 +137,6 @@ TEST_F(test_exception, TestSimpleTextException)
 	{
 		caught = true;
 	}
-
 	ASSERT_TRUE(caught);
 }
 
@@ -222,7 +216,6 @@ TEST_F(test_exception, TestWideTextException)
 	}
 #endif
 
-	// std exception catch test
 	bool caught = false;
 	try
 	{
@@ -234,7 +227,6 @@ TEST_F(test_exception, TestWideTextException)
 	}
 
 	ASSERT_TRUE(caught);
-
 	caught = false;
 	try
 	{
@@ -248,7 +240,6 @@ TEST_F(test_exception, TestWideTextException)
 	{
 		caught = true;
 	}
-
 	ASSERT_TRUE(caught);
 }
 } // namespace framework_tests

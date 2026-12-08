@@ -14,7 +14,6 @@ protected:
 	void SetUp() override
 	{
 	}
-
 	void TearDown() override
 	{
 	}
@@ -26,8 +25,6 @@ TEST_F(test_resource_wrapper, TestRelease)
 	{
 		auto oWrapperInt = storage::resource_wrapper<int*>(new int(5), [&](int*& i)
 			{
-				// check if we obtain same pointer through assignment,
-				// if yes reset the value checker, so we knew that lambda is called during destruction
 				if (iValueChecker == i)
 					iValueChecker = nullptr;
 
@@ -65,7 +62,6 @@ TEST_F(test_resource_wrapper, TestUserConversion)
 	}
 }
 
-
 TEST_F(test_resource_wrapper, TestDeduction_LValue)
 {
 	int* ptr = new int(42);
@@ -95,8 +91,6 @@ TEST_F(test_resource_wrapper, TestReset)
 	{
 		auto oWrapperInt = storage::resource_wrapper<int*>(new int(5), [&](int*& i)
 			{
-				// check if we obtain same pointer through assignment,
-				// if yes reset the value checker, so we knew that lambda is called during destruction
 				if (iValueChecker == i)
 					iValueChecker = nullptr;
 
@@ -107,7 +101,6 @@ TEST_F(test_resource_wrapper, TestReset)
 		iValueChecker = oWrapperInt;
 		ASSERT_NE(nullptr, iValueChecker);
 
-		// release resource before scope ends
 		oWrapperInt.reset();
 
 		ASSERT_EQ(nullptr, iValueChecker);
@@ -165,7 +158,6 @@ TEST_F(test_resource_wrapper, TestContainers)
 
 		ASSERT_EQ(size_t{ 3 }, oWrapperList->size());
 
-		// No [[nodiscard]] attribute
 		auto it = oWrapperList.begin();
 		auto it2 = --oWrapperList.end();
 
@@ -179,7 +171,6 @@ TEST_F(test_resource_wrapper, TestContainers)
 TEST_F(test_resource_wrapper, TestReassignment)
 {
 	int uDeleterCalled = 0;
-
 	{ // wrapper scope -> copy constructor by assignment operator
 		auto oWrapperInt = storage::resource_wrapper<int*>(new int(5), [&uDeleterCalled](int*& i)
 			{
@@ -190,7 +181,6 @@ TEST_F(test_resource_wrapper, TestReassignment)
 
 		ASSERT_EQ(5, *oWrapperInt);
 
-		// assignment
 		oWrapperInt = new int(10);
 		ASSERT_EQ(10, *oWrapperInt);
 		ASSERT_EQ(1, uDeleterCalled);
@@ -215,7 +205,6 @@ TEST_F(test_resource_wrapper, TestMoveRessignmentWithCopyDestruction)
 		ASSERT_EQ(*oWrappedInt1, 5);
 		ASSERT_EQ(uDeleterCalled, 0);
 
-		// Move re-assignment
 		oWrappedInt1 = storage::resource_wrapper<int*>(new int(10), [&uDeleterCalled](int*& i)
 			{
 				delete i;
@@ -282,7 +271,6 @@ TEST_F(test_resource_wrapper, TestDeleterExceptionCallback)
 	ASSERT_TRUE(callbackCalled);
 }
 
-
 TEST_F(test_resource_wrapper, TestDeleterExceptionCallbackLvalue)
 {
 	int* ptr = new int(50);
@@ -348,8 +336,6 @@ TEST_F(test_resource_wrapper, TestDeleterNonStdException)
 	ASSERT_EQ(nullptr, value);
 }
 
-
-
 TEST_F(test_resource_wrapper, TestSimpleStruct)
 {
 	struct SimpleStruct
@@ -370,12 +356,10 @@ TEST_F(test_resource_wrapper, TestSimpleStruct)
 			});
 		ASSERT_NE(nullptr, valueChecker);
 		ASSERT_EQ(*(oWrapperStruct->value), 5);
-
 	}
 
 	ASSERT_EQ(nullptr, valueChecker);
 }
-
 
 TEST_F(test_resource_wrapper, TestNonCopyableResource)
 {
@@ -402,8 +386,6 @@ TEST_F(test_resource_wrapper, TestNonCopyableResource)
 	ASSERT_TRUE(deleterCalled);
 }
 
-
-
 TEST_F(test_resource_wrapper, TestPerfectForwardingPreservation)
 {
 	struct TrackableCopyMove
@@ -411,8 +393,11 @@ TEST_F(test_resource_wrapper, TestPerfectForwardingPreservation)
 		int* copyCount;
 		int* moveCount;
 
-		TrackableCopyMove(int* cc, int* mc) : copyCount(cc), moveCount(mc) {}
-
+		TrackableCopyMove(int* cc, int* mc)
+			: copyCount(cc)
+			, moveCount(mc)
+		{
+		}
 		TrackableCopyMove(const TrackableCopyMove& other)
 			: copyCount(other.copyCount), moveCount(other.moveCount)
 		{
@@ -430,7 +415,6 @@ TEST_F(test_resource_wrapper, TestPerfectForwardingPreservation)
 	int moveCount = 0;
 
 	{
-		// Rvalue → should use move
 		auto wrapper1 = storage::resource_wrapper<TrackableCopyMove>(
 			TrackableCopyMove{ &copyCount, &moveCount },
 			[](TrackableCopyMove&) {});
@@ -443,7 +427,6 @@ TEST_F(test_resource_wrapper, TestPerfectForwardingPreservation)
 	moveCount = 0;
 
 	{
-		// Lvalue → should use copy
 		TrackableCopyMove obj{ &copyCount, &moveCount };
 		auto wrapper2 = storage::resource_wrapper<TrackableCopyMove>(
 			obj,
@@ -477,4 +460,5 @@ TEST_F(test_resource_wrapper, TestFileHandle)
 	ASSERT_TRUE(fileWasClosed);
 	std::remove(filename);
 }
+
 } // namespace framework_tests
