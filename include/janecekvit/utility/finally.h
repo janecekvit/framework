@@ -1,7 +1,10 @@
 #pragma once
 #include "janecekvit/constraints/constraints.h"
 
-#include <functional>
+#include <concepts>
+#include <exception>
+#include <type_traits>
+#include <utility>
 
 namespace janecekvit::utility
 {

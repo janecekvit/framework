@@ -28,6 +28,7 @@ Purpose:	header file contains set of thread-safe concurrent containers,
 #include <source_location>
 #include <stack>
 #include <type_traits>
+#include <typeinfo>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -62,7 +63,7 @@ public:
 
 	virtual ~exclusive_resource_holder() = default;
 
-	constexpr exclusive_resource_holder(const exclusive_resource_holder& other) noexcept = delete;
+	constexpr exclusive_resource_holder(const exclusive_resource_holder&) noexcept = delete;
 
 	constexpr exclusive_resource_holder(exclusive_resource_holder&& other) noexcept
 		: base_type(std::move(other))
@@ -70,12 +71,12 @@ public:
 	{
 	}
 
-	constexpr exclusive_resource_holder& operator=(const exclusive_resource_holder& other) noexcept = delete;
+	constexpr exclusive_resource_holder& operator=(const exclusive_resource_holder&) noexcept = delete;
 
 	constexpr exclusive_resource_holder& operator=(exclusive_resource_holder&& other) noexcept
 	{
 		base_type::operator=(std::move(other));
-		_owner = std::move(other._owner);
+		_owner = other._owner;
 		return *this;
 	}
 
@@ -183,7 +184,7 @@ public:
 
 	~concurrent_resource_holder() = default;
 
-	constexpr concurrent_resource_holder(const concurrent_resource_holder& other) noexcept = delete;
+	constexpr concurrent_resource_holder(const concurrent_resource_holder&) noexcept = delete;
 
 	constexpr concurrent_resource_holder(concurrent_resource_holder&& other) noexcept
 		: base_type(std::move(other))
@@ -191,12 +192,12 @@ public:
 	{
 	}
 
-	constexpr concurrent_resource_holder& operator=(const concurrent_resource_holder& other) noexcept = delete;
+	constexpr concurrent_resource_holder& operator=(const concurrent_resource_holder&) noexcept = delete;
 
 	constexpr concurrent_resource_holder& operator=(concurrent_resource_holder&& other) noexcept
 	{
 		base_type::operator=(std::move(other));
-		_owner = std::move(other._owner);
+		_owner = other._owner;
 		return *this;
 	}
 
@@ -374,7 +375,7 @@ using resource_owner = resource_owner_release<_Type>;
 #else
 template <class _Type>
 using resource_owner = resource_owner_debug<_Type>;
-#endif // _DEBUG
+#endif
 
 template <class... _Args>
 using list = resource_owner<std::list<_Args...>>;

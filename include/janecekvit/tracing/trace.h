@@ -8,10 +8,16 @@
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 
 #include <chrono>
+#include <condition_variable>
+#include <exception>
 #include <format>
 #include <optional>
 #include <source_location>
+#include <string>
 #include <thread>
+#include <typeindex>
+#include <typeinfo>
+#include <vector>
 
 namespace janecekvit::tracing
 {
@@ -37,23 +43,22 @@ public:
 		}
 		catch (const std::exception& format_error)
 		{
-			using namespace std::string_literals;
-			const std::vector<std::string> indexes = { std::type_index(typeid(_Args)).name()... };
-			auto&& indexSerialized = utility::conversions::to_string<std::string>(indexes);
+			const std::vector<std::string> argument_types = { std::type_index(typeid(_Args)).name()... };
+			const auto serialized_types = utility::conversions::to_string<std::string>(argument_types);
 
 			if constexpr (constraints::format_wstring_view<_FmtOutput>)
 			{
 				_data += L"Unexpected exception: ";
 				_data += utility::conversions::to_wstring(format_error.what());
 				_data += L"\nType arguments: ";
-				_data += utility::conversions::to_wstring(indexSerialized);
+				_data += utility::conversions::to_wstring(serialized_types);
 			}
 			else
 			{
 				_data += "Unexpected exception: ";
 				_data += format_error.what();
 				_data += "\nType arguments: ";
-				_data += indexSerialized;
+				_data += serialized_types;
 			}
 		}
 	}
@@ -202,7 +207,12 @@ public:
 		_Data _data;
 	};
 
+	trace() = default;
 	virtual ~trace() = default;
+	trace(const trace&) = delete;
+	trace(trace&&) = delete;
+	trace& operator=(const trace&) = delete;
+	trace& operator=(trace&&) = delete;
 
 	template <constraints::format_view _Fmt, class... _Args>
 	void create(trace_event<_Data, _Enum, _Fmt, _Args...>&& value)

@@ -10,10 +10,10 @@ namespace janecekvit::utility::tuple
 {
 namespace details
 {
-template <typename _F, size_t... _Is>
-constexpr auto generate(_F func, std::index_sequence<_Is...>)
+template <typename _F, std::size_t... _Indexes>
+constexpr auto generate(_F generator, std::index_sequence<_Indexes...>)
 {
-	return std::make_tuple(func(_Is)...);
+	return std::make_tuple(generator(_Indexes)...);
 }
 
 } // namespace details
@@ -22,9 +22,9 @@ constexpr auto generate(_F func, std::index_sequence<_Is...>)
 /// A std::tuple of generator(0), generator(1), ..., generator(_N - 1).
 /// </summary>
 template <char _N, typename _F>
-[[nodiscard]] constexpr decltype(auto) generate(_F func)
+[[nodiscard]] constexpr decltype(auto) generate(_F generator)
 {
-	return details::generate(func, std::make_index_sequence<_N>{});
+	return details::generate(generator, std::make_index_sequence<_N>{});
 }
 
 /// <summary>

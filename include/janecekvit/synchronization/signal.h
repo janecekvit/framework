@@ -3,10 +3,14 @@
 #include "janecekvit/utility/finally.h"
 
 #include <atomic>
+#include <chrono>
+#include <concepts>
 #include <condition_variable>
+#include <cstdint>
 #include <mutex>
 #include <semaphore>
 #include <tuple>
+#include <type_traits>
 
 namespace janecekvit::synchronization
 {
@@ -31,6 +35,10 @@ public:
 	{
 	}
 
+	signal(const signal&) = delete;
+	signal(signal&&) = delete;
+	signal& operator=(const signal&) = delete;
+	signal& operator=(signal&&) = delete;
 	virtual ~signal() = default;
 
 	template <class _Lock>
@@ -197,12 +205,12 @@ public:
 		return _state.signalized.load(std::memory_order_acquire);
 	}
 
-	[[nodiscard]] uint64_t get_signal_version() const noexcept
+	[[nodiscard]] std::uint64_t get_signal_version() const noexcept
 	{
 		return _state.signal_version.load(std::memory_order_acquire);
 	}
 
-	[[nodiscard]] uint64_t get_reset_version() const noexcept
+	[[nodiscard]] std::uint64_t get_reset_version() const noexcept
 	{
 		return _state.manual_reset_version.load(std::memory_order_acquire);
 	}
@@ -258,49 +266,47 @@ private:
 		}
 	}
 
-	uint64_t _get_initial_version() const noexcept
+	std::uint64_t _get_initial_version() const noexcept
 		requires _ManualReset
 	{
 		return _state.signal_version.load(std::memory_order_acquire);
 	}
 
-	uint64_t _get_initial_version() const noexcept
+	std::uint64_t _get_initial_version() const noexcept
 		requires(!_ManualReset)
 	{
 		return _state.auto_reset_version.load(std::memory_order_acquire);
 	}
 
-	bool _check_signal(uint64_t initial_ver) const noexcept
+	bool _check_signal(std::uint64_t initial_version) const noexcept
 		requires _ManualReset
 	{
-		if (_state.signal_version.load(std::memory_order_acquire) != initial_ver)
+		if (_state.signal_version.load(std::memory_order_acquire) != initial_version)
 			return true;
 
 		return _state.signalized.load(std::memory_order_acquire);
 	}
 
-	bool _check_signal(uint64_t initial_ver) const noexcept
+	bool _check_signal(std::uint64_t initial_version) const noexcept
 		requires(!_ManualReset)
 	{
-		if (_state.auto_reset_version.load(std::memory_order_acquire) != initial_ver)
+		if (_state.auto_reset_version.load(std::memory_order_acquire) != initial_version)
 			return true;
 
 		return _state.signalized.exchange(false, std::memory_order_acq_rel);
 	}
 
-private:
 	struct signal_state
 	{
 		mutable std::mutex state_mutex;
 		std::atomic<bool> signalized{ false };
+		std::atomic<std::uint64_t> signal_version{ 0 };
+		std::atomic<std::uint64_t> auto_reset_version{ 0 };
+		std::atomic<std::uint64_t> manual_reset_version{ 0 };
 		// Guarded by state_mutex.
-		std::atomic<uint64_t> signal_version{ 0 }; // Detects signal changes
-		std::atomic<uint64_t> auto_reset_version{ 0 };
-		std::atomic<uint64_t> manual_reset_version{ 0 };
-		uint64_t waiters = 0;
+		std::uint64_t waiters = 0;
 	};
 
-private:
 	mutable _SyncPrimitive _primitive;
 	mutable signal_state _state;
 };

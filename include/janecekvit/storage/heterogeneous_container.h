@@ -5,14 +5,22 @@
 #include "janecekvit/synchronization/concurrent.h"
 
 #include <any>
+#include <cstddef>
 #include <functional>
+#include <iterator>
 #include <list>
 #include <memory>
+#include <source_location>
 #include <stdexcept>
+#include <string>
+#include <thread>
 #include <tuple>
 #include <type_traits>
+#include <typeinfo>
 #include <unordered_map>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace janecekvit::storage
 {
@@ -80,16 +88,18 @@ public:
 		{
 		}
 
-		template <typename _T, std::enable_if_t<is_known_type<std::decay_t<_T>>, int> = 0>
+		template <typename _T>
+			requires is_known_type<std::decay_t<_T>>
 		item(_T&& value)
-			: _key(TypeKey<std::decay_t<_T>>())
+			: _key(_type_key<std::decay_t<_T>>())
 			, _value(std::in_place_type<known_types>, std::in_place_type<std::decay_t<_T>>, std::forward<_T>(value))
 		{
 		}
 
-		template <typename _T, std::enable_if_t<!is_known_type<std::decay_t<_T>>, int> = 0>
+		template <typename _T>
+			requires(!is_known_type<std::decay_t<_T>>)
 		item(_T&& value)
-			: _key(TypeKey<std::decay_t<_T>>())
+			: _key(_type_key<std::decay_t<_T>>())
 			, _value(std::in_place_type<std::any>, std::in_place_type<std::decay_t<_T>>, std::forward<_T>(value))
 		{
 		}
@@ -97,7 +107,7 @@ public:
 		template <typename _T>
 		[[nodiscard]] constexpr bool is_type() const
 		{
-			return TypeKey<_T>() == _key;
+			return _type_key<_T>() == _key;
 		}
 
 		template <typename _T>
@@ -190,7 +200,7 @@ public:
 	private:
 		container_iterator _map_it;
 		container_iterator _map_end;
-		size_t _vector_index;
+		size_t _vector_index = 0;
 	};
 
 	class iterator : public base_iterator<false>
@@ -247,17 +257,16 @@ public:
 	template <class _T>
 	constexpr void reserve(size_t capacity)
 	{
-		_values[TypeKey<_T>()].reserve(capacity);
+		_values[_type_key<_T>()].reserve(capacity);
 	}
 
-public:
 	template <class _T = void>
 	[[nodiscard]] constexpr size_t size() const noexcept
 	{
 		if constexpr (!std::is_same_v<_T, void>)
 		{
-			auto it = _values.find(TypeKey<_T>());
-			return (it != _values.end()) ? it->second.size() : 0;
+			auto storage = _values.find(_type_key<_T>());
+			return (storage != _values.end()) ? storage->second.size() : 0;
 		}
 		else
 		{
@@ -429,7 +438,7 @@ private:
 			}
 			else
 			{
-				_values[TypeKey<_T>()].emplace_back(std::forward<decltype(value)>(value));
+				_values[_type_key<_T>()].emplace_back(std::forward<decltype(value)>(value));
 			}
 		};
 
@@ -508,10 +517,10 @@ private:
 	template <typename _T>
 	constexpr const std::vector<item>& _get_storage_by_find() const
 	{
-		auto it = _values.find(TypeKey<_T>());
-		if (it == _values.end())
+		auto storage = _values.find(_type_key<_T>());
+		if (storage == _values.end())
 			throw bad_access(typeid(_T), "Cannot find type in container.");
-		return it->second;
+		return storage->second;
 	}
 
 	template <typename _T>
@@ -520,9 +529,8 @@ private:
 		return const_cast<std::vector<item>&>(std::as_const(*this).template _get_storage_by_find<_T>());
 	}
 
-private:
 	template <typename _T>
-	inline static size_t TypeKey() noexcept
+	static size_t _type_key() noexcept
 	{
 		return typeid(_T).hash_code();
 	}

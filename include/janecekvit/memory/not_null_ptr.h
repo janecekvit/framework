@@ -8,6 +8,7 @@
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
+#include <variant>
 
 namespace janecekvit::memory
 {
@@ -96,15 +97,17 @@ public:
 			throw exception::exception("Null pointer assignment to required_ptr");
 	}
 
-	constexpr not_null_ptr(const not_null_ptr& other) = default;
-	constexpr not_null_ptr(not_null_ptr&& other) noexcept
+	constexpr not_null_ptr(const not_null_ptr&) = default;
+	constexpr not_null_ptr(not_null_ptr&&) noexcept
 		requires constraints::is_unique_ptr_v<_Type>
 	= delete;
 
-	constexpr not_null_ptr& operator=(const not_null_ptr& other) = default;
-	constexpr not_null_ptr& operator=(not_null_ptr&& other) noexcept
+	constexpr not_null_ptr& operator=(const not_null_ptr&) = default;
+	constexpr not_null_ptr& operator=(not_null_ptr&&) noexcept
 		requires constraints::is_unique_ptr_v<_Type>
 	= delete;
+
+	~not_null_ptr() = default;
 
 	not_null_ptr& operator++() = delete;
 	not_null_ptr& operator--() = delete;
@@ -114,7 +117,6 @@ public:
 	not_null_ptr& operator-=(std::ptrdiff_t) = delete;
 	void operator[](std::ptrdiff_t) const = delete;
 
-public:
 	friend void swap(not_null_ptr<_Type>& lhs, not_null_ptr<_Type>& rhs) noexcept
 	{
 		std::swap(lhs._pointer, rhs._pointer);

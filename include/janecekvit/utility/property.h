@@ -13,6 +13,11 @@ Purpose:	header file contains Getter/Setter mechanism
 
 #include "janecekvit/constraints/constraints.h"
 
+#include <functional>
+#include <memory>
+#include <type_traits>
+#include <utility>
+
 namespace janecekvit::utility
 {
 /// <summary>
@@ -23,7 +28,7 @@ class public_access
 };
 
 template <class _Access>
-constexpr bool public_access_v = std::is_same_v<_Access, public_access>;
+inline constexpr bool public_access_v = std::is_same_v<_Access, public_access>;
 
 /// <summary>
 /// Wraps a value, or a getter and setter pair, with C#-like get and set access. An owner type passed as _SetterAccess
@@ -40,50 +45,48 @@ public:
 	using setter = std::function<void(const _Resource&)>;
 	using const_resource = const _Resource&;
 
-public:
 	constexpr property() = default;
 	virtual ~property() = default;
 
-public: // public set
-	template <class _FwdResource = _Resource, class _TModifier = _SetterAccess, std::enable_if_t<public_access_v<_TModifier> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property>, int> = 0>
+	template <class _FwdResource = _Resource, class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property>, int> = 0>
 	constexpr property(_FwdResource&& resource)
 		: _resource(std::forward<_FwdResource>(resource))
 	{
 	}
 
-private: // private set
-	template <class _FwdResource = _Resource, class _TModifier = _SetterAccess, std::enable_if_t<!public_access_v<_TModifier> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property>, int> = 0>
+private:
+	template <class _FwdResource = _Resource, class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property>, int> = 0>
 	constexpr property(_FwdResource&& resource)
 		: _resource(std::forward<_FwdResource>(resource))
 	{
 	}
 
-public: // public set
+public:
 	template <
 		class _GetterFwd = getter,
 		class _SetterFwd = setter,
-		class _TModifier = _SetterAccess,
-		std::enable_if_t<public_access_v<_TModifier> && std::is_same_v<std::invoke_result_t<std::decay_t<_GetterFwd>>, const_resource> && std::is_invocable_r_v<void, _SetterFwd, const _Resource&>, int> = 0>
+		class _Access = _SetterAccess,
+		std::enable_if_t<public_access_v<_Access> && std::is_same_v<std::invoke_result_t<std::decay_t<_GetterFwd>>, const_resource> && std::is_invocable_r_v<void, _SetterFwd, const _Resource&>, int> = 0>
 	constexpr property(_GetterFwd&& get, _SetterFwd&& set)
 		: _getter(std::forward<_GetterFwd>(get))
 		, _setter(std::forward<_SetterFwd>(set))
 	{
 	}
 
-private: // private set
+private:
 	template <
 		class _GetterFwd = getter,
 		class _SetterFwd = setter,
-		class _TModifier = _SetterAccess,
-		std::enable_if_t<!public_access_v<_TModifier> && std::is_same_v<std::invoke_result_t<std::decay_t<_GetterFwd>>, const_resource> && std::is_invocable_r_v<void, _SetterFwd, const _Resource&>, int> = 0>
+		class _Access = _SetterAccess,
+		std::enable_if_t<!public_access_v<_Access> && std::is_same_v<std::invoke_result_t<std::decay_t<_GetterFwd>>, const_resource> && std::is_invocable_r_v<void, _SetterFwd, const _Resource&>, int> = 0>
 	constexpr property(_GetterFwd&& get, _SetterFwd&& set)
 		: _getter(std::forward<_GetterFwd>(get))
 		, _setter(std::forward<_SetterFwd>(set))
 	{
 	}
 
-public: // public set
-	template <class _TModifier = _SetterAccess, std::enable_if_t<public_access_v<_TModifier>, int> = 0>
+public:
+	template <class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
 	property(property&& other)
 		: _resource(std::forward<_Resource>(other._resource))
 		, _getter(std::forward<getter>(other._getter))
@@ -91,8 +94,8 @@ public: // public set
 	{
 	}
 
-private: // private set
-	template <class _TModifier = _SetterAccess, std::enable_if_t<!public_access_v<_TModifier>, int> = 0>
+private:
+	template <class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
 	property(property&& other)
 		: _resource(std::forward<_Resource>(other._resource))
 		, _getter(std::forward<getter>(other._getter))
@@ -100,8 +103,8 @@ private: // private set
 	{
 	}
 
-public: // public set
-	template <class _TModifier = _SetterAccess, std::enable_if_t<public_access_v<_TModifier>, int> = 0>
+public:
+	template <class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
 	property& operator=(property&& other)
 	{
 		_resource = std::move(other._resource);
@@ -110,8 +113,8 @@ public: // public set
 		return *this;
 	}
 
-private: // private set
-	template <class _TModifier = _SetterAccess, std::enable_if_t<!public_access_v<_TModifier>, int> = 0>
+private:
+	template <class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
 	property& operator=(property&& other)
 	{
 		_resource = std::move(other._resource);
@@ -121,24 +124,23 @@ private: // private set
 	}
 
 public:
-	template <class _FwdResource = _Resource, class _TModifier = _SetterAccess, std::enable_if_t<public_access_v<_TModifier> && std::is_convertible_v<std::decay_t<_FwdResource>, _Resource> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property>, int> = 0>
+	template <class _FwdResource = _Resource, class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access> && std::is_convertible_v<std::decay_t<_FwdResource>, _Resource> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property>, int> = 0>
 	property& operator=(_FwdResource&& value)
 	{
-		set_detail(std::forward<_FwdResource>(value));
+		_set(std::forward<_FwdResource>(value));
 		return *this;
 	}
 
 private:
-	template <class _FwdResource = _Resource, class _TModifier = _SetterAccess, std::enable_if_t<!public_access_v<_TModifier> && std::is_convertible_v<std::decay_t<_FwdResource>, _Resource> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property>, int> = 0>
+	template <class _FwdResource = _Resource, class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access> && std::is_convertible_v<std::decay_t<_FwdResource>, _Resource> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property>, int> = 0>
 	property& operator=(_FwdResource&& value)
 	{
-		set_detail(std::forward<_FwdResource>(value));
+		_set(std::forward<_FwdResource>(value));
 		return *this;
 	}
 
-private:
 	template <class _FwdResource = _Resource>
-	constexpr void set_detail(_FwdResource&& resource)
+	constexpr void _set(_FwdResource&& resource)
 	{
 		if constexpr (std::is_same_v<std::remove_cvref_t<_FwdResource>, setter>)
 			_setter = std::forward<_FwdResource>(resource);
@@ -148,7 +150,7 @@ private:
 			_resource = std::forward<_FwdResource>(resource);
 	}
 
-	constexpr const _Resource& get_detail() const
+	constexpr const _Resource& _get() const
 	{
 		if (_getter)
 			return _getter();
@@ -156,188 +158,187 @@ private:
 		return _resource;
 	}
 
-public: // public set
-	template <class _Input, class _TModifier = _SetterAccess, std::enable_if_t<public_access_v<_TModifier> && (std::is_same_v<std::remove_cvref_t<_Input>, _Resource> || std::is_same_v<std::remove_cvref_t<_Input>, setter>), int> = 0>
+public:
+	template <class _Input, class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access> && (std::is_same_v<std::remove_cvref_t<_Input>, _Resource> || std::is_same_v<std::remove_cvref_t<_Input>, setter>), int> = 0>
 	constexpr void set(_Input&& value)
 	{
-		set_detail(std::forward<_Input>(value));
-	}
-
-private: // private set
-	template <class _Input, class _TModifier = _SetterAccess, std::enable_if_t<!public_access_v<_TModifier>, int> = 0>
-	constexpr void set(_Input&& value)
-	{
-		set_detail(std::forward<_Input>(value));
-	}
-
-public: // public get
-	template <class _TModifier = _GetterAccess, std::enable_if_t<public_access_v<_TModifier>, int> = 0>
-	[[nodiscard]] constexpr operator const _Resource&() const& noexcept
-	{
-		return get_detail();
-	}
-
-private: // private get
-	template <class _TModifier = _GetterAccess, std::enable_if_t<!public_access_v<_TModifier>, int> = 0>
-	[[nodiscard]] constexpr operator const _Resource&() const& noexcept
-	{
-		return get_detail();
-	}
-
-public: // public set
-	template <class _TModifier = _SetterAccess, std::enable_if_t<public_access_v<_TModifier>, int> = 0>
-	[[nodiscard]] constexpr operator _Resource&() & noexcept
-	{
-		return const_cast<_Resource&>(get_detail());
-	}
-
-private: // private set
-	template <class _TModifier = _SetterAccess, std::enable_if_t<!public_access_v<_TModifier>, int> = 0>
-	[[nodiscard]] constexpr operator _Resource&() & noexcept
-	{
-		return const_cast<_Resource&>(get_detail());
-	}
-
-public: // public set
-	template <class _TModifier = _SetterAccess, std::enable_if_t<public_access_v<_TModifier>, int> = 0>
-	[[nodiscard]] constexpr operator _Resource&&() && noexcept
-	{
-		return std::move(const_cast<_Resource&&>(get_detail()));
-	}
-
-private: // private set
-	template <class _TModifier = _SetterAccess, std::enable_if_t<!public_access_v<_TModifier>, int> = 0>
-	[[nodiscard]] constexpr operator _Resource&&() && noexcept
-	{
-		return std::move(const_cast<_Resource&&>(get_detail()));
-	}
-
-public: // public get
-	template <class _Quantified = _Resource, class _TModifier = _GetterAccess, std::enable_if_t<public_access_v<_TModifier> && constraints::is_convertible_v<_Quantified, bool>, int> = 0>
-	[[nodiscard]] constexpr explicit operator bool() const noexcept
-	{
-		return static_cast<bool>(get_detail());
-	}
-
-private: // private get
-	template <class _Quantified = _Resource, class _TModifier = _GetterAccess, std::enable_if_t<!public_access_v<_TModifier> && constraints::is_convertible_v<_Quantified, bool>, int> = 0>
-	[[nodiscard]] constexpr explicit operator bool() const noexcept
-	{
-		return static_cast<bool>(get_detail());
-	}
-
-public: // public get
-	template <class _Quantified = _Resource, class _TModifier = _GetterAccess, std::enable_if_t<public_access_v<_TModifier> && constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) begin() const noexcept
-	{
-		return get_detail().begin();
-	}
-
-private: // private get
-	template <class _Quantified = _Resource, class _TModifier = _GetterAccess, std::enable_if_t<!public_access_v<_TModifier> && constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) begin() const noexcept
-	{
-		return get_detail().begin();
-	}
-
-public: // public get
-	template <class _Quantified = _Resource, class _TModifier = _GetterAccess, std::enable_if_t<public_access_v<_TModifier> && constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) end() const noexcept
-	{
-		return get_detail().end();
-	}
-
-private: // private get
-	template <class _Quantified = _Resource, class _TModifier = _GetterAccess, std::enable_if_t<!public_access_v<_TModifier> && constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) end() const noexcept
-	{
-		return get_detail().end();
-	}
-
-public: // public get
-	template <class _Quantified = _Resource, class _TModifier = _GetterAccess, std::enable_if_t<public_access_v<_TModifier> && constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) size() const noexcept
-	{
-		return get_detail().size();
-	}
-
-private: // private get
-	template <class _Quantified = _Resource, class _TModifier = _GetterAccess, std::enable_if_t<!public_access_v<_TModifier> && constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) size() const noexcept
-	{
-		return get_detail().size();
+		_set(std::forward<_Input>(value));
 	}
 
 private:
-	template <bool IsPointer>
-	[[nodiscard]] constexpr auto get_pointer() const noexcept -> std::conditional_t<IsPointer, const _Resource&, const _Resource*>
+	template <class _Input, class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
+	constexpr void set(_Input&& value)
 	{
-		if constexpr (IsPointer)
+		_set(std::forward<_Input>(value));
+	}
+
+public:
+	template <class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
+	[[nodiscard]] constexpr operator const _Resource&() const& noexcept
+	{
+		return _get();
+	}
+
+private:
+	template <class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
+	[[nodiscard]] constexpr operator const _Resource&() const& noexcept
+	{
+		return _get();
+	}
+
+public:
+	template <class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
+	[[nodiscard]] constexpr operator _Resource&() & noexcept
+	{
+		return const_cast<_Resource&>(_get());
+	}
+
+private:
+	template <class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
+	[[nodiscard]] constexpr operator _Resource&() & noexcept
+	{
+		return const_cast<_Resource&>(_get());
+	}
+
+public:
+	template <class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
+	[[nodiscard]] constexpr operator _Resource&&() && noexcept
+	{
+		return std::move(const_cast<_Resource&&>(_get()));
+	}
+
+private:
+	template <class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
+	[[nodiscard]] constexpr operator _Resource&&() && noexcept
+	{
+		return std::move(const_cast<_Resource&&>(_get()));
+	}
+
+public:
+	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access> && constraints::is_convertible_v<_Quantified, bool>, int> = 0>
+	[[nodiscard]] constexpr explicit operator bool() const noexcept
+	{
+		return static_cast<bool>(_get());
+	}
+
+private:
+	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access> && constraints::is_convertible_v<_Quantified, bool>, int> = 0>
+	[[nodiscard]] constexpr explicit operator bool() const noexcept
+	{
+		return static_cast<bool>(_get());
+	}
+
+public:
+	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
+	[[nodiscard]] constexpr decltype(auto) begin() const noexcept
+	{
+		return _get().begin();
+	}
+
+private:
+	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
+	[[nodiscard]] constexpr decltype(auto) begin() const noexcept
+	{
+		return _get().begin();
+	}
+
+public:
+	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
+	[[nodiscard]] constexpr decltype(auto) end() const noexcept
+	{
+		return _get().end();
+	}
+
+private:
+	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
+	[[nodiscard]] constexpr decltype(auto) end() const noexcept
+	{
+		return _get().end();
+	}
+
+public:
+	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
+	[[nodiscard]] constexpr decltype(auto) size() const noexcept
+	{
+		return _get().size();
+	}
+
+private:
+	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
+	[[nodiscard]] constexpr decltype(auto) size() const noexcept
+	{
+		return _get().size();
+	}
+
+	template <bool _IsPointer>
+	[[nodiscard]] constexpr auto _get_pointer() const noexcept -> std::conditional_t<_IsPointer, const _Resource&, const _Resource*>
+	{
+		if constexpr (_IsPointer)
 		{
-			return get_detail();
+			return _get();
 		}
 		else
 		{
-			return std::addressof(get_detail());
+			return std::addressof(_get());
 		}
 	}
 
-public: // public set
-	template <class _Quantified = _Resource, class _TModifier = _SetterAccess, std::enable_if_t<public_access_v<_TModifier>, int> = 0>
+public:
+	template <class _Quantified = _Resource, class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
 	[[nodiscard]] constexpr auto operator->() & noexcept
 	{
 		constexpr auto is_pointer = std::is_pointer_v<_Quantified>;
-		return const_cast<std::conditional_t<is_pointer, _Resource&, _Resource*>>(get_pointer<is_pointer>());
+		return const_cast<std::conditional_t<is_pointer, _Resource&, _Resource*>>(_get_pointer<is_pointer>());
 	}
 
-private: // private set
-	template <class _Quantified = _Resource, class _TModifier = _SetterAccess, std::enable_if_t<!public_access_v<_TModifier>, int> = 0>
+private:
+	template <class _Quantified = _Resource, class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
 	[[nodiscard]] constexpr auto operator->() & noexcept
 	{
 		constexpr auto is_pointer = std::is_pointer_v<_Quantified>;
-		return const_cast<std::conditional_t<is_pointer, _Resource&, _Resource*>>(get_pointer<is_pointer>());
+		return const_cast<std::conditional_t<is_pointer, _Resource&, _Resource*>>(_get_pointer<is_pointer>());
 	}
 
-public: // public get
-	template <class _Quantified = _Resource, class _TModifier = _GetterAccess, std::enable_if_t<public_access_v<_TModifier>, int> = 0>
+public:
+	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
 	[[nodiscard]] constexpr auto operator->() const& noexcept
 	{
-		return get_pointer<std::is_pointer_v<_Quantified>>();
+		return _get_pointer<std::is_pointer_v<_Quantified>>();
 	}
 
-private: // private get
-	template <class _Quantified = _Resource, class _TModifier = _GetterAccess, std::enable_if_t<!public_access_v<_TModifier>, int> = 0>
+private:
+	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
 	[[nodiscard]] constexpr auto operator->() const& noexcept
 	{
-		return get_pointer<std::is_pointer_v<_Quantified>>();
+		return _get_pointer<std::is_pointer_v<_Quantified>>();
 	}
 
-public: // public get
-	template <class _TModifier = _GetterAccess, std::enable_if_t<public_access_v<_TModifier>, int> = 0>
+public:
+	template <class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
 	[[nodiscard]] constexpr const _Resource* operator&() const& noexcept
 	{
-		return std::addressof(get_detail());
+		return std::addressof(_get());
 	}
 
-private: // private get
-	template <class _TModifier = _GetterAccess, std::enable_if_t<!public_access_v<_TModifier>, int> = 0>
+private:
+	template <class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
 	[[nodiscard]] constexpr const _Resource* operator&() const& noexcept
 	{
-		return std::addressof(get_detail());
+		return std::addressof(_get());
 	}
 
-public: // public set
-	template <class _TModifier = _SetterAccess, std::enable_if_t<public_access_v<_TModifier>, int> = 0>
+public:
+	template <class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
 	[[nodiscard]] constexpr _Resource* operator&() & noexcept
 	{
-		return std::addressof(const_cast<_Resource&>(get_detail()));
+		return std::addressof(const_cast<_Resource&>(_get()));
 	}
 
-private: // private set
-	template <class _TModifier = _SetterAccess, std::enable_if_t<!public_access_v<_TModifier>, int> = 0>
+private:
+	template <class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
 	[[nodiscard]] constexpr _Resource* operator&() & noexcept
 	{
-		return std::addressof(const_cast<_Resource&>(get_detail()));
+		return std::addressof(const_cast<_Resource&>(_get()));
 	}
 
 private:

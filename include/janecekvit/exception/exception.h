@@ -9,7 +9,10 @@
 #include <source_location>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <tuple>
+#include <type_traits>
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 #include <format>
@@ -92,26 +95,26 @@ private:
 		{
 			if constexpr (std::is_constructible_v<std::wstring_view, _Fmt>)
 			{
-				std::wstring errorWide = std::apply([&format](auto&&... args)
+				const std::wstring wide_error = std::apply([&format](auto&&... format_arguments)
 					{
-						return std::vformat(format, std::make_wformat_args(args...));
+						return std::vformat(format, std::make_wformat_args(format_arguments...));
 					},
-					std::forward<decltype(arguments)>(arguments));
-				_error += utility::conversions::to_string(errorWide);
+					std::move(arguments));
+				_error += utility::conversions::to_string(wide_error);
 			}
 			else
 			{
-				_error += std::apply([&format](auto&&... args)
+				_error += std::apply([&format](auto&&... format_arguments)
 					{
-						return std::vformat(format, std::make_format_args(args...));
+						return std::vformat(format, std::make_format_args(format_arguments...));
 					},
-					std::forward<decltype(arguments)>(arguments));
+					std::move(arguments));
 			}
 		}
-		catch (const std::exception& ex)
+		catch (const std::exception& format_error)
 		{
-			using namespace std::string_literals;
-			_error += "Unexpected exception: "s + ex.what();
+			_error += "Unexpected exception: ";
+			_error += format_error.what();
 		}
 	}
 #else
@@ -131,10 +134,10 @@ private:
 				_error += message;
 			}
 		}
-		catch (const std::exception& ex)
+		catch (const std::exception& conversion_error)
 		{
-			using namespace std::string_literals;
-			_error += "Unexpected exception: "s + ex.what();
+			_error += "Unexpected exception: ";
+			_error += conversion_error.what();
 		}
 	}
 #endif

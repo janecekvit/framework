@@ -4,7 +4,11 @@
 #include "janecekvit/synchronization/signal.h"
 
 #include <atomic>
+#include <chrono>
+#include <concepts>
 #include <condition_variable>
+#include <optional>
+#include <type_traits>
 #include <unordered_set>
 
 namespace janecekvit::synchronization
@@ -19,6 +23,10 @@ class wait_for_multiple_signals
 {
 public:
 	wait_for_multiple_signals() = default;
+	wait_for_multiple_signals(const wait_for_multiple_signals&) = delete;
+	wait_for_multiple_signals(wait_for_multiple_signals&&) = delete;
+	wait_for_multiple_signals& operator=(const wait_for_multiple_signals&) = delete;
+	wait_for_multiple_signals& operator=(wait_for_multiple_signals&&) = delete;
 	virtual ~wait_for_multiple_signals() = default;
 
 	template <class _Lock>
@@ -136,9 +144,8 @@ private:
 		return static_cast<_Enum>(_state.load());
 	}
 
-private:
 	mutable signal<_SyncPrimitive> _primitive;
-	mutable std::atomic<std::underlying_type_t<_Enum>> _state;
+	std::atomic<std::underlying_type_t<_Enum>> _state{};
 };
 
 } // namespace janecekvit::synchronization

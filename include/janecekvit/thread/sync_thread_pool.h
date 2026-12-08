@@ -42,7 +42,12 @@ public:
 	{
 		struct callable_base
 		{
+			callable_base() = default;
 			virtual ~callable_base() = default;
+			callable_base(const callable_base&) = delete;
+			callable_base(callable_base&&) = delete;
+			callable_base& operator=(const callable_base&) = delete;
+			callable_base& operator=(callable_base&&) = delete;
 
 			virtual void operator()() = 0;
 		};
@@ -50,8 +55,8 @@ public:
 		template <typename _Fn>
 		struct callable : callable_base
 		{
-			callable(_Fn&& f)
-				: _function(std::move(f))
+			explicit callable(_Fn&& function)
+				: _function(std::move(function))
 			{
 			}
 
@@ -69,8 +74,8 @@ public:
 		virtual ~move_only_function() = default;
 
 		template <typename _F>
-		move_only_function(_F&& f)
-			: _function(std::make_unique<callable<_F>>(std::move(f)))
+		move_only_function(_F&& function)
+			: _function(std::make_unique<callable<_F>>(std::move(function)))
 		{
 		}
 
@@ -113,46 +118,46 @@ public:
 	{
 	}
 
+	sync_thread_pool(const sync_thread_pool&) = delete;
+	sync_thread_pool(sync_thread_pool&&) = delete;
+	sync_thread_pool& operator=(const sync_thread_pool&) = delete;
+	sync_thread_pool& operator=(sync_thread_pool&&) = delete;
+
 public:
 	virtual ~sync_thread_pool()
 	{
 		{
-			std::scoped_lock lck(_lock);
-			for (auto& t : const_cast<std::list<std::jthread>&>(_workers))
-			{
-				t.request_stop();
-			}
+			std::scoped_lock lock(_mutex);
+			for (auto& worker : _workers)
+				worker.request_stop();
 		}
 
-		_event.notify_all();
+		_condition.notify_all();
 	}
 
 	template <typename _Fn>
 		requires std::is_invocable_v<_Fn>
 	void add_task(_Fn&& fn)
 	{
-		std::scoped_lock lck(_lock);
-		_tasks.emplace([x = std::forward<_Fn>(fn)]() mutable
+		std::scoped_lock lock(_mutex);
+		_tasks.emplace([function = std::forward<_Fn>(fn)]() mutable
 			{
 				try
 				{
-					std::invoke(x);
+					std::invoke(function);
 				}
 				catch (...)
 				{
 				}
 			});
-		_event.notify_one();
+		_condition.notify_one();
 	}
 
 	void add_task(std::packaged_task<void()>&& fn)
 	{
-		std::scoped_lock lck(_lock);
-		_tasks.emplace([x = std::move(fn)]() mutable
-			{
-				x();
-			});
-		_event.notify_one();
+		std::scoped_lock lock(_mutex);
+		_tasks.emplace(std::move(fn));
+		_condition.notify_one();
 	}
 
 	template <typename _Fn>
@@ -165,20 +170,17 @@ public:
 	template <class _R>
 	[[nodiscard]] std::future<_R> add_waitable_task(std::packaged_task<_R()>&& fn)
 	{
-		std::scoped_lock lck(_lock);
+		std::scoped_lock lock(_mutex);
 		auto future = fn.get_future();
-		_tasks.emplace([x = std::move(fn)]() mutable
-			{
-				x();
-			});
-		_event.notify_one();
+		_tasks.emplace(std::move(fn));
+		_condition.notify_one();
 		return future;
 	}
 
 	/// <returns>The number of queued tasks that no worker has taken yet.</returns>
 	[[nodiscard]] size_t size() const noexcept
 	{
-		std::scoped_lock lck(_lock);
+		std::scoped_lock lock(_mutex);
 		return _tasks.size();
 	}
 
@@ -192,8 +194,8 @@ protected:
 	{
 		for (;;)
 		{
-			std::unique_lock lck(_lock);
-			_event.wait(lck, [this, &token]()
+			std::unique_lock lock(_mutex);
+			_condition.wait(lock, [this, &token]()
 				{
 					return !_tasks.empty() || token.stop_requested();
 				});
@@ -203,7 +205,7 @@ protected:
 
 			auto current_task = std::move(_tasks.front());
 			_tasks.pop();
-			lck.unlock();
+			lock.unlock();
 
 			current_task();
 		}
@@ -212,20 +214,20 @@ protected:
 	std::list<std::jthread> _add_workers(size_t count)
 	{
 		std::list<std::jthread> workers;
-		for (size_t counter = 0; counter < count; counter++)
-			workers.emplace_back(std::jthread([this](std::stop_token token)
+		for (size_t i = 0; i < count; i++)
+			workers.emplace_back([this](std::stop_token token)
 				{
-					this->_work(token);
-				}));
+					_work(token);
+				});
 
 		return workers;
 	}
 
 private:
-	mutable std::mutex _lock;
-	std::condition_variable _event;
+	mutable std::mutex _mutex;
+	std::condition_variable _condition;
 	std::queue<task> _tasks;
-	const std::list<std::jthread> _workers;
+	std::list<std::jthread> _workers;
 };
 
 #endif

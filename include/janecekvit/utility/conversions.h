@@ -1,9 +1,12 @@
 #pragma once
 #include "janecekvit/constraints/constraints.h"
 
-#include <algorithm>
+#include <cstddef>
+#include <cwchar>
 #include <iterator>
 #include <numeric>
+#include <string>
+#include <vector>
 
 namespace janecekvit::utility::conversions
 {
@@ -11,36 +14,37 @@ namespace janecekvit::utility::conversions
 /// Converts a wide string to a multibyte string in the current C locale.
 /// </summary>
 /// <returns>The converted string, or an empty string when a character cannot be converted.</returns>
-inline std::string to_string(const std::wstring& str)
+inline std::string to_string(const std::wstring& text)
 {
-    if (str.empty())
-        return {};
-
-#ifdef _WIN32
-    std::mbstate_t state = std::mbstate_t();
-	const wchar_t* data = str.data();
-	size_t len = 0;
-	if (wcsrtombs_s(&len, nullptr, 0, &data, 0, &state) != 0)
+	if (text.empty())
 		return {};
 
-	std::vector<char> buffer(len);
+#ifdef _WIN32
+	std::mbstate_t state{};
+	const wchar_t* source = text.data();
+	std::size_t length = 0;
+	if (wcsrtombs_s(&length, nullptr, 0, &source, 0, &state) != 0)
+		return {};
 
-	state = std::mbstate_t();
-	data = str.data();
-	wcsrtombs_s(&len, buffer.data(), buffer.size(), &data, buffer.size() - 1, &state);
+	std::vector<char> buffer(length);
+
+	state = std::mbstate_t{};
+	source = text.data();
+	wcsrtombs_s(&length, buffer.data(), buffer.size(), &source, buffer.size() - 1, &state);
 	return std::string(buffer.data());
 #else
-    std::mbstate_t state = std::mbstate_t();
-    const wchar_t* data = str.data();
-	size_t len = std::wcsrtombs(nullptr, &data, 0, &state);
-	if (len == static_cast<size_t>(-1))
-		return {}; // conversion error
+	std::mbstate_t state{};
+	const wchar_t* source = text.data();
+	const std::size_t length = std::wcsrtombs(nullptr, &source, 0, &state);
+	if (length == static_cast<std::size_t>(-1))
+		return {};
 
-	std::vector<char> buffer(len + 1);
-	state = std::mbstate_t();
-	data = str.data();
-	std::wcsrtombs(buffer.data(), &data, len, &state);
-	return std::string(buffer.data(), len);
+	std::vector<char> buffer(length + 1);
+
+	state = std::mbstate_t{};
+	source = text.data();
+	std::wcsrtombs(buffer.data(), &source, length, &state);
+	return std::string(buffer.data(), length);
 #endif
 }
 
@@ -48,37 +52,37 @@ inline std::string to_string(const std::wstring& str)
 /// Converts a multibyte string in the current C locale to a wide string.
 /// </summary>
 /// <returns>The converted string, or an empty string when the input is not a valid multibyte sequence.</returns>
-inline std::wstring to_wstring(const std::string& str)
+inline std::wstring to_wstring(const std::string& text)
 {
-    if (str.empty())
-        return {};
-
-#ifdef _WIN32
-    std::mbstate_t state = std::mbstate_t();
-	const char* data = str.data();
-	size_t len = 0;
-	if (mbsrtowcs_s(&len, nullptr, 0, &data, 0, &state) != 0)
+	if (text.empty())
 		return {};
 
-	std::vector<wchar_t> buffer(len);
+#ifdef _WIN32
+	std::mbstate_t state{};
+	const char* source = text.data();
+	std::size_t length = 0;
+	if (mbsrtowcs_s(&length, nullptr, 0, &source, 0, &state) != 0)
+		return {};
 
-	state = std::mbstate_t();
-	data = str.data();
-	mbsrtowcs_s(&len, buffer.data(), buffer.size(), &data, buffer.size() - 1, &state);
+	std::vector<wchar_t> buffer(length);
+
+	state = std::mbstate_t{};
+	source = text.data();
+	mbsrtowcs_s(&length, buffer.data(), buffer.size(), &source, buffer.size() - 1, &state);
 	return std::wstring(buffer.data());
 #else
+	std::mbstate_t state{};
+	const char* source = text.data();
+	const std::size_t length = std::mbsrtowcs(nullptr, &source, 0, &state);
+	if (length == static_cast<std::size_t>(-1))
+		return {};
 
-    std::mbstate_t state = std::mbstate_t();
-    const char* data = str.data();
-	size_t len = std::mbsrtowcs(nullptr, &data, 0, &state);
-	if (len == static_cast<size_t>(-1))
-		return {}; // conversion error
+	std::vector<wchar_t> buffer(length + 1);
 
-	std::vector<wchar_t> buffer(len + 1);
-	state = std::mbstate_t();
-	data = str.data();
-	std::mbsrtowcs(buffer.data(), &data, len, &state);
-	return std::wstring(buffer.data(), len);
+	state = std::mbstate_t{};
+	source = text.data();
+	std::mbsrtowcs(buffer.data(), &source, length, &state);
+	return std::wstring(buffer.data(), length);
 #endif
 }
 

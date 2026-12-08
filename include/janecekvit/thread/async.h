@@ -2,7 +2,7 @@
 Copyright (c) 2018 Vit Janecek. All rights reserved.
 
 async.h
-Purpose:	header file of static thread pool class
+Purpose:	header file of asynchronous task creation
 
 @author:  Vit Janecek
 @mailto:  <mailto:janecekvit@outlook.com>
