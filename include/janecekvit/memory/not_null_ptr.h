@@ -191,14 +191,14 @@ template <typename _PointerType, typename... _Args>
 			std::constructible_from<typename std::pointer_traits<_PointerType>::element_type, _Args...>
 inline constexpr not_null_ptr<_PointerType> make_not_null_ptr(_Args&&... args)
 {
-	using _Pointee = typename std::pointer_traits<_PointerType>::element_type;
-	if constexpr (std::is_same_v<_PointerType, std::unique_ptr<_Pointee>>)
+	using pointee_type = typename std::pointer_traits<_PointerType>::element_type;
+	if constexpr (std::is_same_v<_PointerType, std::unique_ptr<pointee_type>>)
 	{
-		return not_null_ptr(std::make_unique<_Pointee>(std::forward<_Args>(args)...));
+		return not_null_ptr(std::make_unique<pointee_type>(std::forward<_Args>(args)...));
 	}
-	else if constexpr (std::is_same_v<_PointerType, std::shared_ptr<_Pointee>>)
+	else if constexpr (std::is_same_v<_PointerType, std::shared_ptr<pointee_type>>)
 	{
-		return not_null_ptr(std::make_shared<_Pointee>(std::forward<_Args>(args)...));
+		return not_null_ptr(std::make_shared<pointee_type>(std::forward<_Args>(args)...));
 	}
 	else
 	{

@@ -61,7 +61,7 @@ STL style, not the C++ Core Guidelines naming examples.
 - Types, functions, variables, namespaces and files: `snake_case`.
 - Private and protected data members: `_member`. Private methods: `_private_method()`. Public data members: plain `snake_case`.
 - Protected and public members are API: new ones follow these rules, existing ones keep their names (`lock_information::Location`, `lock_holder_base::_resourceType`).
-- Template parameters: `_Template` (`_T`, `_F`, `_Args`).
+- Template parameters: `_Template` (`_T`, `_F`, `_Args`), and only template parameters. Type aliases (`using x = ...`), member or local, are `snake_case` like any type (`result_type`, `element_type`).
 - No `C` / `I` / `S` type prefixes, no `m_`, no PascalCase, no Hungarian prefixes (`p`, `b`, `n`, `sz`).
 - Locals carry descriptive names; a one-letter name only for a loop index.
 

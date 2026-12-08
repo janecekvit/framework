@@ -422,8 +422,8 @@ private:
 	{
 		auto process = [&](auto&& value)
 		{
-			using _T = std::decay_t<decltype(value)>;
-			if constexpr (constraints::is_tuple_v<_T>)
+			using argument_type = std::decay_t<decltype(value)>;
+			if constexpr (constraints::is_tuple_v<argument_type>)
 			{
 				std::apply([&](auto&&... tuple_args)
 					{
@@ -431,14 +431,14 @@ private:
 					},
 					std::forward<decltype(value)>(value));
 			}
-			else if constexpr (constraints::is_initializer_list_v<_T>)
+			else if constexpr (constraints::is_initializer_list_v<argument_type>)
 			{
 				for (auto&& element : value)
 					_insert(std::forward<decltype(element)>(element));
 			}
 			else
 			{
-				_values[_type_key<_T>()].emplace_back(std::forward<decltype(value)>(value));
+				_values[_type_key<argument_type>()].emplace_back(std::forward<decltype(value)>(value));
 			}
 		};
 
@@ -457,10 +457,10 @@ private:
 	template <class _T, bool _IsConst>
 	[[nodiscard]] constexpr decltype(auto) _get() const
 	{
-		using _Value = std::conditional_t<_IsConst, const _T, _T>;
-		std::list<std::reference_wrapper<_Value>> values = {};
+		using element_type = std::conditional_t<_IsConst, const _T, _T>;
+		std::list<std::reference_wrapper<element_type>> values = {};
 		for (const auto& element : _get_storage_by_find<_T>())
-			values.emplace_back(const_cast<_Value&>(_get_item<_T>(element)));
+			values.emplace_back(const_cast<element_type&>(_get_item<_T>(element)));
 
 		return values;
 	}
