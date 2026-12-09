@@ -21,6 +21,7 @@ set(FRAMEWORK_HEADERS
     include/janecekvit/storage/resource_wrapper.h
     include/janecekvit/synchronization/atomic_concurrent.h
     include/janecekvit/synchronization/concurrent.h
+    include/janecekvit/synchronization/left_right.h
     include/janecekvit/synchronization/lock_owner.h
     include/janecekvit/synchronization/signal.h
     include/janecekvit/synchronization/wait_for_multiple_signals.h
@@ -227,6 +228,7 @@ if(PROJECT_IS_TOP_LEVEL)
             tests/test_finally.cpp
             tests/test_heterogeneous_container.cpp
             tests/test_lazy.cpp
+            tests/test_left_right.cpp
             tests/test_parameter_pack.cpp
             tests/test_resource_wrapper.cpp
             tests/test_trace.cpp

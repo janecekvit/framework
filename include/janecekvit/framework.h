@@ -12,6 +12,7 @@
 #include "janecekvit/storage/resource_wrapper.h"
 #include "janecekvit/synchronization/atomic_concurrent.h"
 #include "janecekvit/synchronization/concurrent.h"
+#include "janecekvit/synchronization/left_right.h"
 #include "janecekvit/synchronization/lock_owner.h"
 #include "janecekvit/synchronization/signal.h"
 #include "janecekvit/synchronization/wait_for_multiple_signals.h"
