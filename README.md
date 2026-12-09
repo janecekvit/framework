@@ -834,8 +834,9 @@ The header `janecekvit/synchronization/atomic_concurrent.h` provides `atomic_con
 
 - **`single_writer`** (default): writers are serialized by a mutex. Write through the RAII handle `writer()`, which publishes its copy when it leaves its scope, but not when an exception unwinds the scope, or through `update(callable)`.
 - **`optimistic`**: many writers, only through `update(callable)`. Each attempt copies the current snapshot, applies the callable and publishes with a compare-and-swap; on a conflict it retries on the newer snapshot, so no update is lost. The callable may run more than once and must have no side effects. `writer()` does not compile for this policy.
+- **`reader()`** opens an `atomic_concurrent::cached_reader<T>` for one thread. Its `get()` returns `const T&` from a snapshot the reader keeps, and reloads that snapshot only after a write was published (an atomic version number), so a read writes no shared memory. The reference stays valid until the next `get()` on the same reader, which keeps the older snapshot alive until then, also after newer writes. A reader is not thread-safe itself, must not outlive its owner, and can be moved.
 - Publication uses `std::atomic<std::shared_ptr<const T>>` where the standard library has it (`JANECEKVIT_HAS_ATOMIC_SHARED_PTR`), otherwise a short internal mutex around the pointer (libc++). Neither is lock-free on MSVC, libstdc++ or libc++: a read is a very short critical section around the reference count and the pointer swap, never a wait for a writer's copy or callable.
-- **When to use it.** Readers never wait for writers, but every `read()` writes a shared reference count and every write copies the whole `T`. For short accesses (a lookup or a single change under the lock) a plain `std::mutex` or `concurrent::resource_owner` has higher throughput. Copy-on-write pays off when readers must not wait for writers: long reads (iterating the whole resource) or long writes running next to each other, a consistent snapshot a reader keeps across longer work, or read latency that must stay low while writers are busy. It also avoids writer starvation of reader-writer locks that prefer readers (glibc `pthread_rwlock`, behind `std::shared_mutex` on Linux). `T` must be cheap to copy compared with how often it is written: a large node-based container written often stays with `concurrent::resource_owner`.
+- **When to use it.** Readers never wait for writers, but every `read()` writes a shared reference count and every write copies the whole `T`. Through `read()`, short accesses (a lookup or a single change under the lock) have higher throughput with a plain `std::mutex` or `concurrent::resource_owner`; a `reader()` per reading thread removes the shared reference count, and then reads outpace the locks for as long as writes stay cheap to copy. Copy-on-write pays off when readers must not wait for writers: long reads (iterating the whole resource) or long writes running next to each other, a consistent snapshot a reader keeps across longer work, or read latency that must stay low while writers are busy. It also avoids writer starvation of reader-writer locks that prefer readers (glibc `pthread_rwlock`, behind `std::shared_mutex` on Linux). `T` must be cheap to copy compared with how often it is written: a large node-based container written often stays with `concurrent::resource_owner`.
 
 ```cpp
 #include "janecekvit/synchronization/atomic_concurrent.h"
@@ -861,6 +862,10 @@ settings.update([](std::unordered_map<std::string, int>& values)
 		values["timeout"] = 60;
 	});
 std::cout << snapshot->at("timeout") << " " << settings.read()->at("timeout") << std::endl; // 30 60
+
+// One reader per thread: get() reloads its snapshot only after a write was published
+auto reader = settings.reader();
+std::cout << reader.get().at("timeout") << std::endl; // 60
 
 // Many writers without a writer lock
 atomic_concurrent::resource_owner<int, atomic_concurrent::optimistic> counter(0);

@@ -16,9 +16,11 @@ Purpose:	header file contains a copy-on-write snapshot owner: readers take immut
 #include <array>
 #include <atomic>
 #include <concepts>
+#include <cstdint>
 #include <deque>
 #include <exception>
 #include <functional>
+#include <limits>
 #include <list>
 #include <map>
 #include <memory>
@@ -72,18 +74,29 @@ public:
 		return _current.load();
 	}
 
+	[[nodiscard]] std::uint64_t version() const noexcept
+	{
+		return _version;
+	}
+
 	void store(std::shared_ptr<const _Type> desired)
 	{
 		_current.store(std::move(desired));
+		_version++;
 	}
 
 	[[nodiscard]] bool compare_exchange(std::shared_ptr<const _Type>& expected, std::shared_ptr<const _Type> desired)
 	{
-		return _current.compare_exchange_strong(expected, std::move(desired));
+		if (!_current.compare_exchange_strong(expected, std::move(desired)))
+			return false;
+
+		_version++;
+		return true;
 	}
 
 private:
 	std::atomic<std::shared_ptr<const _Type>> _current;
+	std::atomic<std::uint64_t> _version = 0;
 };
 #else
 template <class _Type>
@@ -101,10 +114,16 @@ public:
 		return _current;
 	}
 
+	[[nodiscard]] std::uint64_t version() const noexcept
+	{
+		return _version;
+	}
+
 	void store(std::shared_ptr<const _Type> desired)
 	{
 		std::lock_guard lock(_mutex);
 		_current.swap(desired);
+		_version++;
 	}
 
 	[[nodiscard]] bool compare_exchange(std::shared_ptr<const _Type>& expected, std::shared_ptr<const _Type> desired)
@@ -118,6 +137,7 @@ public:
 		}
 
 		_current.swap(desired);
+		_version++;
 		return true;
 	}
 
@@ -125,6 +145,7 @@ private:
 	// A replaced snapshot is released through a parameter or local declared before the lock, never under it.
 	mutable std::mutex _mutex;
 	std::shared_ptr<const _Type> _current;
+	std::atomic<std::uint64_t> _version = 0;
 };
 #endif
 
@@ -187,6 +208,81 @@ private:
 };
 
 /// <summary>
+/// Keeps one thread's snapshot of a resource_owner and reloads it only after a write was published, so a read writes no shared memory.
+/// Not thread-safe itself: each thread opens its own reader, and a reader must not outlive its owner.
+/// </summary>
+template <class _Type>
+class cached_reader
+{
+public:
+	cached_reader(const cached_reader&) = delete;
+	cached_reader& operator=(const cached_reader&) = delete;
+
+	cached_reader(cached_reader&& other) noexcept
+		: _slot(other._slot)
+		, _seen_version(std::exchange(other._seen_version, stale_version))
+		, _snapshot(std::move(other._snapshot))
+	{
+	}
+
+	cached_reader& operator=(cached_reader&& other) noexcept
+	{
+		if (this != std::addressof(other))
+		{
+			_slot = other._slot;
+			_seen_version = std::exchange(other._seen_version, stale_version);
+			_snapshot = std::move(other._snapshot);
+		}
+
+		return *this;
+	}
+
+	~cached_reader() = default;
+
+	/// <summary>
+	/// Returns the newest published resource. The reference stays valid until the next get() on this reader,
+	/// which keeps the snapshot alive until then, even after newer writes are published.
+	/// </summary>
+	[[nodiscard]] const _Type& get()
+	{
+		if (const std::uint64_t published_version = _slot->version(); published_version != _seen_version)
+		{
+			_snapshot = _slot->load();
+			_seen_version = published_version;
+		}
+
+		return *_snapshot;
+	}
+
+	[[nodiscard]] const _Type& operator*()
+	{
+		return get();
+	}
+
+	[[nodiscard]] const _Type* operator->()
+	{
+		return std::addressof(get());
+	}
+
+private:
+	template <class _Owned, write_policy _Policy>
+	friend class resource_owner;
+
+	static constexpr std::uint64_t stale_version = std::numeric_limits<std::uint64_t>::max();
+
+	explicit cached_reader(const details::snapshot_slot<_Type>& slot)
+		: _slot(std::addressof(slot))
+		, _seen_version(slot.version())
+		, _snapshot(slot.load())
+	{
+	}
+
+	const details::snapshot_slot<_Type>* _slot = nullptr;
+	std::uint64_t _seen_version = stale_version;
+	std::shared_ptr<const _Type> _snapshot;
+};
+
+/// <summary>
 /// Owns a resource as an immutable snapshot: read() never waits for a writer, and every write publishes a new copy of the whole resource.
 /// </summary>
 template <class _Type, write_policy _WritePolicy = single_writer>
@@ -228,6 +324,14 @@ public:
 	[[nodiscard]] snapshot_type read() const
 	{
 		return _slot.load();
+	}
+
+	/// <summary>
+	/// Opens a cached_reader for the calling thread: its get() reuses the snapshot until a write is published.
+	/// </summary>
+	[[nodiscard]] cached_reader<_Type> reader() const
+	{
+		return cached_reader<_Type>(_slot);
 	}
 
 	/// <summary>
