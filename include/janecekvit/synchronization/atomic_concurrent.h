@@ -2,337 +2,285 @@
 Copyright (c) 2021 Vit Janecek. All rights reserved.
 
 atomic_concurrent.h
-Purpose:	header file contains set of atomic thread-safe concurrent containers,
-			also methods that implemented over basic stl containers and
-			thread-safe methods for every possible concurrent object
+Purpose:	header file contains a copy-on-write snapshot owner: readers take immutable
+			snapshots without waiting for writers, writers publish a new copy of the resource
 
 @author:  Vit Janecek
 @mailto:  <mailto:janecekvit@outlook.com>
-@version: 0.81 31/12/2021
+@version: 1.00 8/12/2026
 */
 
 #pragma once
-#include "janecekvit/constraints/constraints.h"
+#include "janecekvit/compatibility/compiler_support.h"
 
 #include <array>
 #include <atomic>
-#include <cerrno>
-#include <condition_variable>
+#include <concepts>
+#include <cstdint>
+#include <deque>
 #include <exception>
 #include <functional>
+#include <limits>
 #include <list>
 #include <map>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <queue>
 #include <set>
-#include <shared_mutex>
-#include <source_location>
 #include <stack>
-#include <stop_token>
-#include <system_error>
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <variant>
 #include <vector>
 
-#if defined(__experimental)
+#if defined(JANECEKVIT_HAS_ATOMIC_SHARED_PTR)
 
+/// <summary>Copy-on-write owners: readers hold immutable snapshots, writers publish a new copy of the whole resource.</summary>
 namespace janecekvit::synchronization::atomic_concurrent
 {
-template <class _Type>
+/// <summary>
+/// How writers of a resource_owner publish: one at a time under a mutex, or concurrently by compare-and-swap with retry.
+/// </summary>
+enum class write_policy
+{
+	single_writer,
+	optimistic,
+};
+
+template <class _Type, write_policy _WritePolicy>
 class resource_owner;
 
 /// <summary>
-/// Writes a private copy of the owner's resource and publishes it when the writer is destroyed.
+/// Edits a private copy of the resource and publishes it on scope exit, unless an exception unwinds the scope.
 /// </summary>
 template <class _Type>
-class resource_writer
+class [[nodiscard]] resource_writer
 {
 public:
-	constexpr resource_writer(resource_owner<_Type>* owner, std::source_location&& location) noexcept
-		: _owner(owner)
-		, _location(std::move(location))
+	resource_writer(const resource_writer&) = delete;
+	resource_writer(resource_writer&&) = delete;
+	resource_writer& operator=(const resource_writer&) = delete;
+	resource_writer& operator=(resource_writer&&) = delete;
+
+	~resource_writer()
 	{
-		const auto current_resource = _owner->_get_value();
-		_resource = std::make_shared<_Type>(*current_resource);
+		if (std::uncaught_exceptions() == _uncaught_exceptions_on_entry)
+			_owner._publish(std::move(_draft));
 	}
 
-	constexpr resource_writer(const resource_writer&) noexcept = delete;
-
-	constexpr resource_writer(resource_writer&& other) noexcept
-		: _resource(std::move(other._resource))
-		, _owner(other._owner)
-		, _location(other._location)
+	[[nodiscard]] _Type& get() const noexcept
 	{
+		return *_draft;
 	}
 
-	virtual ~resource_writer()
+	[[nodiscard]] _Type& operator*() const noexcept
 	{
-		if (_resource && _owner)
-			_owner->_update_value(std::move(_resource));
+		return *_draft;
 	}
 
-	constexpr resource_writer& operator=(const resource_writer&) noexcept = delete;
-
-	constexpr resource_writer& operator=(resource_writer&& other) noexcept
+	[[nodiscard]] _Type* operator->() const noexcept
 	{
-		_resource = std::move(other._resource);
-		_owner = other._owner;
-		_location = other._location;
-		return *this;
-	}
-
-	[[nodiscard]] constexpr operator _Type&() const
-	{
-		return *_resource;
-	}
-
-	[[nodiscard]] constexpr const std::shared_ptr<_Type> operator->() const
-	{
-		return _resource;
-	}
-
-	[[nodiscard]] constexpr _Type& get() const
-	{
-		return *_resource;
-	}
-
-	template <class _FwdType>
-		requires std::is_constructible_v<_Type, _FwdType> || std::is_same_v<_Type, _FwdType>
-	constexpr void set(_FwdType&& object)
-	{
-		_resource = std::make_shared<_FwdType>(std::forward<_FwdType>(object));
-	}
-
-	constexpr void swap(_Type& object) noexcept
-	{
-		std::swap(*_resource, object);
-	}
-
-	[[nodiscard]] constexpr _Type move()
-	{
-		return std::move(*_resource);
-	}
-
-	[[nodiscard]] constexpr _Type& operator()() const
-	{
-		return *_resource;
-	}
-
-	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) begin() const
-	{
-		return _resource->begin();
-	}
-
-	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) end() const
-	{
-		return _resource->end();
-	}
-
-	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) size() const
-	{
-		return _resource->size();
-	}
-
-	template <class _Key>
-	[[nodiscard]] constexpr auto& operator[](const _Key& key)
-	{
-		return (*_resource)[key];
-	}
-
-	template <class _Key>
-	[[nodiscard]] constexpr const auto& operator[](const _Key& key) const
-	{
-		return (*_resource)[key];
+		return _draft.get();
 	}
 
 private:
-	std::shared_ptr<_Type> _resource;
-	resource_owner<_Type>* _owner = nullptr;
-	std::source_location _location;
-};
+	friend class resource_owner<_Type, write_policy::single_writer>;
 
-/// <summary>
-/// Reads the snapshot of the owner's resource taken when the reader was created.
-/// </summary>
-template <class _Type>
-class resource_reader
-{
-public:
-	constexpr resource_reader(const resource_owner<_Type>* owner, std::source_location&& location) noexcept
-		: _resource(owner->_get_value())
+	explicit resource_writer(resource_owner<_Type, write_policy::single_writer>& owner)
+		: _lock(owner._writer_mutex)
 		, _owner(owner)
-		, _location(std::move(location))
+		, _draft(std::make_shared<_Type>(*owner.read()))
 	{
 	}
 
-	constexpr resource_reader(const resource_reader&) noexcept = delete;
-
-	constexpr resource_reader(resource_reader&& other) noexcept
-		: _resource(std::move(other._resource))
-		, _owner(other._owner)
-		, _location(other._location)
-	{
-	}
-
-	virtual ~resource_reader() = default;
-
-	constexpr resource_reader& operator=(const resource_reader&) noexcept = delete;
-
-	constexpr resource_reader& operator=(resource_reader&& other) noexcept
-	{
-		_resource = std::move(other._resource);
-		_owner = other._owner;
-		_location = other._location;
-		return *this;
-	}
-
-	[[nodiscard]] constexpr operator const _Type&() const
-	{
-		return *_resource;
-	}
-
-	[[nodiscard]] constexpr const std::shared_ptr<const _Type> operator->() const
-	{
-		return _resource;
-	}
-
-	[[nodiscard]] constexpr const _Type& get() const
-	{
-		return *_resource;
-	}
-
-	[[nodiscard]] constexpr const _Type& operator()() const
-	{
-		return *_resource;
-	}
-
-	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) begin() const
-	{
-		return _resource->begin();
-	}
-
-	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) end() const
-	{
-		return _resource->end();
-	}
-
-	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) size() const
-	{
-		return _resource->size();
-	}
-
-	template <class _Key>
-	[[nodiscard]] constexpr const auto& operator[](const _Key& key) const
-	{
-		return (*_resource)[key];
-	}
-
-private:
-	std::shared_ptr<const _Type> _resource;
-	const resource_owner<_Type>* _owner = nullptr;
-	std::source_location _location;
+	std::lock_guard<std::mutex> _lock;
+	resource_owner<_Type, write_policy::single_writer>& _owner;
+	std::shared_ptr<_Type> _draft;
+	int _uncaught_exceptions_on_entry = std::uncaught_exceptions();
 };
 
 /// <summary>
-/// Owns a resource as an atomic shared_ptr: readers take snapshots, one writer at a time publishes a new copy.
+/// One thread's view of a resource_owner: reloads its snapshot only after a write was published, so a read writes no shared memory.
 /// </summary>
-template <class _Type>
+template <class _Type, write_policy _WritePolicy = write_policy::single_writer>
+class cached_reader
+{
+public:
+	cached_reader(const cached_reader&) = delete;
+	cached_reader& operator=(const cached_reader&) = delete;
+
+	cached_reader(cached_reader&& other) noexcept
+		: _owner(other._owner)
+		, _seen_version(std::exchange(other._seen_version, stale_version))
+		, _snapshot(std::move(other._snapshot))
+	{
+	}
+
+	cached_reader& operator=(cached_reader&& other) noexcept
+	{
+		if (this == std::addressof(other))
+			return *this;
+
+		_owner = other._owner;
+		_seen_version = std::exchange(other._seen_version, stale_version);
+		_snapshot = std::move(other._snapshot);
+		return *this;
+	}
+
+	~cached_reader() = default;
+
+	/// <summary>
+	/// The reference stays valid until the next get(); until then the reader keeps that snapshot alive.
+	/// </summary>
+	[[nodiscard]] const _Type& get()
+	{
+		if (const std::uint64_t published_version = _owner->_version; published_version != _seen_version)
+		{
+			_snapshot = _owner->read();
+			_seen_version = published_version;
+		}
+
+		return *_snapshot;
+	}
+
+	[[nodiscard]] const _Type& operator*()
+	{
+		return get();
+	}
+
+	[[nodiscard]] const _Type* operator->()
+	{
+		return std::addressof(get());
+	}
+
+private:
+	friend class resource_owner<_Type, _WritePolicy>;
+
+	static constexpr std::uint64_t stale_version = std::numeric_limits<std::uint64_t>::max();
+
+	explicit cached_reader(const resource_owner<_Type, _WritePolicy>& owner)
+		: _owner(std::addressof(owner))
+		, _seen_version(owner._version)
+		, _snapshot(owner.read())
+	{
+	}
+
+	const resource_owner<_Type, _WritePolicy>* _owner = nullptr;
+	std::uint64_t _seen_version = stale_version;
+	std::shared_ptr<const _Type> _snapshot;
+};
+
+/// <summary>
+/// Owns a resource as an immutable snapshot: readers never wait for a writer, every write publishes a new copy of the whole resource.
+/// </summary>
+template <class _Type, write_policy _WritePolicy = write_policy::single_writer>
 class resource_owner
 {
-	friend class resource_writer<_Type>;
-	friend class resource_reader<_Type>;
-
 public:
-	constexpr resource_owner() = default;
+	using value_type = _Type;
+	using snapshot_type = std::shared_ptr<const _Type>;
 
-	template <class _FwdType>
-		requires std::is_constructible_v<_Type, _FwdType> || std::is_same_v<_Type, _FwdType>
-	constexpr resource_owner(_FwdType&& object) noexcept
-		: _resource(std::make_shared<_FwdType>(std::forward<_FwdType>(object)))
+	resource_owner()
+		requires std::default_initializable<_Type>
+		: _current(std::make_shared<_Type>())
 	{
 	}
 
-	constexpr resource_owner<_Type>& operator=(resource_owner<_Type>&& other) noexcept
+	explicit resource_owner(_Type value)
+		: _current(std::make_shared<_Type>(std::move(value)))
 	{
-		_resource = std::move(other._resource.load());
-		return *this;
 	}
 
-	virtual ~resource_owner()
+	template <class... _Args>
+		requires std::constructible_from<_Type, _Args...>
+	explicit resource_owner(std::in_place_t, _Args&&... args)
+		: _current(std::make_shared<_Type>(std::forward<_Args>(args)...))
 	{
-		_stop_source.request_stop();
 	}
 
-	[[nodiscard]] constexpr resource_writer<_Type> writer(std::source_location location = std::source_location::current())
+	resource_owner(const resource_owner&) = delete;
+	resource_owner(resource_owner&&) = delete;
+	resource_owner& operator=(const resource_owner&) = delete;
+	resource_owner& operator=(resource_owner&&) = delete;
+	~resource_owner() = default;
+
+	/// <summary>
+	/// The snapshot stays unchanged while it is held. Every call writes the shared reference count; a reading thread can use reader() instead.
+	/// </summary>
+	[[nodiscard]] snapshot_type read() const
 	{
-		std::unique_lock lock(_writer_mutex);
-		_writer_signal.wait(lock, _stop_source.get_token(), [&]()
+		return _current.load();
+	}
+
+	[[nodiscard]] cached_reader<_Type, _WritePolicy> reader() const
+	{
+		return cached_reader<_Type, _WritePolicy>(*this);
+	}
+
+	/// <summary>
+	/// Holds the writer lock until the handle is destroyed: another writer() or update() from the same thread deadlocks.
+	/// </summary>
+	[[nodiscard]] resource_writer<_Type> writer()
+		requires(_WritePolicy == write_policy::single_writer) && std::copy_constructible<_Type>
+	{
+		return resource_writer<_Type>(*this);
+	}
+
+	/// <summary>
+	/// Publishes nothing if the callable throws. With optimistic it runs again after a conflicting write, so it must have no side effects.
+	/// </summary>
+	template <class _Callable>
+		requires std::invocable<_Callable&, _Type&> && std::copy_constructible<_Type>
+	snapshot_type update(_Callable&& callable)
+	{
+		if constexpr (_WritePolicy == write_policy::single_writer)
+		{
+			std::lock_guard lock(_writer_mutex);
+			auto draft = std::make_shared<_Type>(*read());
+			std::invoke(callable, *draft);
+			snapshot_type published = std::move(draft);
+			_publish(published);
+			return published;
+		}
+		else
+		{
+			auto expected = read();
+			while (true)
 			{
-				return !_writer_acquired || _stop_source.stop_requested();
-			});
-
-		if (_stop_source.stop_requested())
-			throw std::exception("Break all waiting threads due container destruction.");
-
-		_writer_acquired = true;
-		return resource_writer<_Type>(this, std::move(location));
-	}
-
-	[[nodiscard]] constexpr std::optional<resource_writer<_Type>> try_to_acquire_writer(std::source_location location = std::source_location::current()) noexcept
-	{
-		if (_writer_acquired)
-			return {};
-
-		std::unique_lock lock(_writer_mutex);
-		if (_writer_acquired)
-			return {};
-
-		_writer_acquired = true;
-		return resource_writer<_Type>(this, std::move(location));
-	}
-
-	[[nodiscard]] constexpr resource_reader<_Type> reader(std::source_location location = std::source_location::current()) const noexcept
-	{
-		return resource_reader<_Type>(this, std::move(location));
-	}
-
-	constexpr bool is_writer_free() const
-	{
-		return !_writer_acquired;
+				auto draft = std::make_shared<_Type>(*expected);
+				std::invoke(callable, *draft);
+				snapshot_type published = std::move(draft);
+				if (_current.compare_exchange_strong(expected, published))
+				{
+					_version++;
+					return published;
+				}
+			}
+		}
 	}
 
 private:
-	constexpr decltype(auto) _get_value() const
+	friend class resource_writer<_Type>;
+	friend class cached_reader<_Type, _WritePolicy>;
+
+	void _publish(snapshot_type published)
 	{
-		return _resource.load();
+		_current.store(std::move(published));
+		_version++;
 	}
 
-	constexpr void _update_value(std::shared_ptr<_Type>&& value)
-	{
-		_resource.store(std::move(value));
-		_writer_acquired = false;
-		_writer_signal.notify_one();
-	}
-
-	mutable std::atomic<std::shared_ptr<_Type>> _resource = std::make_shared<_Type>();
-	std::atomic<bool> _writer_acquired = false;
-
-	std::mutex _writer_mutex;
-	std::stop_source _stop_source;
-	std::condition_variable_any _writer_signal;
+	std::atomic<snapshot_type> _current;
+	std::atomic<std::uint64_t> _version = 0;
+	JANECEKVIT_NO_UNIQUE_ADDRESS std::conditional_t<_WritePolicy == write_policy::single_writer, std::mutex, std::monostate> _writer_mutex;
 };
 
 template <class... _Args>
 using list = resource_owner<std::list<_Args...>>;
+
+template <class... _Args>
+using deque = resource_owner<std::deque<_Args...>>;
 
 template <class... _Args>
 using queue = resource_owner<std::queue<_Args...>>;
@@ -374,4 +322,5 @@ template <class _Arg>
 using functor = resource_owner<std::function<_Arg>>;
 
 } // namespace janecekvit::synchronization::atomic_concurrent
+
 #endif
