@@ -10,6 +10,8 @@
 #include <thread>
 #include <vector>
 
+#if defined(JANECEKVIT_HAS_ATOMIC_SHARED_PTR)
+
 using namespace janecekvit::synchronization;
 
 namespace framework_tests
@@ -23,7 +25,7 @@ concept opens_writer = requires(_Owner& owner) {
 	owner.writer();
 };
 
-template <class _Policy>
+template <atomic_concurrent::write_policy _Policy>
 ::testing::AssertionResult concurrent_updates_keep_every_increment()
 {
 	constexpr int thread_count = 8;
@@ -55,7 +57,7 @@ template <class _Policy>
 	return ::testing::AssertionSuccess();
 }
 
-template <class _Policy>
+template <atomic_concurrent::write_policy _Policy>
 ::testing::AssertionResult throwing_update_publishes_nothing()
 {
 	atomic_concurrent::resource_owner<std::vector<int>, _Policy> owner(std::vector<int>{ 1, 2 });
@@ -88,7 +90,7 @@ template <class _Policy>
 	return ::testing::AssertionSuccess();
 }
 
-template <class _Policy>
+template <atomic_concurrent::write_policy _Policy>
 ::testing::AssertionResult cached_reader_sees_published_update()
 {
 	atomic_concurrent::resource_owner<int, _Policy> owner(1);
@@ -106,7 +108,7 @@ template <class _Policy>
 	return ::testing::AssertionSuccess();
 }
 
-template <class _Policy>
+template <atomic_concurrent::write_policy _Policy>
 ::testing::AssertionResult cached_readers_observe_every_increment()
 {
 	constexpr int writer_count = 4;
@@ -212,7 +214,7 @@ TEST_F(test_atomic_concurrent, ReaderKeepsItsSnapshotAfterUpdate)
 
 TEST_F(test_atomic_concurrent, UpdateReturnsThePublishedSnapshot)
 {
-	atomic_concurrent::resource_owner<int, atomic_concurrent::optimistic> owner(5);
+	atomic_concurrent::resource_owner<int, atomic_concurrent::write_policy::optimistic> owner(5);
 
 	const auto published = owner.update([](int& value)
 		{
@@ -225,22 +227,22 @@ TEST_F(test_atomic_concurrent, UpdateReturnsThePublishedSnapshot)
 
 TEST_F(test_atomic_concurrent, SingleWriterUpdatesKeepEveryIncrement)
 {
-	ASSERT_TRUE(concurrent_updates_keep_every_increment<atomic_concurrent::single_writer>());
+	ASSERT_TRUE(concurrent_updates_keep_every_increment<atomic_concurrent::write_policy::single_writer>());
 }
 
 TEST_F(test_atomic_concurrent, OptimisticUpdatesKeepEveryIncrement)
 {
-	ASSERT_TRUE(concurrent_updates_keep_every_increment<atomic_concurrent::optimistic>());
+	ASSERT_TRUE(concurrent_updates_keep_every_increment<atomic_concurrent::write_policy::optimistic>());
 }
 
 TEST_F(test_atomic_concurrent, SingleWriterThrowingUpdatePublishesNothing)
 {
-	ASSERT_TRUE(throwing_update_publishes_nothing<atomic_concurrent::single_writer>());
+	ASSERT_TRUE(throwing_update_publishes_nothing<atomic_concurrent::write_policy::single_writer>());
 }
 
 TEST_F(test_atomic_concurrent, OptimisticThrowingUpdatePublishesNothing)
 {
-	ASSERT_TRUE(throwing_update_publishes_nothing<atomic_concurrent::optimistic>());
+	ASSERT_TRUE(throwing_update_publishes_nothing<atomic_concurrent::write_policy::optimistic>());
 }
 
 TEST_F(test_atomic_concurrent, WriterPublishesOnScopeExit)
@@ -324,12 +326,12 @@ TEST_F(test_atomic_concurrent, ReaderProceedsWhileWriterHandleIsHeld)
 
 TEST_F(test_atomic_concurrent, SingleWriterCachedReaderSeesPublishedUpdate)
 {
-	ASSERT_TRUE(cached_reader_sees_published_update<atomic_concurrent::single_writer>());
+	ASSERT_TRUE(cached_reader_sees_published_update<atomic_concurrent::write_policy::single_writer>());
 }
 
 TEST_F(test_atomic_concurrent, OptimisticCachedReaderSeesPublishedUpdate)
 {
-	ASSERT_TRUE(cached_reader_sees_published_update<atomic_concurrent::optimistic>());
+	ASSERT_TRUE(cached_reader_sees_published_update<atomic_concurrent::write_policy::optimistic>());
 }
 
 TEST_F(test_atomic_concurrent, CachedReaderSeesWriterHandlePublish)
@@ -375,21 +377,23 @@ TEST_F(test_atomic_concurrent, MovedFromCachedReaderStaysUsable)
 
 TEST_F(test_atomic_concurrent, SingleWriterCachedReadersObserveEveryIncrement)
 {
-	ASSERT_TRUE(cached_readers_observe_every_increment<atomic_concurrent::single_writer>());
+	ASSERT_TRUE(cached_readers_observe_every_increment<atomic_concurrent::write_policy::single_writer>());
 }
 
 TEST_F(test_atomic_concurrent, OptimisticCachedReadersObserveEveryIncrement)
 {
-	ASSERT_TRUE(cached_readers_observe_every_increment<atomic_concurrent::optimistic>());
+	ASSERT_TRUE(cached_readers_observe_every_increment<atomic_concurrent::write_policy::optimistic>());
 }
 
 TEST_F(test_atomic_concurrent, OnlySingleWriterOpensWriterHandle)
 {
-	using single_writer_owner = atomic_concurrent::resource_owner<int, atomic_concurrent::single_writer>;
-	using optimistic_owner = atomic_concurrent::resource_owner<int, atomic_concurrent::optimistic>;
+	using single_writer_owner = atomic_concurrent::resource_owner<int, atomic_concurrent::write_policy::single_writer>;
+	using optimistic_owner = atomic_concurrent::resource_owner<int, atomic_concurrent::write_policy::optimistic>;
 
 	ASSERT_TRUE(opens_writer<single_writer_owner>);
 	ASSERT_FALSE(opens_writer<optimistic_owner>);
 }
 
 } // namespace framework_tests
+
+#endif
