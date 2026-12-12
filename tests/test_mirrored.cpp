@@ -1,6 +1,7 @@
 #include "janecekvit/synchronization/mirrored.h"
 #include "janecekvit/utility/finally.h"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <future>
@@ -8,6 +9,7 @@
 #include <latch>
 #include <stdexcept>
 #include <thread>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -297,6 +299,100 @@ TEST_F(test_mirrored, SecondRunWaitsForRunningRead)
 	ASSERT_EQ(writer_result.wait_for(wait_timeout), std::future_status::ready);
 	ASSERT_FALSE(second_run_overlapped_read);
 }
+
+TEST_F(test_mirrored, ArrayAliasTakesElementTypeAndSize)
+{
+	mirrored::array<int, 3> owner(std::array<int, 3>{ 1, 2, 3 });
+
+	owner.update([](std::array<int, 3>& numbers)
+		{
+			numbers[1] = 20;
+		});
+
+	ASSERT_EQ(owner.read([](const std::array<int, 3>& numbers)
+				  {
+					  return numbers[0] + numbers[1] + numbers[2];
+				  }),
+		24);
+}
+
+TEST_F(test_mirrored, UpdateOfAnotherOwnerInsideReadIsAllowed)
+{
+	mirrored::resource_owner<int> source(5);
+	mirrored::resource_owner<int> target(0);
+
+	std::ignore = source.read([&target](const int& value)
+		{
+			target.update([value](int& copied)
+				{
+					copied = value;
+				});
+			return value;
+		});
+
+	ASSERT_EQ(target.read([](const int& value)
+				  {
+					  return value;
+				  }),
+		5);
+}
+
+#if !defined(NDEBUG)
+TEST_F(test_mirrored, UpdateInsideReadOfSameOwnerThrowsInDebug)
+{
+	mirrored::resource_owner<int> owner(1);
+
+	ASSERT_THROW(std::ignore = owner.read([&owner](const int& value)
+					 {
+						 owner.update([](int& changed)
+							 {
+								 changed = 2;
+							 });
+						 return value;
+					 }),
+		std::logic_error);
+
+	owner.update([](int& value)
+		{
+			value = 3;
+		});
+	ASSERT_EQ(owner.read([](const int& value)
+				  {
+					  return value;
+				  }),
+		3);
+}
+
+TEST_F(test_mirrored, UpdateInsideUpdateOfSameOwnerThrowsInDebug)
+{
+	mirrored::resource_owner<int> owner(1);
+
+	ASSERT_THROW(owner.update([&owner](int& value)
+					 {
+						 value = 2;
+						 owner.update([](int& nested)
+							 {
+								 nested = 3;
+							 });
+					 }),
+		std::logic_error);
+
+	ASSERT_EQ(owner.read([](const int& value)
+				  {
+					  return value;
+				  }),
+		1);
+	owner.update([](int& value)
+		{
+			value = 4;
+		});
+	ASSERT_EQ(owner.read([](const int& value)
+				  {
+					  return value;
+				  }),
+		4);
+}
+#endif
 
 TEST_F(test_mirrored, ConcurrentUpdatesKeepEveryIncrementAndReadsNeverTear)
 {

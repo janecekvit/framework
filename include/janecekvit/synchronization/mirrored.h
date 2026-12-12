@@ -20,12 +20,22 @@ Purpose:	header file contains a mirrored owner (the left-right algorithm): two i
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
+#include <list>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <queue>
+#include <set>
+#include <stack>
+#include <stdexcept>
 #include <thread>
 #include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 
 #if defined(_MSC_VER)
 #pragma warning(push)
@@ -56,6 +66,54 @@ struct alignas(cache_line_size) padded_instance
 	thread_local const std::size_t hint = next_hint++;
 	return hint;
 }
+
+#if !defined(NDEBUG)
+struct owner_access
+{
+	const void* owner = nullptr;
+	const owner_access* previous = nullptr;
+};
+
+[[nodiscard]] inline const owner_access*& innermost_owner_access() noexcept
+{
+	thread_local const owner_access* innermost = nullptr;
+	return innermost;
+}
+
+[[nodiscard]] inline bool is_accessing(const void* owner) noexcept
+{
+	for (const owner_access* access = innermost_owner_access(); access; access = access->previous)
+	{
+		if (access->owner == owner)
+			return true;
+	}
+
+	return false;
+}
+
+class [[nodiscard]] owner_access_scope
+{
+public:
+	explicit owner_access_scope(const void* owner) noexcept
+		: _access{ owner, innermost_owner_access() }
+	{
+		innermost_owner_access() = &_access;
+	}
+
+	owner_access_scope(const owner_access_scope&) = delete;
+	owner_access_scope(owner_access_scope&&) = delete;
+	owner_access_scope& operator=(const owner_access_scope&) = delete;
+	owner_access_scope& operator=(owner_access_scope&&) = delete;
+
+	~owner_access_scope()
+	{
+		innermost_owner_access() = _access.previous;
+	}
+
+private:
+	owner_access _access;
+};
+#endif
 
 class read_indicator
 {
@@ -124,12 +182,15 @@ public:
 
 	/// <summary>
 	/// Calls the callable with the readable instance and returns its result by value. Never waits for a writer,
-	/// but a long read delays every update() until it returns; update() from inside the callable deadlocks.
+	/// but a long read delays every update() until it returns.
 	/// </summary>
 	template <class _Reader>
 		requires std::invocable<_Reader&, const _Type&>
 	std::remove_cvref_t<std::invoke_result_t<_Reader&, const _Type&>> read(_Reader&& reader) const
 	{
+#if !defined(NDEBUG)
+		const details::owner_access_scope access(this);
+#endif
 		auto& readers = _read_indicator.stripe(_active_indicator, details::reader_stripe_hint());
 		readers++;
 		const auto departure = utility::make_finally([&readers]()
@@ -143,11 +204,17 @@ public:
 	/// Applies the callable to the hidden instance, switches readers to it, waits until running reads have left the other
 	/// instance and applies the callable there too: it runs twice and must be deterministic. Writers are serialized.
 	/// A throw from the first run publishes nothing, a throw from the second keeps the change; both instances end equal.
+	/// Called from inside read() or update() of the same owner it deadlocks; without NDEBUG it throws std::logic_error instead.
 	/// </summary>
 	template <class _Writer>
 		requires std::invocable<_Writer&, _Type&>
 	void update(_Writer&& writer)
 	{
+#if !defined(NDEBUG)
+		if (details::is_accessing(this))
+			throw std::logic_error("mirrored::resource_owner::update() called from inside read() or update() of the same owner");
+		const details::owner_access_scope access(this);
+#endif
 		std::lock_guard lock(_writer_mutex);
 		const std::size_t readable = _readable_instance;
 		const std::size_t writable = readable ^ 1;
@@ -203,6 +270,51 @@ private:
 	alignas(details::cache_line_size) std::mutex _writer_mutex;
 	bool _writable_diverged = false;
 };
+
+template <class... _Args>
+using list = resource_owner<std::list<_Args...>>;
+
+template <class... _Args>
+using deque = resource_owner<std::deque<_Args...>>;
+
+template <class... _Args>
+using queue = resource_owner<std::queue<_Args...>>;
+
+template <class... _Args>
+using stack = resource_owner<std::stack<_Args...>>;
+
+template <class _Type, std::size_t _Size>
+using array = resource_owner<std::array<_Type, _Size>>;
+
+template <class... _Args>
+using vector = resource_owner<std::vector<_Args...>>;
+
+template <class... _Args>
+using set = resource_owner<std::set<_Args...>>;
+
+template <class... _Args>
+using map = resource_owner<std::map<_Args...>>;
+
+template <class... _Args>
+using multiset = resource_owner<std::multiset<_Args...>>;
+
+template <class... _Args>
+using multimap = resource_owner<std::multimap<_Args...>>;
+
+template <class... _Args>
+using unordered_set = resource_owner<std::unordered_set<_Args...>>;
+
+template <class... _Args>
+using unordered_map = resource_owner<std::unordered_map<_Args...>>;
+
+template <class... _Args>
+using unordered_multiset = resource_owner<std::unordered_multiset<_Args...>>;
+
+template <class... _Args>
+using unordered_multimap = resource_owner<std::unordered_multimap<_Args...>>;
+
+template <class _Arg>
+using functor = resource_owner<std::function<_Arg>>;
 
 } // namespace janecekvit::synchronization::mirrored
 
