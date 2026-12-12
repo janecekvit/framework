@@ -1,4 +1,4 @@
-#include "janecekvit/synchronization/left_right.h"
+#include "janecekvit/synchronization/mirrored.h"
 #include "janecekvit/utility/finally.h"
 
 #include <atomic>
@@ -20,7 +20,7 @@ namespace
 {
 constexpr std::chrono::seconds wait_timeout(10);
 
-std::vector<int> copy_numbers(const left_right::resource_owner<std::vector<int>>& owner)
+std::vector<int> copy_numbers(const mirrored::resource_owner<std::vector<int>>& owner)
 {
 	return owner.read([](const std::vector<int>& numbers)
 		{
@@ -59,13 +59,13 @@ private:
 };
 } // namespace
 
-class test_left_right : public ::testing::Test
+class test_mirrored : public ::testing::Test
 {
 };
 
-TEST_F(test_left_right, ReadReturnsCallableResult)
+TEST_F(test_mirrored, ReadReturnsCallableResult)
 {
-	left_right::resource_owner<std::vector<int>> owner(std::vector<int>{ 1, 2, 3 });
+	mirrored::resource_owner<std::vector<int>> owner(std::vector<int>{ 1, 2, 3 });
 
 	const auto size = owner.read([](const std::vector<int>& numbers)
 		{
@@ -75,9 +75,9 @@ TEST_F(test_left_right, ReadReturnsCallableResult)
 	ASSERT_EQ(size, 3u);
 }
 
-TEST_F(test_left_right, ReadReturnsReferenceResultAsCopy)
+TEST_F(test_mirrored, ReadReturnsReferenceResultAsCopy)
 {
-	using owner_type = left_right::resource_owner<std::vector<int>>;
+	using owner_type = mirrored::resource_owner<std::vector<int>>;
 	using read_result = decltype(std::declval<const owner_type&>().read([](const std::vector<int>& numbers) -> const std::vector<int>&
 		{
 			return numbers;
@@ -87,9 +87,9 @@ TEST_F(test_left_right, ReadReturnsReferenceResultAsCopy)
 	ASSERT_TRUE(returns_copy);
 }
 
-TEST_F(test_left_right, UpdateRunsCallableTwice)
+TEST_F(test_mirrored, UpdateRunsCallableTwice)
 {
-	left_right::resource_owner<int> owner(0);
+	mirrored::resource_owner<int> owner(0);
 	int invocations = 0;
 
 	owner.update([&invocations](int& value)
@@ -101,9 +101,9 @@ TEST_F(test_left_right, UpdateRunsCallableTwice)
 	ASSERT_EQ(invocations, 2);
 }
 
-TEST_F(test_left_right, UpdateKeepsBothInstancesEqual)
+TEST_F(test_mirrored, UpdateKeepsBothInstancesEqual)
 {
-	left_right::resource_owner<std::vector<int>> owner;
+	mirrored::resource_owner<std::vector<int>> owner;
 
 	owner.update([](std::vector<int>& numbers)
 		{
@@ -121,9 +121,9 @@ TEST_F(test_left_right, UpdateKeepsBothInstancesEqual)
 	ASSERT_EQ(copy_numbers(owner), (std::vector<int>{ 1, 2, 3 }));
 }
 
-TEST_F(test_left_right, ThrowingFirstRunPublishesNothing)
+TEST_F(test_mirrored, ThrowingFirstRunPublishesNothing)
 {
-	left_right::resource_owner<std::vector<int>> owner(std::vector<int>{ 1, 2 });
+	mirrored::resource_owner<std::vector<int>> owner(std::vector<int>{ 1, 2 });
 
 	ASSERT_THROW(owner.update([](std::vector<int>& numbers)
 					 {
@@ -140,9 +140,9 @@ TEST_F(test_left_right, ThrowingFirstRunPublishesNothing)
 	ASSERT_EQ(copy_numbers(owner), (std::vector<int>{ 1, 2, 4 }));
 }
 
-TEST_F(test_left_right, ThrowingSecondRunKeepsChangePublished)
+TEST_F(test_mirrored, ThrowingSecondRunKeepsChangePublished)
 {
-	left_right::resource_owner<std::vector<int>> owner(std::vector<int>{ 1, 2 });
+	mirrored::resource_owner<std::vector<int>> owner(std::vector<int>{ 1, 2 });
 	int invocations = 0;
 
 	ASSERT_THROW(owner.update([&invocations](std::vector<int>& numbers)
@@ -161,10 +161,10 @@ TEST_F(test_left_right, ThrowingSecondRunKeepsChangePublished)
 	ASSERT_EQ(copy_numbers(owner), (std::vector<int>{ 1, 2, 3, 4 }));
 }
 
-TEST_F(test_left_right, FailedResynchronizationIsRepairedByNextUpdate)
+TEST_F(test_mirrored, FailedResynchronizationIsRepairedByNextUpdate)
 {
 	bool assignment_fails = false;
-	left_right::resource_owner<assignment_switch_value> owner(assignment_switch_value(1, assignment_fails));
+	mirrored::resource_owner<assignment_switch_value> owner(assignment_switch_value(1, assignment_fails));
 
 	assignment_fails = true;
 	ASSERT_THROW(owner.update([](assignment_switch_value& resource)
@@ -186,9 +186,9 @@ TEST_F(test_left_right, FailedResynchronizationIsRepairedByNextUpdate)
 		11);
 }
 
-TEST_F(test_left_right, ThrowingReadReleasesItsInstance)
+TEST_F(test_mirrored, ThrowingReadReleasesItsInstance)
 {
-	left_right::resource_owner<int> owner(1);
+	mirrored::resource_owner<int> owner(1);
 
 	ASSERT_THROW(std::ignore = owner.read([](const int&) -> int
 					 {
@@ -211,9 +211,9 @@ TEST_F(test_left_right, ThrowingReadReleasesItsInstance)
 		2);
 }
 
-TEST_F(test_left_right, ReaderProceedsWhileWriterIsInsideUpdate)
+TEST_F(test_mirrored, ReaderProceedsWhileWriterIsInsideUpdate)
 {
-	left_right::resource_owner<int> owner(1);
+	mirrored::resource_owner<int> owner(1);
 	std::promise<void> writer_entered;
 	auto writer_entered_future = writer_entered.get_future();
 	std::latch release_writer(1);
@@ -249,9 +249,9 @@ TEST_F(test_left_right, ReaderProceedsWhileWriterIsInsideUpdate)
 	ASSERT_EQ(reader_result.get(), 1);
 }
 
-TEST_F(test_left_right, SecondRunWaitsForRunningRead)
+TEST_F(test_mirrored, SecondRunWaitsForRunningRead)
 {
-	left_right::resource_owner<int> owner(1);
+	mirrored::resource_owner<int> owner(1);
 	std::atomic<bool> reader_inside = false;
 	std::atomic<bool> second_run_overlapped_read = false;
 	std::promise<void> reader_entered;
@@ -298,13 +298,13 @@ TEST_F(test_left_right, SecondRunWaitsForRunningRead)
 	ASSERT_FALSE(second_run_overlapped_read);
 }
 
-TEST_F(test_left_right, ConcurrentUpdatesKeepEveryIncrementAndReadsNeverTear)
+TEST_F(test_mirrored, ConcurrentUpdatesKeepEveryIncrementAndReadsNeverTear)
 {
 	constexpr int writer_count = 4;
 	constexpr int reader_count = 4;
 	constexpr int increments_per_writer = 2000;
 
-	left_right::resource_owner<std::pair<int, int>> owner(std::pair<int, int>{ 0, 0 });
+	mirrored::resource_owner<std::pair<int, int>> owner(std::pair<int, int>{ 0, 0 });
 	std::atomic<bool> writers_done = false;
 	std::atomic<int> torn_reads = 0;
 	std::latch start_gate(writer_count + reader_count);

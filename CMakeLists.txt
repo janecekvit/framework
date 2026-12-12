@@ -19,10 +19,9 @@ set(FRAMEWORK_HEADERS
     include/janecekvit/storage/heterogeneous_container.h
     include/janecekvit/storage/parameter_pack.h
     include/janecekvit/storage/resource_wrapper.h
-    include/janecekvit/synchronization/atomic_concurrent.h
     include/janecekvit/synchronization/concurrent.h
-    include/janecekvit/synchronization/left_right.h
     include/janecekvit/synchronization/lock_owner.h
+    include/janecekvit/synchronization/mirrored.h
     include/janecekvit/synchronization/signal.h
     include/janecekvit/synchronization/wait_for_multiple_signals.h
     include/janecekvit/thread/async.h
@@ -210,7 +209,6 @@ if(PROJECT_IS_TOP_LEVEL)
 
         set(TEST_SOURCES
             tests/test_async.cpp
-            tests/test_atomic_concurrent.cpp
             tests/test_cloneable.cpp
             tests/test_compiler_support.cpp
             tests/test_constraints.cpp
@@ -228,7 +226,7 @@ if(PROJECT_IS_TOP_LEVEL)
             tests/test_finally.cpp
             tests/test_heterogeneous_container.cpp
             tests/test_lazy.cpp
-            tests/test_left_right.cpp
+            tests/test_mirrored.cpp
             tests/test_parameter_pack.cpp
             tests/test_resource_wrapper.cpp
             tests/test_trace.cpp

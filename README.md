@@ -27,9 +27,8 @@ This project provides a set of modern C++ utilities, including custom exception 
 	- [Resource Wrapper](#resource-wrapper)
   - [Synchronization primitives](#synchronization-primitives)
 	- [Concurrent Data Structures](#concurrent-data-structures)
-	- [Copy-on-Write Snapshots](#copy-on-write-snapshots)
+	- [Mirrored Resource Owner](#mirrored-resource-owner)
 	- [Lock-owner Mechanisms](#lock-owner-mechanisms)
-	- [Left-Right](#left-right)
 	- [Signalization](#signalization)
 	- [Wait for Multiple Signals](#wait-for-multiple-signals)
   - [Multi-threaded Extensions](#multi-threaded-extensions)
@@ -105,12 +104,12 @@ Every public header lives under `include/janecekvit/<area>/<name>.h` and declare
 | `janecekvit/extensions/` | `janecekvit::extensions` | `extension_method.h` |
 | `janecekvit/memory/` | `janecekvit::memory` | `cloneable.h`, `not_null_ptr.h`, `recast.h` |
 | `janecekvit/storage/` | `janecekvit::storage` | `heterogeneous_container.h`, `parameter_pack.h`, `resource_wrapper.h` |
-| `janecekvit/synchronization/` | `janecekvit::synchronization` | `atomic_concurrent.h`, `concurrent.h`, `left_right.h`, `lock_owner.h`, `signal.h`, `wait_for_multiple_signals.h` |
+| `janecekvit/synchronization/` | `janecekvit::synchronization` | `concurrent.h`, `lock_owner.h`, `mirrored.h`, `signal.h`, `wait_for_multiple_signals.h` |
 | `janecekvit/thread/` | `janecekvit::thread` | `async.h`, `sync_thread_pool.h` |
 | `janecekvit/tracing/` | `janecekvit::tracing` | `trace.h` |
 | `janecekvit/utility/` | `janecekvit::utility` | `container.h`, `conversions.h`, `finally.h`, `hash.h`, `lazy.h`, `numeric.h`, `property.h`, `tuple.h` |
 
-A nested namespace is kept only where its names would otherwise meet a standard name: `synchronization::concurrent` and `synchronization::atomic_concurrent` (containers named `map`, `vector`, ...), `thread::async` (`create` next to `std::async`), `utility::tuple` (`generate`, `print` and `operator <<` for `std::tuple`) and `utility::conversions` (`to_string`, `to_wstring`).
+A nested namespace is kept only where its names would otherwise meet a standard name: `synchronization::concurrent` (containers named `map`, `vector`, ...) and `synchronization::mirrored` (a second `resource_owner`), `thread::async` (`create` next to `std::async`), `utility::tuple` (`generate`, `print` and `operator <<` for `std::tuple`) and `utility::conversions` (`to_string`, `to_wstring`).
 
 ## Migrating from 1.x
 
@@ -136,7 +135,7 @@ Version 2.0.0 moves every header and some names, with no forwarding headers. Rep
 | `storage/heterogeneous_container.h` | `janecekvit::storage::heterogeneous_container` | `janecekvit/storage/heterogeneous_container.h` | unchanged |
 | `storage/parameter_pack.h` | `janecekvit::storage::*` | `janecekvit/storage/parameter_pack.h` | unchanged |
 | `storage/resource_wrapper.h` | `janecekvit::storage::*` | `janecekvit/storage/resource_wrapper.h` | unchanged |
-| `synchronization/atomic_concurrent.h` | `janecekvit::experimental::synchronization::atomic_concurrent::*` | `janecekvit/synchronization/atomic_concurrent.h` | `janecekvit::synchronization::atomic_concurrent::*`, rebuilt as a copy-on-write snapshot owner (see [Copy-on-Write Snapshots](#copy-on-write-snapshots)); no longer behind `__experimental` |
+| `synchronization/atomic_concurrent.h` | `janecekvit::experimental::synchronization::atomic_concurrent::*` | - | removed; for read-mostly data use `janecekvit/synchronization/mirrored.h` (`janecekvit::synchronization::mirrored::resource_owner`, see [Mirrored Resource Owner](#mirrored-resource-owner)) |
 | `synchronization/concurrent.h` | `janecekvit::synchronization::concurrent::*` | `janecekvit/synchronization/concurrent.h` | unchanged |
 | `synchronization/lock_owner.h` | `janecekvit::synchronization::*` | `janecekvit/synchronization/lock_owner.h` | unchanged |
 | `synchronization/signal.h` | `janecekvit::synchronization::*` | `janecekvit/synchronization/signal.h` | unchanged |
@@ -830,50 +829,36 @@ lock_tracking_runtime::disable_tracking();
 lock_tracking_runtime::clear_logging_callback();
 ```
 
-#### Copy-on-Write Snapshots
-The header `janecekvit/synchronization/atomic_concurrent.h` provides `atomic_concurrent::resource_owner<T, write_policy>`, an owner for read-mostly data. Readers never wait for a writer's work: `read()` returns a `std::shared_ptr<const T>` snapshot that stays unchanged for as long as the reader holds it. Every write copies the whole `T`, edits the copy and publishes it as the new snapshot.
+#### Mirrored Resource Owner
+The header `janecekvit/synchronization/mirrored.h` provides `mirrored::resource_owner<T>`, an owner for read-mostly data that keeps two mirrored instances of `T` (the left-right algorithm of Ramalhete and Correia). Readers never wait and write no shared memory; a writer applies every change to both instances, so a write neither copies `T` nor allocates.
 
-- **`write_policy::single_writer`** (default): writers are serialized by a mutex. Write through the RAII handle `writer()`, which publishes its copy when it leaves its scope, but not when an exception unwinds the scope, or through `update(callable)`.
-- **`write_policy::optimistic`**: many writers, only through `update(callable)`. Each attempt copies the current snapshot, applies the callable and publishes with a compare-and-swap; on a conflict it retries on the newer snapshot, so no update is lost. The callable may run more than once and must have no side effects. `writer()` does not compile for this policy. Choose it over `single_writer` when several threads write a small `T` and must not wait for each other: writers copy in parallel instead of queueing on a mutex, so more writes get through, but the extra copies slow readers down while writers are busy. Keep `single_writer` for a single writer, a callable with side effects or a large `T`.
-- **`reader()`** opens an `atomic_concurrent::cached_reader<T>` for one thread. Its `get()` returns `const T&` from a snapshot the reader keeps, and reloads that snapshot only after a write was published (an atomic version number), so a read writes no shared memory. The reference stays valid until the next `get()` on the same reader, which keeps the older snapshot alive until then, also after newer writes. A reader is not thread-safe itself, must not outlive its owner, and can be moved.
-- Publication uses `std::atomic<std::shared_ptr<const T>>`, so the header is available only where the standard library has it (`JANECEKVIT_HAS_ATOMIC_SHARED_PTR`: MSVC and libstdc++, not libc++ / Apple Clang); without it the header defines nothing. It is not lock-free on MSVC or libstdc++: a read is a very short critical section around the reference count and the pointer swap, never a wait for a writer's copy or callable.
-- **When to use it.** Readers never wait for writers, but every `read()` writes a shared reference count and every write copies the whole `T`. Through `read()`, short accesses (a lookup or a single change under the lock) have higher throughput with a plain `std::mutex` or `concurrent::resource_owner`; a `reader()` per reading thread removes the shared reference count, and then reads outpace the locks for as long as writes stay cheap to copy. Copy-on-write pays off when readers must not wait for writers: long reads (iterating the whole resource) or long writes running next to each other, a consistent snapshot a reader keeps across longer work, or read latency that must stay low while writers are busy. It also avoids writer starvation of reader-writer locks that prefer readers (glibc `pthread_rwlock`, behind `std::shared_mutex` on Linux). `T` must be cheap to copy compared with how often it is written: a large node-based container written often fits [`left_right::resource_owner`](#left-right) or `concurrent::resource_owner` better.
+- **`read(callable)`** calls the callable with the instance readers currently see and returns its result by value (a reference result is copied before the read ends). A read only counts itself in on a cache line of its own thread, so reads scale with the number of threads. A long read delays every writer until it returns, and `update()` from inside the callable deadlocks.
+- **`update(callable)`**: writers are serialized by a mutex. The callable is applied to the instance readers do not see, readers are switched over to it, the writer waits until running reads have left the other instance, and the callable is applied there too. It runs twice, so it must be deterministic: no random numbers, clocks, generated ids or moving out of captured state. A throw from the first run publishes nothing; a throw from the second keeps the change published; either way both instances end equal.
+- `T` must be copy-constructible and copy-assignable, and the owner holds two instances of it for its whole lifetime.
+- **When to use it.** It fits read-mostly data next to reads that must scale or keep a low latency, also a large `T` written often, such as a map with thousands of nodes: a write costs two applications of the change, never a copy of the whole `T`. A reader that needs a consistent snapshot beyond one call can keep a `std::shared_ptr<const X>` inside `T` and copy it out. A change that cannot run twice, writes running back to back, or a `T` that must not exist twice in memory stay with `std::mutex` or `concurrent::resource_owner`.
 
 ```cpp
-#include "janecekvit/synchronization/atomic_concurrent.h"
+#include "janecekvit/synchronization/mirrored.h"
 #include <iostream>
 #include <string>
 #include <unordered_map>
 
 using namespace janecekvit::synchronization;
 
-atomic_concurrent::unordered_map<std::string, int> settings;
+mirrored::resource_owner<std::unordered_map<std::string, int>> settings;
 
-// Writer handle: the edits become visible together when the scope ends
-{
-	auto handle = settings.writer();
-	handle->emplace("timeout", 30);
-	handle->emplace("retries", 3);
-}
-
-// Reader: a consistent snapshot, unaffected by later writes
-auto snapshot = settings.read();
+// The change is applied to both instances, so it must be deterministic
 settings.update([](std::unordered_map<std::string, int>& values)
 	{
-		values["timeout"] = 60;
+		values["timeout"] = 30;
 	});
-std::cout << snapshot->at("timeout") << " " << settings.read()->at("timeout") << std::endl; // 30 60
 
-// One reader per thread: get() reloads its snapshot only after a write was published
-auto reader = settings.reader();
-std::cout << reader.get().at("timeout") << std::endl; // 60
-
-// Many writers without a writer lock
-atomic_concurrent::resource_owner<int, atomic_concurrent::write_policy::optimistic> counter(0);
-counter.update([](int& value)
+// The result comes back by value, never as a reference into an instance
+const int timeout = settings.read([](const std::unordered_map<std::string, int>& values)
 	{
-		value++;
+		return values.at("timeout");
 	});
+std::cout << timeout << std::endl; // 30
 ```
 
 #### Lock-owner Mechanisms
@@ -969,38 +954,6 @@ lock_tracking_runtime::disable_tracking();
 lock_tracking_runtime::clear_logging_callback();
 ```
 
-
-#### Left-Right
-The header `janecekvit/synchronization/left_right.h` provides `left_right::resource_owner<T>`, which keeps two instances of `T`. Readers never wait and write no shared memory; a writer applies every change to both instances, so a write neither copies `T` nor allocates.
-
-- **`read(callable)`** calls the callable with the instance readers currently see and returns its result by value (a reference result is copied before the read ends). A read only counts itself in on a cache line of its own thread, so reads scale with the number of threads. A long read delays every writer until it returns, and `update()` from inside the callable deadlocks.
-- **`update(callable)`**: writers are serialized by a mutex. The callable is applied to the instance readers do not see, readers are switched over to it, the writer waits until running reads have left the other instance, and the callable is applied there too. It runs twice, so it must be deterministic: no random numbers, clocks, generated ids or moving out of captured state. A throw from the first run publishes nothing; a throw from the second keeps the change published; either way both instances end equal.
-- `T` must be copy-constructible and copy-assignable, and the owner holds two instances of it for its whole lifetime.
-- **When to use it.** Left-right fits a large `T` that is written often, such as a map with thousands of nodes, next to reads that must scale or keep a low latency: a write costs two applications of the change instead of a copy of the whole `T`. The copy-on-write `atomic_concurrent::resource_owner` fits a reader that keeps a consistent snapshot beyond one call, a change that cannot run twice, or long reads next to frequent writes, which left-right writers would wait for. Under writes running back to back, `std::mutex` or `concurrent::resource_owner` write faster than both.
-
-```cpp
-#include "janecekvit/synchronization/left_right.h"
-#include <iostream>
-#include <string>
-#include <unordered_map>
-
-using namespace janecekvit::synchronization;
-
-left_right::resource_owner<std::unordered_map<std::string, int>> settings;
-
-// The change is applied to both instances, so it must be deterministic
-settings.update([](std::unordered_map<std::string, int>& values)
-	{
-		values["timeout"] = 30;
-	});
-
-// The result comes back by value, never as a reference into an instance
-const int timeout = settings.read([](const std::unordered_map<std::string, int>& values)
-	{
-		return values.at("timeout");
-	});
-std::cout << timeout << std::endl; // 30
-```
 
 #### Signalization
 This header file, `janecekvit/synchronization/signal.h` provides a mechanism for thread synchronization. 

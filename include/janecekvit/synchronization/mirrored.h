@@ -1,8 +1,8 @@
 /*
 Copyright (c) 2026 Vit Janecek. All rights reserved.
 
-left_right.h
-Purpose:	header file contains a left-right owner: two instances of a resource, readers that never wait
+mirrored.h
+Purpose:	header file contains a mirrored owner (the left-right algorithm): two instances of a resource, readers that never wait
 			and writers that apply every change to both instances
 
 @author:  Vit Janecek
@@ -32,8 +32,8 @@ Purpose:	header file contains a left-right owner: two instances of a resource, r
 #pragma warning(disable : 4324)
 #endif
 
-/// <summary>Left-right owners: readers never wait, writers apply each change to both instances of the resource.</summary>
-namespace janecekvit::synchronization::left_right
+/// <summary>Mirrored owners (the left-right algorithm): readers never wait, writers apply each change to both instances of the resource.</summary>
+namespace janecekvit::synchronization::mirrored
 {
 namespace details
 {
@@ -204,7 +204,7 @@ private:
 	bool _writable_diverged = false;
 };
 
-} // namespace janecekvit::synchronization::left_right
+} // namespace janecekvit::synchronization::mirrored
 
 #if defined(_MSC_VER)
 #pragma warning(pop)
