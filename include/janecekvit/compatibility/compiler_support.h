@@ -26,10 +26,6 @@ Purpose:	header for compiler support
 #define HAS_STD_FORMAT
 #endif
 
-#if defined(__cpp_lib_atomic_shared_ptr) && __cpp_lib_atomic_shared_ptr >= 201711L
-#define JANECEKVIT_HAS_ATOMIC_SHARED_PTR
-#endif
-
 // MSVC ignores [[no_unique_address]] for ABI reasons and needs its own spelling.
 #if defined(_MSC_VER) && __has_cpp_attribute(msvc::no_unique_address)
 #define JANECEKVIT_NO_UNIQUE_ADDRESS [[msvc::no_unique_address]]
