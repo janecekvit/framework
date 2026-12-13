@@ -63,14 +63,19 @@ TEST_F(test_lazy, TestLazyMethodParametersDefaultValues)
 	ASSERT_EQ(action(), 11);
 }
 
-TEST_F(test_lazy, TestLazyMethodChangedValuesByParameter)
+TEST_F(test_lazy, StoredArgumentsCannotBeReplacedAtTheCall)
 {
 	auto add = [](int left, int right)
 	{
 		return left + right;
 	};
 	auto action = utility::make_lazy(std::move(add), 5, 6);
-	ASSERT_EQ(action(5, 9), 14);
+
+	const bool call_takes_arguments = std::is_invocable_v<decltype(action)&, int, int>;
+	const bool const_call_takes_arguments = std::is_invocable_v<const decltype(action)&, int, int>;
+
+	ASSERT_FALSE(call_takes_arguments);
+	ASSERT_FALSE(const_call_takes_arguments);
 }
 
 TEST_F(test_lazy, TestLazyLvalueArguments)

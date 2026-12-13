@@ -496,7 +496,7 @@ This header file, `janecekvit/utility/lazy.h` provides a lazy evaluation mechani
 
 The `lazy_action` class template and the `make_lazy` function template provide a mechanism to store a callable function and its arguments, and to evaluate the function lazily when needed. 
 - **Lazy Evaluation**: Stores a callable function and its arguments, and evaluates the function only when needed.
-- **Flexible Invocation**: Allows invoking the stored function with the original arguments or with new arguments.
+- **Called without arguments**: `action()` always uses the stored arguments; to vary one, pass an lvalue and change the variable before the call.
 - **Argument Storage**: Rvalue arguments are stored by value, lvalue arguments by reference, so the evaluation sees their current value (they must outlive the `lazy_action`).
 - **No type erasure**: `lazy_action<_F, _Args...>` holds the callable itself, so creating one allocates nothing; `make_lazy` and the constructor (`lazy_action action(callback, 5, 6)`) deduce both.
 - **Trace argument**: a `lazy_action` passed to `trace_line::log` runs only when the line is written.
@@ -511,14 +511,16 @@ auto multiply = [](int a, int b)
 {
 	return a * b;
 };
-auto lazyMultiply = utility::make_lazy(std::move(multiply), 2, 5);
+int factor = 5;
+auto lazyMultiply = utility::make_lazy(std::move(multiply), 2, factor);
 
 // The function is not evaluated until this point
 int result = lazyMultiply();
 std::cout << "Result: " << result << std::endl; // Output: Result: 10
 
-// The function can also be invoked with different arguments
-int newResult = lazyMultiply(3, 6);
+// factor is an lvalue, so it is stored by reference and the next call sees its new value
+factor = 9;
+int newResult = lazyMultiply();
 std::cout << "New Result: " << newResult << std::endl; // Output: New Result: 18
 ```
 

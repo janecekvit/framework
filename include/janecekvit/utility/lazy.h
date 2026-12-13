@@ -43,26 +43,6 @@ public:
 		return std::apply(_evaluator, _arguments);
 	}
 
-	/// <summary>
-	/// Calls the callable with these arguments instead of the stored ones.
-	/// </summary>
-	template <class... _Other>
-		requires(sizeof...(_Other) > 0) && std::is_invocable_v<_F&, _Other...>
-	[[nodiscard]] constexpr decltype(auto) operator()(_Other&&... args)
-	{
-		return std::invoke(_evaluator, std::forward<_Other>(args)...);
-	}
-
-	/// <summary>
-	/// Calls the callable with these arguments instead of the stored ones.
-	/// </summary>
-	template <class... _Other>
-		requires(sizeof...(_Other) > 0) && std::is_invocable_v<const _F&, _Other...>
-	[[nodiscard]] constexpr decltype(auto) operator()(_Other&&... args) const
-	{
-		return std::invoke(_evaluator, std::forward<_Other>(args)...);
-	}
-
 private:
 	_F _evaluator;
 	std::tuple<_Args...> _arguments;
