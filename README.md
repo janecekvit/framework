@@ -499,7 +499,7 @@ The `lazy_action` class template and the `make_lazy` function template provide a
 - **Called without arguments**: `action()` always uses the stored arguments; to vary one, pass an lvalue and change the variable before the call.
 - **Argument Storage**: Rvalue arguments are stored by value, lvalue arguments by reference, so the evaluation sees their current value (they must outlive the `lazy_action`).
 - **No type erasure**: `lazy_action<_F, _Args...>` holds the callable itself, so creating one allocates nothing; `make_lazy` and the constructor (`lazy_action action(callback, 5, 6)`) deduce both.
-- **Trace argument**: a `lazy_action` passed to `trace_line::log` runs only when the line is written.
+- **Trace argument**: a `lazy_action` passed to `trace::log` runs only when the line is written.
 
 ```cpp
 #include "janecekvit/utility/lazy.h"
@@ -1162,13 +1162,14 @@ std::cout << "Task result: " << result << std::endl;
 
 This header file, `janecekvit/tracing/trace.h`, provides level-filtered tracing without macros. A line whose level is off evaluates nothing it was given lazily, and the written lines wait in a thread-safe queue for a consumer.
 
-- **Levels**: `tracing::level` runs from `verbose` (0) through `debug` (25), `info` (50), `notice` (75), `warning` (100), `error` (125), `critical` (150) and `alert` (175) to `emergency` (200). A line is written when its level is at or above the one given to `set_level`; a new trace writes every level, `disable()` none. A custom level fits a gap, for example `static_cast<tracing::level>(60)` between `info` and `notice`. `to_syslog_severity` maps a level to syslog's 0 (emergency) to 7 (debug).
-- **Cheap check**: `trace.debug()`, `trace.info()` and the other level-named members, or `trace.at(level)`, read one atomic and return a `trace_line`. When the level is off the line is empty: it converts to `false` and its `log` does nothing.
+- **Levels**: `tracing::level` follows syslog, the most important first: `emergency` (0), `alert` (25), `critical` (50), `error` (75), `warning` (100), `notice` (125), `info` (150) and `debug` (200). A line is written when its level is the one given to `set_level` or a more important one, that is when its value is not higher; a new trace writes down to `debug`, `disable()` nothing. A custom level takes a gap or a value beyond `debug`, for example `static_cast<tracing::level>(225)` as a verbose level, which is written only after `set_level` asks for it. `to_syslog_severity` maps a level to `tracing::syslog_severity`, whose eight values are syslog's 0 (emergency) to 7 (debug); a custom level counts as the next less important named level, one beyond `debug` as `debug`.
+- **One line**: `trace.log(level, format, arguments...)` reads one atomic and returns before anything is formatted when the level is off.
 - **Lazy arguments**: `log` calls an argument that takes no parameters and has no formatter (a lambda, a `utility::lazy_action`, a function) only when the line is written, left to right, and formats what it returns. A callable that has a formatter is printed, never called.
-- **No hidden cost**: in C++ the arguments of a call are evaluated before the call, whatever `debug()` returns. `log` therefore rejects a temporary that is neither such a callable nor trivially copyable, such as a `std::string` returned by a function: wrap it in a lambda, store it in a variable first, or give its type a formatter. A cheap result of an expensive call (`int count_slow()`) still passes and still runs.
-- **Compile-time format check**: the format string is checked like `std::format`'s, against what the lazy arguments return; a wrong placeholder count or specification does not compile.
-- **Events**: each written line carries its level, thread, `std::source_location` of the `log` call, `std::chrono::system_clock` time and text, formatted on the calling thread. An exception thrown by a lazy argument or a formatter becomes the text of the line.
-- **Wide traces**: in a `trace<std::wstring>`, narrow strings (`std::string`, `std::string_view`, `const char*`, literals) are converted with `utility::conversions::to_wstring`, which follows the current C locale. Text that locale cannot convert keeps its ASCII characters and shows `?` for the others, so the line never loses the argument.
+- **No hidden cost**: in C++ the arguments of a call are evaluated before the call, so `log` cannot skip them. It therefore rejects a temporary that is neither such a callable nor trivially copyable, such as a `std::string` returned by a function: wrap it in a lambda, store it in a variable first, or give its type a formatter. A cheap result of an expensive call (`int count_slow()`) still passes and still runs.
+- **Entries**: `trace.begin(level)` returns a `trace_entry` that converts to `false` when the level is off, so `if (auto entry = trace.begin(level))` skips a whole block. Inside it `entry.log` adds a line under the same argument rules as `trace.log`; what the block computed into a variable passes as it is, so the block needs no lambda. The lines are written as one event, joined by `\n`, when the entry goes out of scope, also when the block throws; `commit()` writes them earlier. An entry without text writes nothing. The destructor swallows a failure of the write, `commit()` reports it. An `extensions::extension_method` adds a reusable step: `entry | describe_request(request)`.
+- **Compile-time format check**: the format string of both `log` members is checked like `std::format`'s, against what the lazy arguments return; a wrong placeholder count or specification does not compile.
+- **Events**: each event carries its level, thread, `std::source_location` of the `log` or `begin` call, `std::chrono::system_clock` time of the write and text, formatted on the calling thread. An exception thrown by a lazy argument or a formatter becomes the text of the line.
+- **Wide traces**: in a `trace<std::wstring>`, narrow strings (`std::string`, `std::string_view`, `const char*`, literals) are converted with `utility::conversions::to_wstring`, which follows the current C locale. Text that locale cannot convert becomes an empty string, so the program that sets up the trace also sets a C locale matching its narrow strings (`std::setlocale`).
 - **Consumers**: `get_next_trace`, `get_next_trace_wait` and `get_next_trace_wait_for` take the events in order; a derived class can override `_process` to handle them synchronously.
 
 ```cpp
@@ -1183,20 +1184,26 @@ tracing::trace<std::string> tracer;
 tracer.set_level(tracing::level::info);
 
 int user_id = 42;
-tracer.info().log("User {} logged in", user_id);
+tracer.log(tracing::level::info, "User {} logged in", user_id);
 
 // Not called: debug is off
-tracer.debug().log("Report: {}", [&] { return build_report(); });
+tracer.log(tracing::level::debug, "Report: {}", [&] { return build_report(); });
 
-// The whole block is skipped while debug is off
-if (auto line = tracer.debug())
+// The whole block is skipped while debug is off; its lines become one event when the block ends
+if (auto entry = tracer.begin(tracing::level::debug))
 {
 	const auto report = build_report();
-	line.log("Report {} ({} bytes)", report, report.size());
+	entry.log("Report of {} bytes", report.size());
+	entry.log("{}", report);
 }
 
+// A level of your own beyond debug; syslog sees it as debug
+constexpr auto verbose = static_cast<tracing::level>(225);
+tracer.set_level(verbose);
+tracer.log(verbose, "Cache holds {} items", cache_size);
+
 while (auto event = tracer.get_next_trace_wait_for(std::chrono::seconds(1)))
-	std::cout << tracing::to_syslog_severity(event->line_level()) << ' ' << event->data() << '\n';
+	std::cout << static_cast<int>(tracing::to_syslog_severity(event->line_level())) << ' ' << event->data() << '\n';
 ```
 
 ## License

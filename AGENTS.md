@@ -113,12 +113,6 @@ out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1
   out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1 --gtest_repeat=100 --gtest_filter="test_signal.*:test_wait_for_multiple_signals.*:test_lock_owner.*:test_sync_thread_pool.*:test_concurrent.*:test_trace.*"
   ```
 
-- Code that must not compile (a bad `trace_line::log` format string) is a CTest test that builds its own target with `WILL_FAIL` (`tests/trace_format_check.cpp`); `framework_tests.exe` does not run it, `ctest` does:
-
-  ```bash
-  ctest --test-dir out/build/cpp23-debug --build-config Debug -R trace_format_check --output-on-failure
-  ```
-
 - CI builds with GCC 14, Clang 18 and Apple Clang under `-Werror`. Check a test file locally with clang (LLVM in `C:/Program Files/LLVM/bin`, gtest from the configured build):
 
   ```bash

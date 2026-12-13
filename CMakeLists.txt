@@ -268,38 +268,6 @@ if(PROJECT_IS_TOP_LEVEL)
         include(GoogleTest)
         gtest_discover_tests(framework_tests)
 
-        # Each format check builds its own target; only the valid one may compile
-        include(CheckCXXSourceCompiles)
-        set(CMAKE_REQUIRED_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/include)
-        check_cxx_source_compiles("
-            #include \"janecekvit/compatibility/compiler_support.h\"
-            #if !defined(JANECEKVIT_HAS_STD_FORMAT)
-            #error no std::format
-            #endif
-            int main() { return 0; }"
-            FRAMEWORK_HAS_STD_FORMAT)
-        unset(CMAKE_REQUIRED_INCLUDES)
-
-        if(FRAMEWORK_HAS_STD_FORMAT)
-            foreach(FORMAT_CHECK valid count spec)
-                set(FORMAT_CHECK_TARGET trace_format_check_${FORMAT_CHECK})
-                add_library(${FORMAT_CHECK_TARGET} OBJECT EXCLUDE_FROM_ALL tests/trace_format_check.cpp)
-                target_link_libraries(${FORMAT_CHECK_TARGET} PRIVATE framework)
-                add_strict_warnings(${FORMAT_CHECK_TARGET})
-                if(NOT FORMAT_CHECK STREQUAL "valid")
-                    string(TOUPPER ${FORMAT_CHECK} FORMAT_CHECK_DEFINE)
-                    target_compile_definitions(${FORMAT_CHECK_TARGET} PRIVATE JANECEKVIT_TEST_BAD_FORMAT_${FORMAT_CHECK_DEFINE})
-                endif()
-
-                add_test(NAME ${FORMAT_CHECK_TARGET}
-                    COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${FORMAT_CHECK_TARGET} --config $<CONFIG>)
-                set_tests_properties(${FORMAT_CHECK_TARGET} PROPERTIES RESOURCE_LOCK framework_build_tree)
-                if(NOT FORMAT_CHECK STREQUAL "valid")
-                    set_tests_properties(${FORMAT_CHECK_TARGET} PROPERTIES WILL_FAIL TRUE)
-                endif()
-            endforeach()
-        endif()
-
         message(STATUS "Testing enabled with strict warnings")
     endif()
 

@@ -8,6 +8,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -116,6 +117,41 @@ TEST_F(test_constraints, TestTraitsEdgeCases)
 	static_assert(!constraints::is_iterator_v<int>);
 	static_assert(!constraints::is_foundable_v<std::string, char>);
 	static_assert(constraints::is_foundable_v<std::map<int, int>, int>);
+}
+
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
+TEST_F(test_constraints, HasFormatterTellsEnabledFormatterFromDisabledOne)
+{
+	struct without_formatter
+	{
+	};
+
+	const bool formats_int = constraints::has_formatter<const int&, char>;
+	const bool formats_plain_struct = constraints::has_formatter<without_formatter, char>;
+	const bool formats_narrow_text_as_wide = constraints::has_formatter<std::string, wchar_t>;
+
+	ASSERT_TRUE(formats_int);
+	ASSERT_FALSE(formats_plain_struct);
+	ASSERT_FALSE(formats_narrow_text_as_wide);
+}
+#endif
+
+TEST_F(test_constraints, NarrowStringAcceptsNarrowTextOfAnyQualification)
+{
+	ASSERT_TRUE(constraints::narrow_string<std::string>);
+	ASSERT_TRUE(constraints::narrow_string<const std::string&>);
+	ASSERT_TRUE(constraints::narrow_string<std::string_view>);
+	ASSERT_TRUE(constraints::narrow_string<const char*>);
+	ASSERT_TRUE(constraints::narrow_string<char*>);
+	ASSERT_TRUE(constraints::narrow_string<const char (&)[5]>);
+}
+
+TEST_F(test_constraints, NarrowStringRejectsWideTextAndCharacterRanges)
+{
+	ASSERT_FALSE(constraints::narrow_string<std::wstring>);
+	ASSERT_FALSE(constraints::narrow_string<const wchar_t*>);
+	ASSERT_FALSE(constraints::narrow_string<char>);
+	ASSERT_FALSE(constraints::narrow_string<std::vector<char>>);
 }
 
 } // namespace framework_tests

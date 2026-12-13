@@ -10,6 +10,8 @@ Purpose:	header file contains set of extended constraints to describe stl contai
 */
 
 #pragma once
+#include "janecekvit/compatibility/compiler_support.h"
+
 #include <algorithm>
 #include <any>
 #include <concepts>
@@ -346,6 +348,20 @@ concept format_view = format_string_view<_Fmt> || format_wstring_view<_Fmt>;
 
 template <class _String>
 concept format_outout = std::is_same_v<_String, std::string> || std::is_same_v<_String, std::wstring>;
+
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
+/// <summary>
+/// True when std::formatter<_Type, _Char> is enabled, cv and reference of _Type ignored; what std::formattable tells from C++23.
+/// </summary>
+template <class _Type, class _Char>
+concept has_formatter = std::default_initializable<std::formatter<std::remove_cvref_t<_Type>, _Char>>;
+#endif
+
+/// <summary>
+/// True for narrow text: std::string, std::string_view, a pointer to char or an array of char, cv and reference ignored.
+/// </summary>
+template <class _Type>
+concept narrow_string = std::same_as<std::remove_cvref_t<_Type>, std::string> || std::same_as<std::remove_cvref_t<_Type>, std::string_view> || std::same_as<std::remove_cvref_t<_Type>, const char*> || std::same_as<std::remove_cvref_t<_Type>, char*> || (std::is_array_v<std::remove_cvref_t<_Type>> && std::same_as<std::remove_cv_t<std::remove_extent_t<std::remove_cvref_t<_Type>>>, char>);
 
 template <class _Enum>
 concept enum_type = std::is_enum_v<_Enum>;
