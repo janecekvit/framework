@@ -80,28 +80,28 @@ public:
 	[[nodiscard]] bool wait_for(_Lock& lock, const std::chrono::duration<_Rep, _Period>& rel_time) const
 		requires constraints::condition_variable_type<_SyncPrimitive>
 	{
-		return wait_until(lock, std::chrono::steady_clock::now() + rel_time, _no_predicate);
+		return wait_until(lock, _deadline(rel_time), _no_predicate);
 	}
 
 	template <class _Lock, class _Rep, class _Period, class _Predicate>
 	[[nodiscard]] bool wait_for(_Lock& lock, const std::chrono::duration<_Rep, _Period>& rel_time, _Predicate&& predicate) const
 		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate>
 	{
-		return wait_until(lock, std::chrono::steady_clock::now() + rel_time, std::forward<_Predicate>(predicate));
+		return wait_until(lock, _deadline(rel_time), std::forward<_Predicate>(predicate));
 	}
 
 	template <class _Rep, class _Period>
 	[[nodiscard]] bool wait_for(const std::chrono::duration<_Rep, _Period>& rel_time) const
 		requires constraints::semaphore_type<_SyncPrimitive, 1>
 	{
-		return wait_until(std::chrono::steady_clock::now() + rel_time, _no_predicate);
+		return wait_until(_deadline(rel_time), _no_predicate);
 	}
 
 	template <class _Rep, class _Period, class _Predicate>
 	[[nodiscard]] bool wait_for(const std::chrono::duration<_Rep, _Period>& rel_time, _Predicate&& predicate) const
 		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
 	{
-		return wait_until(std::chrono::steady_clock::now() + rel_time, std::forward<_Predicate>(predicate));
+		return wait_until(_deadline(rel_time), std::forward<_Predicate>(predicate));
 	}
 
 	template <class _Lock, class _Clock, class _Duration>
@@ -220,6 +220,24 @@ private:
 	{
 		return false;
 	};
+
+	template <class _Rep, class _Period>
+	static std::chrono::steady_clock::time_point _deadline(const std::chrono::duration<_Rep, _Period>& rel_time)
+	{
+		using clock_type = std::chrono::steady_clock;
+		using float_seconds = std::chrono::duration<long double>;
+
+		const auto now = clock_type::now();
+		if (!(rel_time > rel_time.zero()))
+			return now;
+
+		// Compared in floating point, which cannot overflow; the margin of one second absorbs its rounding.
+		const auto remaining = std::chrono::duration_cast<float_seconds>(clock_type::time_point::max() - now);
+		if (!(std::chrono::duration_cast<float_seconds>(rel_time) < remaining - float_seconds(1)))
+			return clock_type::time_point::max();
+
+		return now + std::chrono::ceil<clock_type::duration>(rel_time);
+	}
 
 	template <class _Lock, class _Predicate>
 	void _wait(_Lock& lock, _Predicate&& predicate) const

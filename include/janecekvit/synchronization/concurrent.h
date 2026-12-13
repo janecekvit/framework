@@ -106,7 +106,7 @@ public:
 		_owner->_set_resource(std::forward<_FwdType>(object));
 	}
 
-	constexpr void swap(_Type& object) const noexcept
+	constexpr void swap(_Type& object) const
 	{
 		this->_check_ownership();
 		_owner->_swap_resource(object);

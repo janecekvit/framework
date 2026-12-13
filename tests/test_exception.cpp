@@ -216,4 +216,45 @@ TEST_F(test_exception, TestWideTextException)
 	ASSERT_THROW(exception::throw_exception(L"Ano: true, Ne: false."), std::exception);
 #endif
 }
+
+TEST_F(test_exception, TextWithoutArgumentsKeepsBraces)
+{
+	const exception::exception thrown("Device {3F2504E0-4F89} failed, payload {\"a\":1}");
+
+	const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Device {3F2504E0-4F89} failed, payload {\"a\":1}");
+	ASSERT_STREQ(thrown.what(), expected.c_str());
+}
+
+TEST_F(test_exception, WideTextWithoutArgumentsKeepsBraces)
+{
+	const exception::exception thrown(L"Device {3F2504E0-4F89} failed");
+
+	const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Device {3F2504E0-4F89} failed");
+	ASSERT_STREQ(thrown.what(), expected.c_str());
+}
+
+TEST_F(test_exception, WideTextIsStoredAsUtf8)
+{
+	const exception::exception thrown(L"P\u0159\u00edli\u0161 dlouh\u00e1 cesta");
+
+	const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "P\xC5\x99\xC3\xADli\xC5\xA1 dlouh\xC3\xA1 cesta");
+	ASSERT_STREQ(thrown.what(), expected.c_str());
+}
+
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
+TEST_F(test_exception, WideFormattedTextIsStoredAsUtf8)
+{
+	const exception::exception thrown(L"P\u0159\u00edli\u0161: {}", std::make_tuple(42));
+
+	const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "P\xC5\x99\xC3\xADli\xC5\xA1: 42");
+	ASSERT_STREQ(thrown.what(), expected.c_str());
+}
+
+TEST_F(test_exception, InvalidFormatKeepsText)
+{
+	const exception::exception thrown("Value {} of {", std::make_tuple(42));
+
+	ASSERT_NE(thrown.error().find("Value {} of {"), std::string::npos);
+}
+#endif
 } // namespace framework_tests

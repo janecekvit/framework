@@ -273,7 +273,7 @@ protected:
 			{
 				try
 				{
-					if (stored_deleter)
+					if (_is_deleter_set(stored_deleter))
 						stored_deleter(*resource_pointer);
 				}
 				catch (const std::exception& ex)
@@ -292,8 +292,24 @@ protected:
 
 	void _check_deleter() const
 	{
-		if (!_deleter)
+		if (!_is_deleter_set(_deleter))
 			throw deleter_missing_exception(typeid(_ResourceDeleter));
+	}
+
+	[[nodiscard]] static constexpr bool _is_deleter_set(const _ResourceDeleter& deleter)
+	{
+		if constexpr (std::is_constructible_v<bool, const _ResourceDeleter&>)
+		{
+			// A plain condition: GCC rejects any other bool conversion of a captureless lambda under -Waddress.
+			if (deleter)
+				return true;
+
+			return false;
+		}
+		else
+		{
+			return true;
+		}
 	}
 
 	std::shared_ptr<_Resource> _resource{};

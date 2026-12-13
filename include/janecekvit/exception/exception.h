@@ -22,6 +22,7 @@ namespace janecekvit::exception
 {
 /// <summary>
 /// Exception whose what() starts with the source location and the thread it was created on.
+/// The text is a std::format string only when arguments follow it; a wide text is stored as UTF-8.
 /// </summary>
 class exception : public std::exception
 {
@@ -86,7 +87,16 @@ public:
 
 private:
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
+	template <janecekvit::constraints::format_view _Fmt>
+	void _inner_processing(_Fmt&& text, std::tuple<>&&)
+	{
+		_error = _format_source_location();
+		_error += _format_thread();
+		_append_text(text);
+	}
+
 	template <janecekvit::constraints::format_view _Fmt, class... _Args>
+		requires(sizeof...(_Args) > 0)
 	void _inner_processing(_Fmt&& format, std::tuple<_Args...>&& arguments)
 	{
 		_error = _format_source_location();
@@ -100,7 +110,7 @@ private:
 						return std::vformat(format, std::make_wformat_args(format_arguments...));
 					},
 					std::move(arguments));
-				_error += utility::conversions::to_string(wide_error);
+				_error += utility::conversions::to_utf8(wide_error);
 			}
 			else
 			{
@@ -115,6 +125,8 @@ private:
 		{
 			_error += "Unexpected exception: ";
 			_error += format_error.what();
+			_error += " Format: ";
+			_append_text(format);
 		}
 	}
 #else
@@ -123,24 +135,18 @@ private:
 	{
 		_error = _format_source_location();
 		_error += _format_thread();
-		try
-		{
-			if constexpr (std::is_constructible_v<std::wstring_view, _Fmt>)
-			{
-				_error += utility::conversions::to_string(message);
-			}
-			else
-			{
-				_error += message;
-			}
-		}
-		catch (const std::exception& conversion_error)
-		{
-			_error += "Unexpected exception: ";
-			_error += conversion_error.what();
-		}
+		_append_text(message);
 	}
 #endif
+
+	template <class _Text>
+	void _append_text(const _Text& text)
+	{
+		if constexpr (std::is_constructible_v<std::wstring_view, const _Text&>)
+			_error += utility::conversions::to_utf8(std::wstring_view(text));
+		else
+			_error += std::string_view(text);
+	}
 
 private:
 	std::string _format_source_location() const

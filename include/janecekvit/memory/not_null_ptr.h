@@ -133,12 +133,16 @@ public:
 		return _pointer;
 	}
 
-	constexpr auto operator->() const noexcept(noexcept(std::declval<_Type>().operator->()))
+	constexpr _Type operator->() const noexcept
+		requires std::is_pointer_v<_Type>
 	{
-		if constexpr (std::is_pointer_v<_Type>)
-			return _pointer;
-		else
-			return _pointer.operator->();
+		return _pointer;
+	}
+
+	constexpr auto operator->() const noexcept(noexcept(std::declval<const _Type&>().operator->()))
+		requires(!std::is_pointer_v<_Type>)
+	{
+		return _pointer.operator->();
 	}
 
 	[[nodiscard]] constexpr decltype(auto) operator*() const noexcept(noexcept(*std::declval<_Type>()))

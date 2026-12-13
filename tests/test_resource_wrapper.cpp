@@ -81,6 +81,23 @@ TEST_F(test_resource_wrapper, TestDeductionConstLvalue)
 	ASSERT_EQ(static_cast<int>(wrapper), 100);
 }
 
+TEST_F(test_resource_wrapper, DeductionAcceptsCapturingDeleter)
+{
+	int released = 0;
+	{
+		auto wrapper = storage::resource_wrapper(new int(5), [&released](int*& pointer)
+			{
+				delete pointer;
+				pointer = nullptr;
+				++released;
+			});
+
+		ASSERT_EQ(*wrapper, 5);
+	}
+
+	ASSERT_EQ(released, 1);
+}
+
 TEST_F(test_resource_wrapper, TestReset)
 {
 	int* released_pointer = nullptr;

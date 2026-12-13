@@ -10,9 +10,41 @@ using namespace janecekvit;
 
 namespace framework_tests
 {
+namespace
+{
+struct to_utf8_case
+{
+	std::wstring wide;
+	std::string utf8;
+};
+
+const to_utf8_case to_utf8_cases[] = {
+	{ L"", "" },
+	{ L"plain", "plain" },
+	{ L"\u0159", "\xC5\x99" },
+	{ L"\u4e2d", "\xE4\xB8\xAD" },
+	{ L"\U0001F600", "\xF0\x9F\x98\x80" },
+	{ std::wstring(L"a\0b", 3), std::string("a\0b", 3) },
+	{ std::wstring{ static_cast<wchar_t>(0xD83D), L'x' }, "\xEF\xBF\xBDx" },
+	{ std::wstring{ L'x', static_cast<wchar_t>(0xD83D) }, "x\xEF\xBF\xBD" },
+	{ std::wstring{ static_cast<wchar_t>(0xDE00) }, "\xEF\xBF\xBD" },
+};
+} // namespace
+
 class test_conversions : public ::testing::Test
 {
 };
+
+class test_conversions_to_utf8 : public ::testing::TestWithParam<to_utf8_case>
+{
+};
+
+TEST_P(test_conversions_to_utf8, EncodesWideText)
+{
+	ASSERT_EQ(GetParam().utf8, utility::conversions::to_utf8(GetParam().wide));
+}
+
+INSTANTIATE_TEST_SUITE_P(CodePoints, test_conversions_to_utf8, ::testing::ValuesIn(to_utf8_cases));
 
 TEST_F(test_conversions, TestContainerToString)
 {

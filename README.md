@@ -157,8 +157,8 @@ It extends the standard std::exception to include detailed error messages with `
 The `throw_exception` template class simplifies throwing exceptions with formatted messages.
 
 - **Custom exception class**: Extends std::exception for more informative error handling.
-- **Formatted error messages**: Supports formatting error messages using std::format and std::vformat.
-- **Unicode Support**: Handles both narrow and wide string formats for error messages.
+- **Formatted error messages**: Supports formatting error messages using std::format and std::vformat. The text is a format string only when arguments follow it; a text without arguments is kept as written, braces included.
+- **Unicode Support**: Handles both narrow and wide string formats for error messages. A wide message is stored in `what()` as UTF-8, whatever the locale.
 
 ```cpp
 #include "janecekvit/exception/exception.h"
@@ -402,7 +402,7 @@ Small helpers over STL containers, tuples, hashes and strings, one header each:
 - **`janecekvit/utility/tuple.h`**: `utility::tuple::generate`, `utility::tuple::print` and `operator <<` for `std::tuple`. They stay in the nested `utility::tuple` namespace, so they do not meet `std::generate` and `std::print`, and the stream operator is opt-in.
 - **`janecekvit/utility/hash.h`**: `utility::hash_combine` combines hashes of multiple values.
 - **`janecekvit/utility/numeric.h`**: `utility::factorial` computes a factorial at compile time.
-- **`janecekvit/utility/conversions.h`**: `utility::conversions::to_string` and `utility::conversions::to_wstring` convert between narrow and wide strings and join containers. The nested namespace keeps them apart from `std::to_string` and `std::to_wstring`.
+- **`janecekvit/utility/conversions.h`**: `utility::conversions::to_string` and `utility::conversions::to_wstring` convert between narrow and wide strings by the current C locale and join containers; `utility::conversions::to_utf8` encodes wide text as UTF-8 whatever the locale. The nested namespace keeps them apart from `std::to_string` and `std::to_wstring`.
 
 ```cpp
 #include "janecekvit/utility/container.h"

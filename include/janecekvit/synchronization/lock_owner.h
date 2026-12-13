@@ -318,13 +318,13 @@ protected:
 	constexpr void _check_deadlock() const
 	{
 		if (_lock.owns_lock())
-			throw std::system_error(EDEADLK, std::system_category().default_error_condition(EDEADLK).category(), "lock_holder already owns the resource!");
+			throw std::system_error(std::make_error_code(std::errc::resource_deadlock_would_occur), "lock_holder already owns the resource!");
 	}
 
 	constexpr void _check_ownership() const
 	{
 		if (!_lock.owns_lock())
-			throw std::system_error(EPERM, std::system_category().default_error_condition(EPERM).category(), "lock_holder does not own the resource!");
+			throw std::system_error(std::make_error_code(std::errc::operation_not_permitted), "lock_holder does not own the resource!");
 	}
 
 	template <class _Wait>

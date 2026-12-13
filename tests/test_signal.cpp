@@ -12,6 +12,7 @@
 #include <semaphore>
 #include <string>
 #include <thread>
+#include <utility>
 
 using namespace janecekvit;
 using namespace std::string_literals;
@@ -501,6 +502,53 @@ TEST_F(test_signal, ManualResetSignalizeThenResetReleasesWaiterConditionVariable
 		signal.signalize();
 
 	ASSERT_EQ(std::future_status::ready, status);
+}
+
+TEST_F(test_signal, WaitForLongestDurationWaitsForSignalSemaphore)
+{
+	synchronization::signal<std::binary_semaphore> signal;
+	std::latch waiting{ 1 };
+	auto waiter = std::async(std::launch::async, [&]()
+		{
+			bool announced = false;
+			return signal.wait_for(std::chrono::seconds::max(), [&]()
+				{
+					if (!std::exchange(announced, true))
+						waiting.count_down();
+
+					return false;
+				});
+		});
+
+	waiting.wait();
+	signal.signalize();
+
+	ASSERT_EQ(waiter.wait_for(10s), std::future_status::ready);
+	ASSERT_TRUE(waiter.get());
+}
+
+TEST_F(test_signal, WaitForLongestDurationWaitsForSignalConditionVariable)
+{
+	synchronization::signal<std::condition_variable_any> signal;
+	std::latch waiting{ 1 };
+	auto waiter = std::async(std::launch::async, [&]()
+		{
+			std::unique_lock<std::mutex> lock(_condition_mutex);
+			bool announced = false;
+			return signal.wait_for(lock, std::chrono::milliseconds::max(), [&]()
+				{
+					if (!std::exchange(announced, true))
+						waiting.count_down();
+
+					return false;
+				});
+		});
+
+	waiting.wait();
+	signal.signalize();
+
+	ASSERT_EQ(waiter.wait_for(10s), std::future_status::ready);
+	ASSERT_TRUE(waiter.get());
 }
 
 TEST_F(test_signal, LvaluePredicateIsNotMovedConditionVariable)
