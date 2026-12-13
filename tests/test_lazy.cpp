@@ -87,6 +87,19 @@ TEST_F(test_lazy, TestLazyLvalueArguments)
 	ASSERT_EQ(11, action());
 }
 
+TEST_F(test_lazy, ConstructorDeducesStoredTypesLikeMakeLazy)
+{
+	int second = 6;
+	utility::lazy_action action([](int left, int right)
+		{
+			return left + right;
+		},
+		5, second);
+
+	second = 10;
+	ASSERT_EQ(action(), 15);
+}
+
 TEST_F(test_lazy, MutableCallableKeepsItsStateBetweenCalls)
 {
 	auto action = utility::make_lazy([calls = 0]() mutable

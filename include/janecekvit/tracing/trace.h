@@ -103,11 +103,26 @@ struct produced_value<_T, _Char>
 template <class _Char, class _Arg>
 using argument_value_t = std::conditional_t<std::same_as<_Char, wchar_t> && narrow_string<typename produced_value<std::remove_reference_t<_Arg>, _Char>::type>, std::wstring, typename produced_value<std::remove_reference_t<_Arg>, _Char>::type>;
 
+// to_wstring returns an empty string for text the C locale cannot convert; a line must not lose such an argument.
+inline std::wstring widen_text(std::string_view text)
+{
+	auto converted = utility::conversions::to_wstring(std::string(text));
+	if (!converted.empty() || text.empty())
+		return converted;
+
+	std::wstring replaced;
+	replaced.reserve(text.size());
+	for (const char unit : text)
+		replaced += static_cast<unsigned char>(unit) < 0x80 ? static_cast<wchar_t>(unit) : L'?';
+
+	return replaced;
+}
+
 template <class _Char, class _Value>
 decltype(auto) widen(_Value&& value)
 {
 	if constexpr (std::same_as<_Char, wchar_t> && narrow_string<std::remove_cvref_t<_Value>>)
-		return utility::conversions::to_wstring(std::string(std::string_view(value)));
+		return widen_text(std::string_view(value));
 	else if constexpr (std::is_lvalue_reference_v<_Value>)
 		return (value);
 	else
@@ -273,7 +288,7 @@ public:
 			return _data;
 		}
 
-		[[nodiscard]] _Data&& data() && noexcept
+		[[nodiscard]] _Data data() && noexcept
 		{
 			return std::move(_data);
 		}

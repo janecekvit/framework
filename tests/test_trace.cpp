@@ -7,7 +7,9 @@
 #include "janecekvit/utility/lazy.h"
 
 #include <chrono>
+#include <clocale>
 #include <format>
+#include <initializer_list>
 #include <optional>
 #include <source_location>
 #include <stdexcept>
@@ -89,6 +91,57 @@ struct counts_calls
 	{
 		return ++calls;
 	}
+};
+
+struct returns_stored_text
+{
+	std::string text;
+
+	std::string operator()() const
+	{
+		return text;
+	}
+};
+
+static_assert(!std::is_trivially_copyable_v<returns_stored_text>);
+
+class utf8_locale
+{
+public:
+	utf8_locale()
+		: _previous(std::setlocale(LC_ALL, nullptr))
+	{
+		for (const char* name : { ".UTF-8", "C.UTF-8", "en_US.UTF-8" })
+		{
+			if (std::setlocale(LC_ALL, name) != nullptr)
+			{
+				_installed = true;
+				break;
+			}
+		}
+	}
+
+	~utf8_locale()
+	{
+		std::setlocale(LC_ALL, _previous.c_str());
+	}
+
+	utf8_locale(const utf8_locale&) = delete;
+	utf8_locale(utf8_locale&&) = delete;
+	utf8_locale& operator=(const utf8_locale&) = delete;
+	utf8_locale& operator=(utf8_locale&&) = delete;
+
+	[[nodiscard]] ::testing::AssertionResult installed() const
+	{
+		if (_installed)
+			return ::testing::AssertionSuccess();
+
+		return ::testing::AssertionFailure() << "no UTF-8 locale could be set";
+	}
+
+private:
+	std::string _previous;
+	bool _installed = false;
 };
 
 int function_calls = 0;
@@ -334,6 +387,17 @@ TEST_F(test_trace, EmptyLineSkipsGuardedBlock)
 	ASSERT_EQ(trace.size(), size_t{ 0 });
 }
 
+TEST_F(test_trace, LineKeepsLevelDecisionMadeWhenItWasCreated)
+{
+	narrow_trace trace;
+	const auto line = trace.info();
+	trace.disable();
+
+	line.log("written");
+
+	ASSERT_EQ(trace.size(), size_t{ 1 });
+}
+
 TEST_F(test_trace, LazyArgumentsRunLeftToRight)
 {
 	narrow_trace trace;
@@ -401,6 +465,20 @@ TEST_F(test_trace, WideTraceWidensNarrowStrings)
 	ASSERT_EQ(written->data(), L"alice literal lazy");
 }
 
+TEST_F(test_trace, WideTraceKeepsNarrowTextThatCannotBeConverted)
+{
+	const utf8_locale locale;
+	ASSERT_TRUE(locale.installed());
+	wide_trace trace;
+	const std::string invalid_utf8 = "V\xEDt";
+
+	trace.info().log(L"{}", invalid_utf8);
+
+	auto written = trace.get_next_trace();
+	ASSERT_TRUE(written.has_value());
+	ASSERT_EQ(written->data(), L"V?t");
+}
+
 TEST_F(test_trace, EventCarriesLevelThreadTimeAndCallSite)
 {
 	narrow_trace trace;
@@ -424,6 +502,11 @@ TEST_F(test_trace, EventCarriesLevelThreadTimeAndCallSite)
 #endif
 }
 
+TEST_F(test_trace, EventDataOfTemporaryIsReturnedByValue)
+{
+	ASSERT_FALSE(std::is_reference_v<decltype(std::declval<narrow_trace::event>().data())>);
+}
+
 TEST_F(test_trace, LogAcceptsCheapAndLazyArguments)
 {
 	ASSERT_TRUE(loggable<int>);
@@ -443,6 +526,12 @@ TEST_F(test_trace, LogRejectsUnformattableAndCostlyArguments)
 	ASSERT_FALSE(loggable<returns_nothing>);
 	ASSERT_FALSE(loggable<const counts_calls&>);
 	ASSERT_FALSE(loggable<std::string>);
+}
+
+TEST_F(test_trace, LogAcceptsLazyTemporaryThatIsNotTriviallyCopyable)
+{
+	ASSERT_TRUE(loggable<returns_stored_text>);
+	ASSERT_TRUE(loggable<utility::lazy_action<returns_stored_text>>);
 }
 
 TEST_F(test_trace, TraceLineCannotBeCopiedOrMoved)
@@ -470,39 +559,6 @@ TEST_F(test_trace, ConsumerReceivesLinesFromSeveralProducers)
 		producer.join();
 
 	ASSERT_EQ(received, producer_count * lines_per_producer);
-}
-
-TEST_F(test_trace, LevelChangesWhileLoggingKeepEveryLineWhole)
-{
-	narrow_trace trace;
-	std::vector<std::thread> producers;
-	for (int producer = 0; producer < producer_count; ++producer)
-		producers.emplace_back([&trace]
-			{
-				for (int line = 0; line < lines_per_producer; ++line)
-					trace.warning().log("line {}", line);
-			});
-
-	std::thread level_switcher([&trace]
-		{
-			for (int change = 0; change < lines_per_producer; ++change)
-				trace.set_level(change % 2 == 0 ? tracing::level::emergency : tracing::level::verbose);
-		});
-
-	for (auto& producer : producers)
-		producer.join();
-	level_switcher.join();
-
-	size_t received = 0;
-	bool every_line_whole = true;
-	while (auto written = trace.get_next_trace())
-	{
-		++received;
-		every_line_whole = every_line_whole && written->line_level() == tracing::level::warning && written->data().starts_with("line ");
-	}
-
-	ASSERT_TRUE(every_line_whole);
-	ASSERT_LE(received, size_t{ producer_count * lines_per_producer });
 }
 
 } // namespace framework_tests

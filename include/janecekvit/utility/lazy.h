@@ -69,6 +69,12 @@ private:
 };
 
 /// <summary>
+/// Deduces the stored types like make_lazy: rvalue arguments by value, lvalue arguments by reference.
+/// </summary>
+template <class _F, class... _Args>
+lazy_action(_F&&, _Args&&...) -> lazy_action<std::decay_t<_F>, _Args...>;
+
+/// <summary>
 /// Creates a lazy_action that stores callback and the arguments: rvalues by value, lvalues by reference, so the call sees their current value.
 /// </summary>
 template <class _F, class... _Args>

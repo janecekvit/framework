@@ -498,7 +498,7 @@ The `lazy_action` class template and the `make_lazy` function template provide a
 - **Lazy Evaluation**: Stores a callable function and its arguments, and evaluates the function only when needed.
 - **Flexible Invocation**: Allows invoking the stored function with the original arguments or with new arguments.
 - **Argument Storage**: Rvalue arguments are stored by value, lvalue arguments by reference, so the evaluation sees their current value (they must outlive the `lazy_action`).
-- **No type erasure**: `lazy_action<_F, _Args...>` holds the callable itself, so creating one allocates nothing; create it with `make_lazy`, which deduces both.
+- **No type erasure**: `lazy_action<_F, _Args...>` holds the callable itself, so creating one allocates nothing; `make_lazy` and the constructor (`lazy_action action(callback, 5, 6)`) deduce both.
 - **Trace argument**: a `lazy_action` passed to `trace_line::log` runs only when the line is written.
 
 ```cpp
@@ -1166,7 +1166,7 @@ This header file, `janecekvit/tracing/trace.h`, provides level-filtered tracing 
 - **No hidden cost**: in C++ the arguments of a call are evaluated before the call, whatever `debug()` returns. `log` therefore rejects a temporary that is neither such a callable nor trivially copyable, such as a `std::string` returned by a function: wrap it in a lambda, store it in a variable first, or give its type a formatter. A cheap result of an expensive call (`int count_slow()`) still passes and still runs.
 - **Compile-time format check**: the format string is checked like `std::format`'s, against what the lazy arguments return; a wrong placeholder count or specification does not compile.
 - **Events**: each written line carries its level, thread, `std::source_location` of the `log` call, `std::chrono::system_clock` time and text, formatted on the calling thread. An exception thrown by a lazy argument or a formatter becomes the text of the line.
-- **Wide traces**: in a `trace<std::wstring>`, narrow strings (`std::string`, `std::string_view`, `const char*`, literals) are converted with `utility::conversions::to_wstring`, which follows the current C locale.
+- **Wide traces**: in a `trace<std::wstring>`, narrow strings (`std::string`, `std::string_view`, `const char*`, literals) are converted with `utility::conversions::to_wstring`, which follows the current C locale. Text that locale cannot convert keeps its ASCII characters and shows `?` for the others, so the line never loses the argument.
 - **Consumers**: `get_next_trace`, `get_next_trace_wait` and `get_next_trace_wait_for` take the events in order; a derived class can override `_process` to handle them synchronously.
 
 ```cpp
