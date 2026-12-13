@@ -28,7 +28,7 @@ namespace
 {
 using narrow_trace = tracing::trace<std::string>;
 using wide_trace = tracing::trace<std::wstring>;
-using narrow_entry = tracing::trace_entry<std::string>;
+using narrow_scope = tracing::trace_scope<std::string>;
 
 constexpr int producer_count = 4;
 constexpr int lines_per_producer = 100;
@@ -70,6 +70,14 @@ struct returns_string
 	}
 };
 
+struct returns_wide_string
+{
+	std::wstring operator()() const
+	{
+		return L"lazy";
+	}
+};
+
 struct returns_no_formatter
 {
 	no_formatter operator()() const
@@ -107,6 +115,14 @@ struct returns_stored_text
 
 static_assert(!std::is_trivially_copyable_v<returns_stored_text>);
 
+void let_steady_clock_advance()
+{
+	const auto start = std::chrono::steady_clock::now();
+	while (std::chrono::steady_clock::now() == start)
+	{
+	}
+}
+
 int function_calls = 0;
 
 int count_function_call()
@@ -118,10 +134,10 @@ template <class _Arg>
 concept loggable = requires(narrow_trace& trace, _Arg&& argument) { trace.log(tracing::level::debug, "{}", std::forward<_Arg>(argument)); };
 
 template <class _Arg>
-concept entry_loggable = requires(narrow_entry& entry, _Arg&& argument) { entry.log("{}", std::forward<_Arg>(argument)); };
+concept wide_loggable = requires(wide_trace& trace, _Arg&& argument) { trace.log(tracing::level::debug, L"{}", std::forward<_Arg>(argument)); };
 
-template <class _Trace>
-concept logs_to_temporary_entry = requires(_Trace& trace) { trace.begin(tracing::level::debug).log("line"); };
+template <class _Arg>
+concept scope_loggable = requires(const narrow_scope& scope, _Arg&& argument) { scope.log("{}", std::forward<_Arg>(argument)); };
 
 template <class _Signature>
 struct format_parameter;
@@ -133,7 +149,7 @@ struct format_parameter<void (_Class::*)(tracing::level, _Format, _Args...)>
 };
 
 template <class _Class, class _Format, class... _Args>
-struct format_parameter<void (_Class::*)(_Format, _Args...) &>
+struct format_parameter<void (_Class::*)(_Format, _Args...) const>
 {
 	using type = _Format;
 };
@@ -142,7 +158,7 @@ template <class... _Args>
 using trace_log_format = typename format_parameter<decltype(&narrow_trace::log<_Args...>)>::type;
 
 template <class... _Args>
-using entry_log_format = typename format_parameter<decltype(&narrow_entry::log<_Args...>)>::type;
+using scope_log_format = typename format_parameter<decltype(&narrow_scope::log<_Args...>)>::type;
 
 struct two_placeholders
 {
@@ -157,19 +173,6 @@ struct decimal_placeholder
 // A requires-expression does not evaluate its operands, so the consteval format check runs only inside a template argument.
 template <class _Format, class _Text>
 concept accepts_text = requires { typename std::bool_constant<(static_cast<void>(_Format(_Text::text)), true)>; };
-
-class failing_trace : public narrow_trace
-{
-public:
-	int attempts = 0;
-
-protected:
-	void _process(event&&) override
-	{
-		++attempts;
-		throw std::runtime_error("sink failure");
-	}
-};
 
 struct threshold_case
 {
@@ -399,177 +402,154 @@ TEST_F(test_trace, FunctionPointerIsCalledOnlyForWrittenLine)
 	ASSERT_EQ(written->data(), "1");
 }
 
-TEST_F(test_trace, DisabledEntrySkipsGuardedBlock)
+TEST_F(test_trace, DisabledScopeSkipsGuardedBlock)
 {
 	narrow_trace trace;
 	trace.set_level(tracing::level::info);
 	int block_runs = 0;
 
-	if (auto entry = trace.begin(tracing::level::debug))
+	if (auto scope = trace.scope(tracing::level::debug))
 	{
 		++block_runs;
-		entry.log("{}", block_runs);
+		scope.log("{}", block_runs);
 	}
 
 	ASSERT_EQ(block_runs, 0);
 	ASSERT_EQ(trace.size(), size_t{ 0 });
 }
 
-TEST_F(test_trace, DisabledEntryCallsNoLazyArgument)
+TEST_F(test_trace, DisabledScopeCallsNoLazyArgument)
 {
 	narrow_trace trace;
 	trace.set_level(tracing::level::info);
 	int calls = 0;
+	const auto scope = trace.scope(tracing::level::debug);
 
-	{
-		auto entry = trace.begin(tracing::level::debug);
-		entry.log("{}", [&]
-			{
-				return ++calls;
-			});
-	}
+	scope.log("{}", [&]
+		{
+			return ++calls;
+		});
 
 	ASSERT_EQ(calls, 0);
 	ASSERT_EQ(trace.size(), size_t{ 0 });
 }
 
-TEST_F(test_trace, EntryKeepsLevelDecisionMadeWhenItWasBegun)
+TEST_F(test_trace, ScopeKeepsLevelDecisionMadeWhenItWasStarted)
 {
 	narrow_trace trace;
+	const auto scope = trace.scope(tracing::level::info);
+	trace.disable();
 
-	{
-		auto entry = trace.begin(tracing::level::info);
-		trace.disable();
-		entry.log("written");
-	}
+	scope.log("written");
 
 	ASSERT_EQ(trace.size(), size_t{ 1 });
 }
 
-TEST_F(test_trace, EntryWritesNothingBeforeItsScopeEnds)
+TEST_F(test_trace, ScopeWritesEachLineAsItsOwnEvent)
 {
 	narrow_trace trace;
-	size_t written_inside_scope = 1;
+	const auto scope = trace.scope(tracing::level::info);
 
-	{
-		auto entry = trace.begin(tracing::level::info);
-		entry.log("line");
-		written_inside_scope = trace.size();
-	}
-
-	ASSERT_EQ(written_inside_scope, size_t{ 0 });
-	ASSERT_EQ(trace.size(), size_t{ 1 });
-}
-
-TEST_F(test_trace, EntryJoinsItsLinesIntoOneEvent)
-{
-	narrow_trace trace;
-
-	if (auto entry = trace.begin(tracing::level::info))
-	{
-		entry.log("first {}", 1);
-		entry.log("second {}", 2);
-	}
-
-	auto written = trace.get_next_trace();
-	ASSERT_TRUE(written.has_value());
-	ASSERT_EQ(written->data(), "first 1\nsecond 2");
-	ASSERT_EQ(trace.size(), size_t{ 0 });
-}
-
-TEST_F(test_trace, EntryWithoutLinesWritesNoEvent)
-{
-	narrow_trace trace;
-
-	{
-		auto entry = trace.begin(tracing::level::info);
-	}
-
-	ASSERT_EQ(trace.size(), size_t{ 0 });
-}
-
-TEST_F(test_trace, CommitStartsNewEventForLaterLines)
-{
-	narrow_trace trace;
-
-	{
-		auto entry = trace.begin(tracing::level::info);
-		entry.log("first");
-		entry.commit();
-		entry.log("second");
-	}
+	scope.log("first {}", 1);
+	scope.log("second {}", 2);
 
 	auto first = trace.get_next_trace();
 	auto second = trace.get_next_trace();
 	ASSERT_TRUE(first.has_value());
 	ASSERT_TRUE(second.has_value());
-	ASSERT_EQ(first->data(), "first");
-	ASSERT_EQ(second->data(), "second");
-	ASSERT_EQ(trace.size(), size_t{ 0 });
+	ASSERT_EQ(first->data(), "first 1");
+	ASSERT_EQ(second->data(), "second 2");
 }
 
-TEST_F(test_trace, EntryWritesCollectedLinesWhenBlockThrows)
+TEST_F(test_trace, ScopeEventCarriesLevelOfItsScope)
 {
 	narrow_trace trace;
+	const auto scope = trace.scope(tracing::level::notice);
 
-	ASSERT_THROW(
-		{
-			auto entry = trace.begin(tracing::level::info);
-			entry.log("before failure");
-			throw std::runtime_error("block failure");
-		},
-		std::runtime_error);
-
-	auto written = trace.get_next_trace();
-	ASSERT_TRUE(written.has_value());
-	ASSERT_EQ(written->data(), "before failure");
-}
-
-TEST_F(test_trace, CommitReportsFailureOfWrite)
-{
-	failing_trace trace;
-	auto entry = trace.begin(tracing::level::info);
-	entry.log("line");
-
-	ASSERT_THROW(entry.commit(), std::runtime_error);
-}
-
-TEST_F(test_trace, EntryDestructorSwallowsFailureOfWrite)
-{
-	failing_trace trace;
-
-	{
-		auto entry = trace.begin(tracing::level::info);
-		entry.log("line");
-	}
-
-	ASSERT_EQ(trace.attempts, 1);
-}
-
-TEST_F(test_trace, EntryEventCarriesLevelAndCallSiteOfBegin)
-{
-	narrow_trace trace;
-
-	const auto begin_line = std::source_location::current().line() + 1;
-	if (auto entry = trace.begin(tracing::level::notice))
-		entry.log("located");
+	scope.log("line");
 
 	auto written = trace.get_next_trace();
 	ASSERT_TRUE(written.has_value());
 	ASSERT_EQ(written->line_level(), tracing::level::notice);
-	ASSERT_EQ(written->source_location().line(), begin_line);
 }
 
-TEST_F(test_trace, EntryIsSubjectOfExtensionMethod)
+TEST_F(test_trace, ScopeEventCarriesTimeFromScopeStartToLogCall)
 {
 	narrow_trace trace;
-	const extensions::extension_method append_summary{ [](narrow_entry& entry)
+	const auto before_start = std::chrono::steady_clock::now();
+	const auto scope = trace.scope(tracing::level::info);
+	const auto after_start = std::chrono::steady_clock::now();
+	let_steady_clock_advance();
+	const auto before_log = std::chrono::steady_clock::now();
+
+	scope.log("measured");
+
+	const auto after_log = std::chrono::steady_clock::now();
+	auto written = trace.get_next_trace();
+	ASSERT_TRUE(written.has_value());
+	ASSERT_GE(written->duration().count(), (before_log - after_start).count());
+	ASSERT_LE(written->duration().count(), (after_log - before_start).count());
+}
+
+TEST_F(test_trace, EveryLineOfScopeIsMeasuredFromItsStart)
+{
+	narrow_trace trace;
+	const auto scope = trace.scope(tracing::level::info);
+	const auto after_start = std::chrono::steady_clock::now();
+
+	let_steady_clock_advance();
+	scope.log("first");
+	let_steady_clock_advance();
+	const auto before_second = std::chrono::steady_clock::now();
+	scope.log("second");
+
+	auto first = trace.get_next_trace();
+	auto second = trace.get_next_trace();
+	ASSERT_TRUE(first.has_value());
+	ASSERT_TRUE(second.has_value());
+	ASSERT_GE(second->duration().count(), (before_second - after_start).count());
+}
+
+TEST_F(test_trace, LineWrittenByLogHasZeroDuration)
+{
+	narrow_trace trace;
+
+	trace.log(tracing::level::info, "line");
+
+	auto written = trace.get_next_trace();
+	ASSERT_TRUE(written.has_value());
+	ASSERT_EQ(written->duration().count(), 0);
+}
+
+#ifndef __APPLE__
+TEST_F(test_trace, ScopeEventCarriesCallSiteOfItsOwnLine)
+{
+	narrow_trace trace;
+	const auto scope = trace.scope(tracing::level::info);
+
+	const auto first_line = std::source_location::current().line() + 1;
+	scope.log("first");
+	scope.log("second");
+
+	auto first = trace.get_next_trace();
+	auto second = trace.get_next_trace();
+	ASSERT_TRUE(first.has_value());
+	ASSERT_TRUE(second.has_value());
+	ASSERT_EQ(first->source_location().line(), first_line);
+	ASSERT_EQ(second->source_location().line(), first_line + 1);
+}
+#endif
+
+TEST_F(test_trace, ScopeIsSubjectOfExtensionMethod)
+{
+	narrow_trace trace;
+	const extensions::extension_method log_summary{ [](const narrow_scope& scope)
 		{
-			entry.log("summary");
+			scope.log("summary");
 		} };
 
-	if (auto entry = trace.begin(tracing::level::info))
-		entry | append_summary;
+	if (auto scope = trace.scope(tracing::level::info))
+		scope | log_summary;
 
 	auto written = trace.get_next_trace();
 	ASSERT_TRUE(written.has_value());
@@ -631,16 +611,54 @@ TEST_F(test_trace, LazyArgumentsAfterThrowingOneAreSkipped)
 	ASSERT_EQ(later_calls, 0);
 }
 
-TEST_F(test_trace, WideTraceWidensNarrowStrings)
+TEST_F(test_trace, TraceWithoutTextTypeIsWide)
+{
+	const bool trace_is_wide = std::is_same_v<tracing::trace<>, wide_trace>;
+	const bool scope_is_wide = std::is_same_v<tracing::trace_scope<>, tracing::trace_scope<std::wstring>>;
+
+	ASSERT_TRUE(trace_is_wide);
+	ASSERT_TRUE(scope_is_wide);
+}
+
+TEST_F(test_trace, WideTraceFormatsWideTextAndLazyResult)
 {
 	wide_trace trace;
-	const std::string user = "alice";
+	const std::wstring user = L"alice";
 
-	trace.log(tracing::level::info, L"{} {} {}", user, "literal", returns_string{});
+	trace.log(tracing::level::info, L"{} {} {}", user, L"literal", returns_wide_string{});
 
 	auto written = trace.get_next_trace();
 	ASSERT_TRUE(written.has_value());
 	ASSERT_EQ(written->data(), L"alice literal lazy");
+}
+
+TEST_F(test_trace, WideTraceRejectsNarrowText)
+{
+	ASSERT_FALSE(wide_loggable<std::string&>);
+	ASSERT_FALSE(wide_loggable<std::string_view>);
+	ASSERT_FALSE(wide_loggable<const char (&)[5]>);
+	ASSERT_FALSE(wide_loggable<returns_string>);
+}
+
+TEST_F(test_trace, NarrowTraceRejectsWideText)
+{
+	ASSERT_FALSE(loggable<std::wstring&>);
+	ASSERT_FALSE(loggable<const wchar_t(&)[5]>);
+	ASSERT_FALSE(loggable<returns_wide_string>);
+}
+
+TEST_F(test_trace, WideTraceWritesTextOfExceptionFromLazyArgument)
+{
+	wide_trace trace;
+
+	ASSERT_NO_THROW(trace.log(tracing::level::info, L"{}", []() -> int
+		{
+			throw std::runtime_error("lazy failure");
+		}));
+
+	auto written = trace.get_next_trace();
+	ASSERT_TRUE(written.has_value());
+	ASSERT_NE(written->data().find(L"Unexpected exception: lazy failure"), std::wstring::npos);
 }
 
 TEST_F(test_trace, EventCarriesLevelThreadTimeAndCallSite)
@@ -710,11 +728,11 @@ TEST_F(test_trace, LogChecksFormatSpecificationAgainstLazyResult)
 	ASSERT_FALSE(accepts_text_as_decimal);
 }
 
-TEST_F(test_trace, EntryLogChecksFormatAtCompileTime)
+TEST_F(test_trace, ScopeLogChecksFormatAtCompileTime)
 {
-	const bool accepts_matching_count = accepts_text<entry_log_format<int, int>, two_placeholders>;
-	const bool accepts_missing_argument = accepts_text<entry_log_format<int>, two_placeholders>;
-	const bool accepts_text_as_decimal = accepts_text<entry_log_format<returns_string>, decimal_placeholder>;
+	const bool accepts_matching_count = accepts_text<scope_log_format<int, int>, two_placeholders>;
+	const bool accepts_missing_argument = accepts_text<scope_log_format<int>, two_placeholders>;
+	const bool accepts_text_as_decimal = accepts_text<scope_log_format<returns_string>, decimal_placeholder>;
 
 	ASSERT_TRUE(accepts_matching_count);
 	ASSERT_FALSE(accepts_missing_argument);
@@ -727,29 +745,18 @@ TEST_F(test_trace, LogAcceptsLazyTemporaryThatIsNotTriviallyCopyable)
 	ASSERT_TRUE(loggable<utility::lazy_action<returns_stored_text>>);
 }
 
-TEST_F(test_trace, EntryLogAcceptsCheapAndLazyArguments)
+TEST_F(test_trace, ScopeLogAcceptsCheapAndLazyArguments)
 {
-	ASSERT_TRUE(entry_loggable<int>);
-	ASSERT_TRUE(entry_loggable<std::string&>);
-	ASSERT_TRUE(entry_loggable<returns_string>);
+	ASSERT_TRUE(scope_loggable<int>);
+	ASSERT_TRUE(scope_loggable<std::string&>);
+	ASSERT_TRUE(scope_loggable<returns_string>);
 }
 
-TEST_F(test_trace, EntryLogRejectsUnformattableAndCostlyArguments)
+TEST_F(test_trace, ScopeLogRejectsUnformattableAndCostlyArguments)
 {
-	ASSERT_FALSE(entry_loggable<no_formatter&>);
-	ASSERT_FALSE(entry_loggable<returns_nothing>);
-	ASSERT_FALSE(entry_loggable<std::string>);
-}
-
-TEST_F(test_trace, EntryLogNeedsNamedEntry)
-{
-	ASSERT_FALSE(logs_to_temporary_entry<narrow_trace>);
-}
-
-TEST_F(test_trace, TraceEntryCannotBeCopiedOrMoved)
-{
-	ASSERT_FALSE(std::is_copy_constructible_v<narrow_entry>);
-	ASSERT_FALSE(std::is_move_constructible_v<narrow_entry>);
+	ASSERT_FALSE(scope_loggable<no_formatter&>);
+	ASSERT_FALSE(scope_loggable<returns_nothing>);
+	ASSERT_FALSE(scope_loggable<std::string>);
 }
 
 TEST_F(test_trace, ConsumerReceivesLinesFromSeveralProducers)

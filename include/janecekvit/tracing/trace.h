@@ -83,7 +83,7 @@ enum class syslog_severity : std::uint8_t
 	return syslog_severity::debug;
 }
 
-template <constraints::format_outout _Data>
+template <constraints::format_outout _Data = std::wstring>
 class trace;
 
 namespace details
@@ -109,29 +109,18 @@ struct produced_value<_T, _Char>
 
 // Must stay a nested ::type: a deduced context here would stop a string literal from converting to trace_format.
 template <class _Char, class _Arg>
-using argument_value_t = std::conditional_t<std::same_as<_Char, wchar_t> && constraints::narrow_string<typename produced_value<std::remove_reference_t<_Arg>, _Char>::type>, std::wstring, typename produced_value<std::remove_reference_t<_Arg>, _Char>::type>;
+using argument_value_t = typename produced_value<std::remove_reference_t<_Arg>, _Char>::type;
 
 template <class _Char, class... _Args>
 concept line_arguments = (constraints::has_formatter<argument_value_t<_Char, _Args>, _Char> && ...) && (passed_without_cost<_Args, _Char> && ...);
-
-template <class _Char, class _Value>
-decltype(auto) widen(_Value&& value)
-{
-	if constexpr (std::same_as<_Char, wchar_t> && constraints::narrow_string<_Value>)
-		return utility::conversions::to_wstring(std::string(std::string_view(value)));
-	else if constexpr (std::is_lvalue_reference_v<_Value>)
-		return (value);
-	else
-		return std::remove_cvref_t<_Value>(std::move(value));
-}
 
 template <class _Char, class _T>
 decltype(auto) resolve(_T& argument)
 {
 	if constexpr (lazy_argument<_T, _Char>)
-		return widen<_Char>(std::invoke(argument));
+		return std::invoke(argument);
 	else
-		return widen<_Char>(argument);
+		return (argument);
 }
 
 template <class _Char, class... _Args>
@@ -193,30 +182,14 @@ _Data format_line(std::basic_string_view<typename _Data::value_type> format, _Ar
 } // namespace details
 
 /// <summary>
-/// One entry of a trace put together from several lines, returned by trace::begin; it converts to false when its level is off.
-/// Its lines are written as one event when it goes out of scope. It belongs to the scope and the thread that began it.
+/// A stretch of work traced at one level, returned by trace::scope; it converts to false when that level is off.
+/// Each line it logs is an event of its own that carries the time since the scope was started.
 /// </summary>
-template <constraints::format_outout _Data>
-class trace_entry
+template <constraints::format_outout _Data = std::wstring>
+class trace_scope
 {
 public:
 	using char_type = typename _Data::value_type;
-
-	trace_entry(const trace_entry&) = delete;
-	trace_entry(trace_entry&&) = delete;
-	trace_entry& operator=(const trace_entry&) = delete;
-	trace_entry& operator=(trace_entry&&) = delete;
-
-	~trace_entry()
-	{
-		try
-		{
-			commit();
-		}
-		catch (...)
-		{
-		}
-	}
 
 	explicit operator bool() const noexcept
 	{
@@ -229,55 +202,40 @@ public:
 	}
 
 	/// <summary>
-	/// Adds one line under the argument rules of trace::log; an entry whose level is off formats nothing and calls no lazy argument.
-	/// What the guarded block computed into a variable passes as it is. A temporary entry does not compile.
+	/// Writes one line like trace::log, under the same argument rules, with the time since the scope was started as its duration.
+	/// A scope whose level is off formats nothing and calls no lazy argument.
 	/// </summary>
 	template <class... _Args>
 		requires details::line_arguments<char_type, _Args...>
-	void log(std::basic_format_string<char_type, details::argument_value_t<char_type, _Args>...> text, _Args&&... args) &
+	void log(details::trace_format<char_type, details::argument_value_t<char_type, _Args>...> text, _Args&&... args) const
 	{
 		if (_owner == nullptr)
 			return;
 
-		auto line = details::format_line<_Data>(text.get(), args...);
-		if (!_text.empty())
-			_text += static_cast<char_type>('\n');
-
-		_text += line;
-	}
-
-	/// <summary>
-	/// Writes the collected lines as one event and empties the entry; an entry without text writes nothing.
-	/// The destructor calls it and swallows what it throws.
-	/// </summary>
-	void commit()
-	{
-		if (_text.empty())
-			return;
-
-		_owner->_write(_level, _location, std::exchange(_text, _Data{}));
+		const auto elapsed = std::chrono::steady_clock::now() - _started;
+		_owner->_write(_level, text.location, elapsed, details::format_line<_Data>(text.format.get(), args...));
 	}
 
 private:
 	friend class trace<_Data>;
 
-	trace_entry() noexcept = default;
+	trace_scope() noexcept = default;
 
-	trace_entry(trace<_Data>& owner, level entry_level, const std::source_location& call_site) noexcept
+	trace_scope(trace<_Data>& owner, level scope_level, std::chrono::steady_clock::time_point started) noexcept
 		: _owner(std::addressof(owner))
-		, _level(entry_level)
-		, _location(call_site)
+		, _level(scope_level)
+		, _started(started)
 	{
 	}
 
 	trace<_Data>* _owner = nullptr;
 	level _level = level::debug;
-	std::source_location _location{};
-	_Data _text{};
+	std::chrono::steady_clock::time_point _started{};
 };
 
 /// <summary>
 /// Thread-safe queue of trace lines filtered by level; consumers take them in the order they were written.
+/// Format strings and text arguments have the character type of _Data, std::wstring unless given; other text does not compile.
 /// </summary>
 template <constraints::format_outout _Data>
 class trace
@@ -311,6 +269,11 @@ public:
 			return _time;
 		}
 
+		[[nodiscard]] std::chrono::steady_clock::duration duration() const noexcept
+		{
+			return _duration;
+		}
+
 		[[nodiscard]] const _Data& data() const& noexcept
 		{
 			return _data;
@@ -324,11 +287,12 @@ public:
 	private:
 		friend class trace;
 
-		event(level event_level, std::thread::id writer, std::source_location call_site, std::chrono::system_clock::time_point written_at, _Data text)
+		event(level event_level, std::thread::id writer, std::source_location call_site, std::chrono::system_clock::time_point written_at, std::chrono::steady_clock::duration elapsed, _Data text)
 			: _level(event_level)
 			, _thread(writer)
 			, _location(call_site)
 			, _time(written_at)
+			, _duration(elapsed)
 			, _data(std::move(text))
 		{
 		}
@@ -337,6 +301,7 @@ public:
 		std::thread::id _thread{};
 		std::source_location _location{};
 		std::chrono::system_clock::time_point _time{};
+		std::chrono::steady_clock::duration _duration{};
 		_Data _data{};
 	};
 
@@ -391,18 +356,18 @@ public:
 		if (!enabled(line_level))
 			return;
 
-		_write(line_level, text.location, details::format_line<_Data>(text.format.get(), args...));
+		_write(line_level, text.location, std::chrono::steady_clock::duration::zero(), details::format_line<_Data>(text.format.get(), args...));
 	}
 
 	/// <summary>
-	/// Begins an entry of several lines at line_level; the entry converts to false when that level is off.
+	/// Starts a scope at line_level and its clock; the scope converts to false when that level is off. It must not outlive the trace.
 	/// </summary>
-	[[nodiscard]] trace_entry<_Data> begin(level line_level, std::source_location call_site = std::source_location::current()) noexcept
+	[[nodiscard]] trace_scope<_Data> scope(level line_level) noexcept
 	{
 		if (!enabled(line_level))
-			return trace_entry<_Data>{};
+			return trace_scope<_Data>{};
 
-		return trace_entry<_Data>(*this, line_level, call_site);
+		return trace_scope<_Data>(*this, line_level, std::chrono::steady_clock::now());
 	}
 
 	[[nodiscard]] virtual std::optional<event> get_next_trace()
@@ -469,11 +434,11 @@ protected:
 	mutable synchronization::concurrent::deque<event> _traceQueue;
 
 private:
-	friend class trace_entry<_Data>;
+	friend class trace_scope<_Data>;
 
-	void _write(level line_level, const std::source_location& call_site, _Data&& text)
+	void _write(level line_level, const std::source_location& call_site, std::chrono::steady_clock::duration elapsed, _Data&& text)
 	{
-		_process(event(line_level, std::this_thread::get_id(), call_site, std::chrono::system_clock::now(), std::move(text)));
+		_process(event(line_level, std::this_thread::get_id(), call_site, std::chrono::system_clock::now(), elapsed, std::move(text)));
 	}
 
 	static constexpr std::int16_t _disabled_threshold = -1;

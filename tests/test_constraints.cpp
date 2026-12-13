@@ -8,7 +8,6 @@
 #include <memory>
 #include <set>
 #include <string>
-#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -135,23 +134,5 @@ TEST_F(test_constraints, HasFormatterTellsEnabledFormatterFromDisabledOne)
 	ASSERT_FALSE(formats_narrow_text_as_wide);
 }
 #endif
-
-TEST_F(test_constraints, NarrowStringAcceptsNarrowTextOfAnyQualification)
-{
-	ASSERT_TRUE(constraints::narrow_string<std::string>);
-	ASSERT_TRUE(constraints::narrow_string<const std::string&>);
-	ASSERT_TRUE(constraints::narrow_string<std::string_view>);
-	ASSERT_TRUE(constraints::narrow_string<const char*>);
-	ASSERT_TRUE(constraints::narrow_string<char*>);
-	ASSERT_TRUE(constraints::narrow_string<const char (&)[5]>);
-}
-
-TEST_F(test_constraints, NarrowStringRejectsWideTextAndCharacterRanges)
-{
-	ASSERT_FALSE(constraints::narrow_string<std::wstring>);
-	ASSERT_FALSE(constraints::narrow_string<const wchar_t*>);
-	ASSERT_FALSE(constraints::narrow_string<char>);
-	ASSERT_FALSE(constraints::narrow_string<std::vector<char>>);
-}
 
 } // namespace framework_tests

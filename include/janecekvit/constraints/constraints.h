@@ -357,12 +357,6 @@ template <class _Type, class _Char>
 concept has_formatter = std::default_initializable<std::formatter<std::remove_cvref_t<_Type>, _Char>>;
 #endif
 
-/// <summary>
-/// True for narrow text: std::string, std::string_view, a pointer to char or an array of char, cv and reference ignored.
-/// </summary>
-template <class _Type>
-concept narrow_string = std::same_as<std::remove_cvref_t<_Type>, std::string> || std::same_as<std::remove_cvref_t<_Type>, std::string_view> || std::same_as<std::remove_cvref_t<_Type>, const char*> || std::same_as<std::remove_cvref_t<_Type>, char*> || (std::is_array_v<std::remove_cvref_t<_Type>> && std::same_as<std::remove_cv_t<std::remove_extent_t<std::remove_cvref_t<_Type>>>, char>);
-
 template <class _Enum>
 concept enum_type = std::is_enum_v<_Enum>;
 
