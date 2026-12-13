@@ -496,8 +496,10 @@ This header file, `janecekvit/utility/lazy.h` provides a lazy evaluation mechani
 
 The `lazy_action` class template and the `make_lazy` function template provide a mechanism to store a callable function and its arguments, and to evaluate the function lazily when needed. 
 - **Lazy Evaluation**: Stores a callable function and its arguments, and evaluates the function only when needed.
-- **Flexible Invocation**: Allows invoking the stored function with the original arguments or with new arguments.
+- **Called without arguments**: `action()` always uses the stored arguments; to vary one, pass an lvalue and change the variable before the call.
 - **Argument Storage**: Rvalue arguments are stored by value, lvalue arguments by reference, so the evaluation sees their current value (they must outlive the `lazy_action`).
+- **No type erasure**: `lazy_action<_F, _Args...>` holds the callable itself, so creating one allocates nothing; `make_lazy` and the constructor (`lazy_action action(callback, 5, 6)`) deduce both.
+- **Trace argument**: a `lazy_action` passed to `trace::log` runs only when the line is written.
 
 ```cpp
 #include "janecekvit/utility/lazy.h"
@@ -509,14 +511,16 @@ auto multiply = [](int a, int b)
 {
 	return a * b;
 };
-auto lazyMultiply = utility::make_lazy(std::move(multiply), 2, 5);
+int factor = 5;
+auto lazyMultiply = utility::make_lazy(std::move(multiply), 2, factor);
 
 // The function is not evaluated until this point
 int result = lazyMultiply();
 std::cout << "Result: " << result << std::endl; // Output: Result: 10
 
-// The function can also be invoked with different arguments
-int newResult = lazyMultiply(3, 6);
+// factor is an lvalue, so it is stored by reference and the next call sees its new value
+factor = 9;
+int newResult = lazyMultiply();
 std::cout << "New Result: " << newResult << std::endl; // Output: New Result: 18
 ```
 
@@ -1156,56 +1160,59 @@ std::cout << "Task result: " << result << std::endl;
 
 #### Tracing and Logging
 
-This header file, `janecekvit/tracing/trace.h`, provides a thread-safe utility for creating and managing trace events with support for blocking wait operations.
+This header file, `janecekvit/tracing/trace.h`, provides level-filtered tracing without macros. A line whose level is off evaluates nothing it was given lazily, and the written lines wait in a thread-safe queue for a consumer.
 
-The `trace_event` class captures details about a trace event, including its priority, formatted message, `std::source_location` and `std::thread::id`.
-The `trace` class manages a collection of trace events in a thread-safe queue, allowing for adding, retrieving, and flushing events with optional blocking wait functionality.
-
-- **Formatted Trace Messages**: Supports formatted trace messages using `std::format`.
-- **Source Location Information**: Captures `std::source_location` details such as file name, line number, and function name.
-- **Thread Identification**: Captures the thread ID where the trace event was created.
-- **Blocking Wait Operations**: Supports blocking wait for events with optional timeout using `std::condition_variable_any`.
-- **Producer-Consumer Pattern**: Ideal for multi-threaded logging and event processing scenarios.
-- **Nameable event type**: The events returned by `get_next_trace*` are `trace<_Data, _Enum>::event`. An event converts implicitly to `const _Data&`; moving the data out needs `static_cast<_Data&&>(std::move(event))`.
+- **Levels**: `tracing::level` follows syslog, the most important first: `emergency` (0), `alert` (25), `critical` (50), `error` (75), `warning` (100), `notice` (125), `info` (150) and `debug` (200). A line is written when its level is the one given to `set_level` or a more important one, that is when its value is not higher; a new trace writes down to `debug`, `disable()` nothing. A custom level takes a gap or a value beyond `debug`, for example `static_cast<tracing::level>(225)` as a verbose level, which is written only after `set_level` asks for it. `to_syslog_severity` maps a level to `tracing::syslog_severity`, whose eight values are syslog's 0 (emergency) to 7 (debug); a custom level counts as the next less important named level, one beyond `debug` as `debug`.
+- **One line**: `trace.log(level, format, arguments...)` reads one atomic and returns before anything is formatted when the level is off.
+- **Lazy arguments**: `log` calls an argument that takes no parameters and has no formatter (a lambda, a `utility::lazy_action`, a function) only when the line is written, left to right, and formats what it returns. A callable that has a formatter is printed, never called.
+- **No hidden cost**: in C++ the arguments of a call are evaluated before the call, so `log` cannot skip them. It therefore rejects a temporary that is neither such a callable nor trivially copyable, such as a string returned by a function: wrap it in a lambda, store it in a variable first, or give its type a formatter. A cheap result of an expensive call (`int count_slow()`) still passes and still runs.
+- **Scopes**: `trace.scope(level)` returns a `trace_scope` that converts to `false` when the level is off, so `if (auto scope = trace.scope(level))` skips a whole block. `scope.log` writes a line at once, as an event of its own, under the same argument rules as `trace.log`; what the block computed into a variable passes as it is, so the block needs no lambda. Every such event carries the time from the start of the scope to its `log` call as `duration()`: a scope started before an operation and logged after it measures the operation, and several lines of one scope time its steps. Text that belongs in one event is put together before the call. A scope is a small value that can be copied, also into another thread, and must not outlive its trace. An `extensions::extension_method` adds a reusable step: `scope | describe_request(request)`.
+- **Compile-time format check**: the format string of both `log` members is checked like `std::format`'s, against what the lazy arguments return; a wrong placeholder count or specification does not compile.
+- **Events**: each event carries its level, thread, `std::source_location` of the `log` call, `std::chrono::system_clock` time of the write, `duration()` (the time since its scope was started for a line of a scope, zero for a line of `trace.log`) and text, formatted on the calling thread. An exception thrown by a lazy argument or a formatter becomes the text of the line.
+- **Text type**: a trace takes format strings and text arguments of its own character type only. `tracing::trace<>` is the wide `tracing::trace<std::wstring>`, `tracing::trace<std::string>` the narrow one; text of the other width does not compile, so the caller converts it, in a lambda when the line may be off. The one text a trace converts itself is the `what()` of an exception caught in a wide trace: it goes through `utility::conversions::to_wstring`, which follows the current C locale and returns an empty string for text that locale cannot convert.
+- **Consumers**: `get_next_trace`, `get_next_trace_wait` and `get_next_trace_wait_for` take the events in order; a derived class can override `_process` to handle them synchronously.
 
 ```cpp
 #include "janecekvit/tracing/trace.h"
-#include <string>
+#include <chrono>
 #include <iostream>
+#include <string>
 
 using namespace janecekvit;
 
-enum class LogLevel
+// std::wstring lines; tracing::trace<std::string> is the narrow one
+tracing::trace<> tracer;
+tracer.set_level(tracing::level::info);
+
+int user_id = 42;
+tracer.log(tracing::level::info, L"User {} logged in", user_id);
+
+// Not called: debug is off
+tracer.log(tracing::level::debug, L"Report: {}", [&] { return build_report(); });
+
+// The whole block is skipped while debug is off
+if (auto scope = tracer.scope(tracing::level::debug))
 {
-	Info,
-	Warning,
-	Error
-};
-
-tracing::trace<std::string, LogLevel> tracer;
-
-tracer.create(tracing::trace_event{ LogLevel::Info, "This is a trace message with value: {}", 42 });
-
-// Non-blocking call
-auto event_opt = tracer.get_next_trace();
-if (event_opt) {
-	std::cout << "Trace event data: " << event_opt->data() << std::endl;
+	const auto report = build_report();
+	scope.log(L"Report of {} characters: {}", report.size(), report);
 }
 
-// Blocking call
-auto event = tracer.get_next_trace_wait();
-std::cout << "Trace event data: " << event.data() << std::endl;
+// Started before the work: every line is an event of its own that carries the time since the start
+const auto request_scope = tracer.scope(tracing::level::info);
+load(request);
+request_scope.log(L"Request {} loaded", request_id);
+process(request);
+request_scope.log(L"Request {} processed", request_id);
 
-// Blocking call with timeout
-auto event_timeout = tracer.get_next_trace_wait_for(std::chrono::seconds(5));
-if (event_timeout) {
-	std::cout << "Trace event data: " << event_timeout->data() << std::endl;
-} else {
-	std::cout << "Timeout waiting for event" << std::endl;
-}
+// A level of your own beyond debug; syslog sees it as debug
+constexpr auto verbose = static_cast<tracing::level>(225);
+tracer.set_level(verbose);
+tracer.log(verbose, L"Cache holds {} items", cache_size);
 
-tracer.flush();
+while (auto event = tracer.get_next_trace_wait_for(std::chrono::seconds(1)))
+	std::wcout << static_cast<int>(tracing::to_syslog_severity(event->line_level())) << L' ' << event->data() << L'\n';
 ```
+
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
