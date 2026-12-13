@@ -1,61 +1,31 @@
 #include "janecekvit/utility/lazy.h"
 
 #include <gtest/gtest.h>
+#include <type_traits>
 #include <utility>
 
 using namespace janecekvit;
 
 namespace framework_tests
 {
+namespace
+{
+class counter
+{
+public:
+	int increment()
+	{
+		return ++_value;
+	}
+
+private:
+	int _value = 0;
+};
+} // namespace
+
 class test_lazy : public ::testing::Test
 {
 };
-
-TEST_F(test_lazy, TestLazyAction)
-{
-	int result = 0;
-	auto action = utility::lazy_action<void>([&]()
-		{
-			result = 5;
-		});
-
-	ASSERT_EQ(result, 0);
-	action();
-	ASSERT_EQ(result, 5);
-}
-
-TEST_F(test_lazy, TestLazyActionReturnValue)
-{
-	int result = 0;
-	auto read_result = [&]()
-	{
-		return result;
-	};
-	auto action = utility::lazy_action<int>(std::move(read_result));
-	ASSERT_EQ(result, 0);
-	result = 5;
-	ASSERT_EQ(action(), 5);
-}
-
-TEST_F(test_lazy, TestLazyActionParametersDefaultValues)
-{
-	auto add = [](int left, int right)
-	{
-		return left + right;
-	};
-	auto action = utility::lazy_action<int, int, int>(std::move(add), 5, 6);
-	ASSERT_EQ(action(), 11);
-}
-
-TEST_F(test_lazy, TestLazyActionChangedValuesByParameter)
-{
-	auto add = [](int left, int right)
-	{
-		return left + right;
-	};
-	auto action = utility::lazy_action<int, int, int>(std::move(add), 5, 6);
-	ASSERT_EQ(action(5, 9), 14);
-}
 
 TEST_F(test_lazy, TestLazyMethod)
 {
@@ -115,6 +85,36 @@ TEST_F(test_lazy, TestLazyLvalueArguments)
 
 	second = 10;
 	ASSERT_EQ(11, action());
+}
+
+TEST_F(test_lazy, MutableCallableKeepsItsStateBetweenCalls)
+{
+	auto action = utility::make_lazy([calls = 0]() mutable
+		{
+			return ++calls;
+		});
+
+	std::ignore = action();
+	ASSERT_EQ(action(), 2);
+}
+
+TEST_F(test_lazy, MemberFunctionCallsTheStoredObject)
+{
+	counter calls;
+	auto action = utility::make_lazy(&counter::increment, calls);
+
+	std::ignore = calls.increment();
+	ASSERT_EQ(action(), 2);
+}
+
+TEST_F(test_lazy, StatelessActionHoldsNoTypeErasedCallable)
+{
+	auto action = utility::make_lazy([]()
+		{
+			return 1;
+		});
+
+	ASSERT_TRUE(std::is_trivially_destructible_v<decltype(action)>);
 }
 
 } // namespace framework_tests

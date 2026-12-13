@@ -498,6 +498,8 @@ The `lazy_action` class template and the `make_lazy` function template provide a
 - **Lazy Evaluation**: Stores a callable function and its arguments, and evaluates the function only when needed.
 - **Flexible Invocation**: Allows invoking the stored function with the original arguments or with new arguments.
 - **Argument Storage**: Rvalue arguments are stored by value, lvalue arguments by reference, so the evaluation sees their current value (they must outlive the `lazy_action`).
+- **No type erasure**: `lazy_action<_F, _Args...>` holds the callable itself, so creating one allocates nothing; create it with `make_lazy`, which deduces both.
+- **Trace argument**: a `lazy_action` passed to `trace_line::log` runs only when the line is written.
 
 ```cpp
 #include "janecekvit/utility/lazy.h"
@@ -1156,56 +1158,45 @@ std::cout << "Task result: " << result << std::endl;
 
 #### Tracing and Logging
 
-This header file, `janecekvit/tracing/trace.h`, provides a thread-safe utility for creating and managing trace events with support for blocking wait operations.
+This header file, `janecekvit/tracing/trace.h`, provides level-filtered tracing without macros. A line whose level is off evaluates nothing it was given lazily, and the written lines wait in a thread-safe queue for a consumer.
 
-The `trace_event` class captures details about a trace event, including its priority, formatted message, `std::source_location` and `std::thread::id`.
-The `trace` class manages a collection of trace events in a thread-safe queue, allowing for adding, retrieving, and flushing events with optional blocking wait functionality.
-
-- **Formatted Trace Messages**: Supports formatted trace messages using `std::format`.
-- **Source Location Information**: Captures `std::source_location` details such as file name, line number, and function name.
-- **Thread Identification**: Captures the thread ID where the trace event was created.
-- **Blocking Wait Operations**: Supports blocking wait for events with optional timeout using `std::condition_variable_any`.
-- **Producer-Consumer Pattern**: Ideal for multi-threaded logging and event processing scenarios.
-- **Nameable event type**: The events returned by `get_next_trace*` are `trace<_Data, _Enum>::event`. An event converts implicitly to `const _Data&`; moving the data out needs `static_cast<_Data&&>(std::move(event))`.
+- **Levels**: `tracing::level` runs from `verbose` (0) through `debug` (25), `info` (50), `notice` (75), `warning` (100), `error` (125), `critical` (150) and `alert` (175) to `emergency` (200). A line is written when its level is at or above the one given to `set_level`; a new trace writes every level, `disable()` none. A custom level fits a gap, for example `static_cast<tracing::level>(60)` between `info` and `notice`. `to_syslog_severity` maps a level to syslog's 0 (emergency) to 7 (debug).
+- **Cheap check**: `trace.debug()`, `trace.info()` and the other level-named members, or `trace.at(level)`, read one atomic and return a `trace_line`. When the level is off the line is empty: it converts to `false` and its `log` does nothing.
+- **Lazy arguments**: `log` calls an argument that takes no parameters and has no formatter (a lambda, a `utility::lazy_action`, a function) only when the line is written, left to right, and formats what it returns. A callable that has a formatter is printed, never called.
+- **No hidden cost**: in C++ the arguments of a call are evaluated before the call, whatever `debug()` returns. `log` therefore rejects a temporary that is neither such a callable nor trivially copyable, such as a `std::string` returned by a function: wrap it in a lambda, store it in a variable first, or give its type a formatter. A cheap result of an expensive call (`int count_slow()`) still passes and still runs.
+- **Compile-time format check**: the format string is checked like `std::format`'s, against what the lazy arguments return; a wrong placeholder count or specification does not compile.
+- **Events**: each written line carries its level, thread, `std::source_location` of the `log` call, `std::chrono::system_clock` time and text, formatted on the calling thread. An exception thrown by a lazy argument or a formatter becomes the text of the line.
+- **Wide traces**: in a `trace<std::wstring>`, narrow strings (`std::string`, `std::string_view`, `const char*`, literals) are converted with `utility::conversions::to_wstring`, which follows the current C locale.
+- **Consumers**: `get_next_trace`, `get_next_trace_wait` and `get_next_trace_wait_for` take the events in order; a derived class can override `_process` to handle them synchronously.
 
 ```cpp
 #include "janecekvit/tracing/trace.h"
-#include <string>
+#include <chrono>
 #include <iostream>
+#include <string>
 
 using namespace janecekvit;
 
-enum class LogLevel
+tracing::trace<std::string> tracer;
+tracer.set_level(tracing::level::info);
+
+int user_id = 42;
+tracer.info().log("User {} logged in", user_id);
+
+// Not called: debug is off
+tracer.debug().log("Report: {}", [&] { return build_report(); });
+
+// The whole block is skipped while debug is off
+if (auto line = tracer.debug())
 {
-	Info,
-	Warning,
-	Error
-};
-
-tracing::trace<std::string, LogLevel> tracer;
-
-tracer.create(tracing::trace_event{ LogLevel::Info, "This is a trace message with value: {}", 42 });
-
-// Non-blocking call
-auto event_opt = tracer.get_next_trace();
-if (event_opt) {
-	std::cout << "Trace event data: " << event_opt->data() << std::endl;
+	const auto report = build_report();
+	line.log("Report {} ({} bytes)", report, report.size());
 }
 
-// Blocking call
-auto event = tracer.get_next_trace_wait();
-std::cout << "Trace event data: " << event.data() << std::endl;
-
-// Blocking call with timeout
-auto event_timeout = tracer.get_next_trace_wait_for(std::chrono::seconds(5));
-if (event_timeout) {
-	std::cout << "Trace event data: " << event_timeout->data() << std::endl;
-} else {
-	std::cout << "Timeout waiting for event" << std::endl;
-}
-
-tracer.flush();
+while (auto event = tracer.get_next_trace_wait_for(std::chrono::seconds(1)))
+	std::cout << tracing::to_syslog_severity(event->line_level()) << ' ' << event->data() << '\n';
 ```
+
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
