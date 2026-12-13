@@ -64,7 +64,7 @@ TEST_F(test_concurrent, TestContainerAliases)
 	auto queue = concurrent::queue<int>();
 	auto functor = concurrent::functor<int()>();
 
-	concurrent::resource_owner<std::array<int, 4>> array_owner;
+	auto array_owner = concurrent::array<int, 4>();
 	auto size = array_owner.exclusive().size();
 	ASSERT_EQ(size, 4);
 }

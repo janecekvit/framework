@@ -17,6 +17,7 @@ Purpose:	header file contains set of thread-safe concurrent containers,
 #include "janecekvit/synchronization/signal.h"
 
 #include <array>
+#include <cstddef>
 #include <deque>
 #include <functional>
 #include <list>
@@ -389,8 +390,8 @@ using queue = resource_owner<std::queue<_Args...>>;
 template <class... _Args>
 using stack = resource_owner<std::stack<_Args...>>;
 
-template <class... _Args>
-using array = resource_owner<std::array<_Args...>>;
+template <class _Type, std::size_t _Size>
+using array = resource_owner<std::array<_Type, _Size>>;
 
 template <class... _Args>
 using vector = resource_owner<std::vector<_Args...>>;
