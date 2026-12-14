@@ -4,7 +4,9 @@
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 
 #include "janecekvit/extensions/extension_method.h"
+#include "janecekvit/synchronization/lock_owner.h"
 #include "janecekvit/tracing/trace.h"
+#include "janecekvit/utility/finally.h"
 #include "janecekvit/utility/lazy.h"
 
 #include <chrono>
@@ -15,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -278,6 +281,29 @@ TEST_F(test_trace, NewTraceWritesDebugLines)
 
 	ASSERT_EQ(trace.current_level(), std::optional{ tracing::level::debug });
 	ASSERT_EQ(trace.size(), size_t{ 1 });
+}
+
+TEST_F(test_trace, QueueOfTraceReportsNoLockEvent)
+{
+	int lock_events = 0;
+	const auto clear_callback = utility::make_finally([]()
+		{
+			synchronization::lock_tracking_enabled::clear_logging_callback();
+		});
+
+	synchronization::lock_tracking_enabled::set_logging_callback(
+		[&lock_events](const synchronization::lock_information&, const void*)
+		{
+			++lock_events;
+		});
+
+	{
+		narrow_trace trace;
+		trace.log(tracing::level::debug, "first");
+		std::ignore = trace.get_next_trace();
+	}
+
+	ASSERT_EQ(lock_events, 0);
 }
 
 TEST_F(test_trace, NewTraceWritesNoLevelBeyondDebug)

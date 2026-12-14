@@ -12,6 +12,7 @@
 #include <concepts>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <exception>
 #include <format>
 #include <functional>
@@ -431,7 +432,7 @@ protected:
 
 protected:
 	std::condition_variable_any _event;
-	mutable synchronization::concurrent::deque<event> _traceQueue;
+	mutable synchronization::concurrent::resource_owner_release<std::deque<event>> _traceQueue;
 
 private:
 	friend class trace_scope<_Data>;

@@ -14,6 +14,7 @@ Purpose:	header file contains RAII pattern
 
 #include "janecekvit/constraints/constraints.h"
 
+#include <concepts>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -273,7 +274,7 @@ protected:
 			{
 				try
 				{
-					if (_is_deleter_set(stored_deleter))
+					if (_is_deleter_set(stored_deleter) && !_is_null(*resource_pointer))
 						stored_deleter(*resource_pointer);
 				}
 				catch (const std::exception& ex)
@@ -308,6 +309,21 @@ protected:
 		else
 		{
 			return true;
+		}
+	}
+
+	[[nodiscard]] static constexpr bool _is_null(const _Resource& resource)
+	{
+		if constexpr (requires { { resource == nullptr } -> std::convertible_to<bool>; })
+		{
+			if (resource == nullptr)
+				return true;
+
+			return false;
+		}
+		else
+		{
+			return false;
 		}
 	}
 

@@ -4,7 +4,9 @@ Copyright (c) 2021 Vit Janecek. All rights reserved.
 concurrent.h
 Purpose:	header file contains set of thread-safe concurrent containers,
 			also methods that implemented over basic stl containers and
-			thread-safe methods for every possible concurrent object
+			thread-safe methods for every possible concurrent object.
+			A copy of a resource owner is shallow: it shares the resource
+			and its mutex with the original.
 
 @author:  Vit Janecek
 @mailto:  <mailto:janecekvit@outlook.com>
@@ -273,7 +275,17 @@ public:
 
 public:
 	constexpr resource_owner_base() = default;
-	constexpr ~resource_owner_base() = default;
+
+	~resource_owner_base()
+	{
+		if constexpr (!_Policy::is_compile_time || _Policy::should_track())
+		{
+			if (this->_is_last_tracked_owner())
+			{
+				exclusive_lock_holder<std::shared_mutex, _Policy> pending_holders(*this);
+			}
+		}
+	}
 
 	constexpr resource_owner_base(_Type&& object) noexcept
 		: base_type()
@@ -329,7 +341,7 @@ private:
 	template <class _FwdType>
 	constexpr void _set_resource(_FwdType&& object)
 	{
-		_resource = std::make_shared<_Type>(std::forward<_FwdType>(object));
+		*_resource = _Type(std::forward<_FwdType>(object));
 	}
 
 	constexpr void _swap_resource(_Type& object) noexcept
