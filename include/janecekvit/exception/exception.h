@@ -13,6 +13,7 @@
 #include <thread>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 #include <format>
@@ -22,34 +23,35 @@ namespace janecekvit::exception
 {
 /// <summary>
 /// Exception whose what() starts with the source location and the thread it was created on.
+/// Its format and text are narrow; wide_exception takes wide ones.
 /// </summary>
 class exception : public std::exception
 {
 public:
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
-	template <janecekvit::constraints::format_view _Fmt, class... _Args>
+	template <janecekvit::constraints::format_string_view _Fmt, class... _Args>
 	exception(_Fmt&& format, std::tuple<_Args...> arguments = {}, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
 		: std::exception()
 		, _location(std::move(location))
 		, _thread(std::move(thread))
 	{
-		_inner_processing(std::forward<_Fmt>(format), std::move(arguments));
+		_inner_processing(_format(std::forward<_Fmt>(format), std::move(arguments)));
 	}
 
-	template <janecekvit::constraints::format_view _Fmt, class... _Args>
+	template <janecekvit::constraints::format_string_view _Fmt, class... _Args>
 	exception(std::source_location&& location, std::thread::id&& thread, _Fmt&& format, _Args&&... arguments)
 		: exception(std::forward<_Fmt>(format), std::forward_as_tuple(std::forward<_Args>(arguments)...), std::move(location), std::move(thread))
 	{
 	}
 
 #else
-	template <janecekvit::constraints::format_view _Fmt, class... _Args>
+	template <janecekvit::constraints::format_string_view _Fmt, class... _Args>
 	exception(_Fmt&& message, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
 		: std::exception()
 		, _location(std::move(location))
 		, _thread(std::move(thread))
 	{
-		_inner_processing(std::forward<_Fmt>(message));
+		_inner_processing(std::string(std::string_view(message)));
 	}
 #endif
 
@@ -85,62 +87,33 @@ public:
 	}
 
 private:
+	friend class wide_exception;
+
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
-	template <janecekvit::constraints::format_view _Fmt, class... _Args>
-	void _inner_processing(_Fmt&& format, std::tuple<_Args...>&& arguments)
+	template <janecekvit::constraints::format_string_view _Fmt, class... _Args>
+	static std::string _format(_Fmt&& format, std::tuple<_Args...>&& arguments)
 	{
-		_error = _format_source_location();
-		_error += _format_thread();
 		try
 		{
-			if constexpr (std::is_constructible_v<std::wstring_view, _Fmt>)
-			{
-				const std::wstring wide_error = std::apply([&format](auto&&... format_arguments)
-					{
-						return std::vformat(format, std::make_wformat_args(format_arguments...));
-					},
-					std::move(arguments));
-				_error += utility::conversions::to_string(wide_error);
-			}
-			else
-			{
-				_error += std::apply([&format](auto&&... format_arguments)
-					{
-						return std::vformat(format, std::make_format_args(format_arguments...));
-					},
-					std::move(arguments));
-			}
+			return std::apply([&format](auto&&... format_arguments)
+				{
+					return std::vformat(format, std::make_format_args(format_arguments...));
+				},
+				std::move(arguments));
 		}
 		catch (const std::exception& format_error)
 		{
-			_error += "Unexpected exception: ";
-			_error += format_error.what();
-		}
-	}
-#else
-	template <janecekvit::constraints::format_view _Fmt>
-	void _inner_processing(_Fmt&& message)
-	{
-		_error = _format_source_location();
-		_error += _format_thread();
-		try
-		{
-			if constexpr (std::is_constructible_v<std::wstring_view, _Fmt>)
-			{
-				_error += utility::conversions::to_string(message);
-			}
-			else
-			{
-				_error += message;
-			}
-		}
-		catch (const std::exception& conversion_error)
-		{
-			_error += "Unexpected exception: ";
-			_error += conversion_error.what();
+			return "Unexpected exception: " + std::string(format_error.what());
 		}
 	}
 #endif
+
+	void _inner_processing(const std::string& message)
+	{
+		_error = _format_source_location();
+		_error += _format_thread();
+		_error += message;
+	}
 
 private:
 	std::string _format_source_location() const
@@ -172,7 +145,75 @@ private:
 };
 
 /// <summary>
+/// Exception thrown with a wide format: wide_error() keeps the text exactly as given, what() holds it converted by the current C locale.
+/// </summary>
+class wide_exception : public exception
+{
+public:
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
+	template <janecekvit::constraints::format_wstring_view _Fmt, class... _Args>
+	explicit wide_exception(_Fmt&& format, std::tuple<_Args...> arguments = {}, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
+		: exception(std::move(location), std::move(thread))
+	{
+		_inner_processing(_format(std::forward<_Fmt>(format), std::move(arguments)));
+	}
+
+	template <janecekvit::constraints::format_wstring_view _Fmt, class... _Args>
+	wide_exception(std::source_location&& location, std::thread::id&& thread, _Fmt&& format, _Args&&... arguments)
+		: wide_exception(std::forward<_Fmt>(format), std::forward_as_tuple(std::forward<_Args>(arguments)...), std::move(location), std::move(thread))
+	{
+	}
+
+#else
+	template <janecekvit::constraints::format_wstring_view _Fmt>
+	explicit wide_exception(_Fmt&& message, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
+		: exception(std::move(location), std::move(thread))
+	{
+		_inner_processing(std::wstring(std::wstring_view(message)));
+	}
+#endif
+
+	/// <summary>
+	/// The text of what() in wide characters: the same location and thread, then the text as it was thrown.
+	/// </summary>
+	[[nodiscard]] const std::wstring& wide_error() const noexcept
+	{
+		return _wide_error;
+	}
+
+private:
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
+	template <janecekvit::constraints::format_wstring_view _Fmt, class... _Args>
+	static std::wstring _format(_Fmt&& format, std::tuple<_Args...>&& arguments)
+	{
+		try
+		{
+			return std::apply([&format](auto&&... format_arguments)
+				{
+					return std::vformat(format, std::make_wformat_args(format_arguments...));
+				},
+				std::move(arguments));
+		}
+		catch (const std::exception& format_error)
+		{
+			return L"Unexpected exception: " + utility::conversions::to_wstring(format_error.what());
+		}
+	}
+#endif
+
+	void _inner_processing(const std::wstring& message)
+	{
+		_wide_error = utility::conversions::to_wstring(_error);
+		_wide_error += message;
+		_error += utility::conversions::to_string(message);
+	}
+
+	std::wstring _wide_error;
+};
+
+/// <summary>
 /// Throws _Exception from its constructor, built from the format, the arguments and the call site.
+/// Without _Exception given, a narrow format throws exception and a wide format wide_exception.
 /// </summary>
 template <class _Exception, janecekvit::constraints::format_view _Fmt, class... _Args>
 class throw_exception
@@ -191,7 +232,10 @@ public:
 #endif
 };
 
-template <janecekvit::constraints::format_view _Fmt, class... _Args>
+template <janecekvit::constraints::format_string_view _Fmt, class... _Args>
 throw_exception(_Fmt&&, _Args&&...) -> throw_exception<exception, _Fmt, _Args...>;
+
+template <janecekvit::constraints::format_wstring_view _Fmt, class... _Args>
+throw_exception(_Fmt&&, _Args&&...) -> throw_exception<wide_exception, _Fmt, _Args...>;
 
 } // namespace janecekvit::exception
