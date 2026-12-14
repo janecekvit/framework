@@ -12,86 +12,10 @@
 namespace janecekvit::utility::conversions
 {
 /// <summary>
-/// Converts a wide string to a multibyte string in the current C locale.
-/// </summary>
-/// <returns>The converted string, or an empty string when a character cannot be converted.</returns>
-inline std::string to_string(const std::wstring& text)
-{
-	if (text.empty())
-		return {};
-
-#ifdef _WIN32
-	std::mbstate_t state{};
-	const wchar_t* source = text.data();
-	std::size_t length = 0;
-	if (wcsrtombs_s(&length, nullptr, 0, &source, 0, &state) != 0)
-		return {};
-
-	std::vector<char> buffer(length);
-
-	state = std::mbstate_t{};
-	source = text.data();
-	wcsrtombs_s(&length, buffer.data(), buffer.size(), &source, buffer.size() - 1, &state);
-	return std::string(buffer.data());
-#else
-	std::mbstate_t state{};
-	const wchar_t* source = text.data();
-	const std::size_t length = std::wcsrtombs(nullptr, &source, 0, &state);
-	if (length == static_cast<std::size_t>(-1))
-		return {};
-
-	std::vector<char> buffer(length + 1);
-
-	state = std::mbstate_t{};
-	source = text.data();
-	std::wcsrtombs(buffer.data(), &source, length, &state);
-	return std::string(buffer.data(), length);
-#endif
-}
-
-/// <summary>
-/// Converts a multibyte string in the current C locale to a wide string.
-/// </summary>
-/// <returns>The converted string, or an empty string when the input is not a valid multibyte sequence.</returns>
-inline std::wstring to_wstring(const std::string& text)
-{
-	if (text.empty())
-		return {};
-
-#ifdef _WIN32
-	std::mbstate_t state{};
-	const char* source = text.data();
-	std::size_t length = 0;
-	if (mbsrtowcs_s(&length, nullptr, 0, &source, 0, &state) != 0)
-		return {};
-
-	std::vector<wchar_t> buffer(length);
-
-	state = std::mbstate_t{};
-	source = text.data();
-	mbsrtowcs_s(&length, buffer.data(), buffer.size(), &source, buffer.size() - 1, &state);
-	return std::wstring(buffer.data());
-#else
-	std::mbstate_t state{};
-	const char* source = text.data();
-	const std::size_t length = std::mbsrtowcs(nullptr, &source, 0, &state);
-	if (length == static_cast<std::size_t>(-1))
-		return {};
-
-	std::vector<wchar_t> buffer(length + 1);
-
-	state = std::mbstate_t{};
-	source = text.data();
-	std::mbsrtowcs(buffer.data(), &source, length, &state);
-	return std::wstring(buffer.data(), length);
-#endif
-}
-
-/// <summary>
 /// Converts a wide string (UTF-16 or UTF-32, by the size of wchar_t) to UTF-8, independent of the locale.
 /// </summary>
 /// <returns>The UTF-8 text; an unpaired surrogate or an invalid code point becomes U+FFFD.</returns>
-inline std::string to_utf8(std::wstring_view text)
+inline std::string to_string(std::wstring_view text)
 {
 	constexpr char32_t replacement = 0xFFFD;
 
@@ -142,6 +66,166 @@ inline std::string to_utf8(std::wstring_view text)
 	}
 
 	return result;
+}
+
+/// <summary>
+/// Converts UTF-8 text to a wide string (UTF-16 or UTF-32, by the size of wchar_t), independent of the locale.
+/// </summary>
+/// <returns>The wide text; a byte sequence that is not valid UTF-8 becomes U+FFFD.</returns>
+inline std::wstring to_wstring(std::string_view text)
+{
+	constexpr char32_t replacement = 0xFFFD;
+
+	std::wstring result;
+	result.reserve(text.size());
+	std::size_t index = 0;
+	while (index < text.size())
+	{
+		const auto lead = static_cast<char32_t>(static_cast<unsigned char>(text[index]));
+		++index;
+
+		char32_t code_point = lead;
+		std::size_t continuation_count = 0;
+		char32_t second_minimum = 0x80;
+		char32_t second_maximum = 0xBF;
+		if (lead >= 0xC2 && lead <= 0xDF)
+		{
+			code_point = lead & 0x1F;
+			continuation_count = 1;
+		}
+		else if (lead >= 0xE0 && lead <= 0xEF)
+		{
+			code_point = lead & 0x0F;
+			continuation_count = 2;
+			if (lead == 0xE0)
+				second_minimum = 0xA0;
+			if (lead == 0xED)
+				second_maximum = 0x9F;
+		}
+		else if (lead >= 0xF0 && lead <= 0xF4)
+		{
+			code_point = lead & 0x07;
+			continuation_count = 3;
+			if (lead == 0xF0)
+				second_minimum = 0x90;
+			if (lead == 0xF4)
+				second_maximum = 0x8F;
+		}
+		else if (lead >= 0x80)
+		{
+			code_point = replacement;
+		}
+
+		for (std::size_t position = 0; position < continuation_count; ++position)
+		{
+			const char32_t minimum = position == 0 ? second_minimum : 0x80;
+			const char32_t maximum = position == 0 ? second_maximum : 0xBF;
+			const char32_t continuation = index < text.size() ? static_cast<char32_t>(static_cast<unsigned char>(text[index])) : 0;
+			if (continuation < minimum || continuation > maximum)
+			{
+				code_point = replacement;
+				break;
+			}
+
+			code_point = (code_point << 6) | (continuation & 0x3F);
+			++index;
+		}
+
+		if constexpr (sizeof(wchar_t) == sizeof(char16_t))
+		{
+			if (code_point > 0xFFFF)
+			{
+				result += static_cast<wchar_t>(0xD800 + ((code_point - 0x10000) >> 10));
+				result += static_cast<wchar_t>(0xDC00 + ((code_point - 0x10000) & 0x3FF));
+			}
+			else
+			{
+				result += static_cast<wchar_t>(code_point);
+			}
+		}
+		else
+		{
+			result += static_cast<wchar_t>(code_point);
+		}
+	}
+
+	return result;
+}
+
+/// <summary>
+/// Converts a wide string to a multibyte string in the current C locale.
+/// </summary>
+/// <returns>The converted string, or an empty string when a character cannot be converted.</returns>
+inline std::string to_locale_string(const std::wstring& text)
+{
+	if (text.empty())
+		return {};
+
+#ifdef _WIN32
+	std::mbstate_t state{};
+	const wchar_t* source = text.data();
+	std::size_t length = 0;
+	if (wcsrtombs_s(&length, nullptr, 0, &source, 0, &state) != 0)
+		return {};
+
+	std::vector<char> buffer(length);
+
+	state = std::mbstate_t{};
+	source = text.data();
+	wcsrtombs_s(&length, buffer.data(), buffer.size(), &source, buffer.size() - 1, &state);
+	return std::string(buffer.data());
+#else
+	std::mbstate_t state{};
+	const wchar_t* source = text.data();
+	const std::size_t length = std::wcsrtombs(nullptr, &source, 0, &state);
+	if (length == static_cast<std::size_t>(-1))
+		return {};
+
+	std::vector<char> buffer(length + 1);
+
+	state = std::mbstate_t{};
+	source = text.data();
+	std::wcsrtombs(buffer.data(), &source, length, &state);
+	return std::string(buffer.data(), length);
+#endif
+}
+
+/// <summary>
+/// Converts a multibyte string in the current C locale to a wide string.
+/// </summary>
+/// <returns>The converted string, or an empty string when the input is not a valid multibyte sequence.</returns>
+inline std::wstring to_locale_wstring(const std::string& text)
+{
+	if (text.empty())
+		return {};
+
+#ifdef _WIN32
+	std::mbstate_t state{};
+	const char* source = text.data();
+	std::size_t length = 0;
+	if (mbsrtowcs_s(&length, nullptr, 0, &source, 0, &state) != 0)
+		return {};
+
+	std::vector<wchar_t> buffer(length);
+
+	state = std::mbstate_t{};
+	source = text.data();
+	mbsrtowcs_s(&length, buffer.data(), buffer.size(), &source, buffer.size() - 1, &state);
+	return std::wstring(buffer.data());
+#else
+	std::mbstate_t state{};
+	const char* source = text.data();
+	const std::size_t length = std::mbsrtowcs(nullptr, &source, 0, &state);
+	if (length == static_cast<std::size_t>(-1))
+		return {};
+
+	std::vector<wchar_t> buffer(length + 1);
+
+	state = std::mbstate_t{};
+	source = text.data();
+	std::mbsrtowcs(buffer.data(), &source, length, &state);
+	return std::wstring(buffer.data(), length);
+#endif
 }
 
 /// <summary>

@@ -219,7 +219,7 @@ private:
 	{
 		_wide_error = utility::conversions::to_wstring(_error);
 		_wide_error += message;
-		_error += utility::conversions::to_utf8(message);
+		_error += utility::conversions::to_string(message);
 	}
 
 	std::wstring _wide_error;
