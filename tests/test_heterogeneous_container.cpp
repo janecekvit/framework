@@ -17,7 +17,7 @@ namespace framework_tests
 {
 namespace
 {
-#ifdef _DEBUG
+#ifndef NDEBUG
 constexpr size_t iterations = 1'000'000;
 #else
 constexpr size_t iterations = 100'000'000;

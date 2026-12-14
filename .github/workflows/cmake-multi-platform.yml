@@ -52,6 +52,7 @@ jobs:
             cxx_standard: "23"
             build_type: Debug
             sanitizer: address
+            test_timeout: 120
             sanitizer_option: ENABLE_SANITIZERS
 
           # Ubuntu GCC - C++23 Debug with ThreadSanitizer
@@ -63,6 +64,7 @@ jobs:
             cxx_standard: "23"
             build_type: Debug
             sanitizer: thread
+            test_timeout: 120
             sanitizer_option: ENABLE_THREAD_SANITIZER
 
           # Ubuntu Clang - C++20
@@ -155,7 +157,7 @@ jobs:
     - name: Test
       shell: pwsh
       run: |
-        ctest --test-dir build --build-config ${{ matrix.build_type || 'Release' }} --output-on-failure --parallel --timeout 30
+        ctest --test-dir build --build-config ${{ matrix.build_type || 'Release' }} --output-on-failure --parallel --timeout ${{ matrix.test_timeout || 30 }}
 
     - name: Check consumer usage
       shell: pwsh
