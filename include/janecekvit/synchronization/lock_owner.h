@@ -78,6 +78,7 @@ class lock_logging_support
 public:
 	/// <summary>
 	/// Replaces the callback for all tracking policies; exceptions it throws are swallowed.
+	/// It runs under the lock just acquired, so it must not lock that owner; locks it takes itself are not reported.
 	/// </summary>
 	static void set_logging_callback(lock_event_callback&& callback)
 	{
@@ -99,6 +100,11 @@ private:
 		if (!_has_logging_callback().load(std::memory_order_acquire))
 			return;
 
+		bool& running = _is_callback_running();
+		if (running)
+			return;
+
+		running = true;
 		try
 		{
 			std::shared_lock lock(_logging_callback_mutex());
@@ -111,6 +117,13 @@ private:
 		{
 			// A throwing callback must not break the lock that is being acquired.
 		}
+		running = false;
+	}
+
+	static bool& _is_callback_running() noexcept
+	{
+		thread_local bool running = false;
+		return running;
 	}
 
 	static std::shared_mutex& _logging_callback_mutex()
@@ -627,6 +640,7 @@ private:
 
 /// <summary>
 /// Owner of a mutex that hands out exclusive and concurrent lock holders and records their acquisitions as _Policy decides.
+/// A copy shares the mutex with the original.
 /// </summary>
 template <is_supported_mutex _Type, lock_tracking_policy _Policy>
 class [[nodiscard]] lock_owner_base : public std::conditional_t<_Policy::is_compile_time && !_Policy::should_track(), std::monostate, owner_lock_details<_Type>>
@@ -644,7 +658,7 @@ public:
 		if constexpr (!_Policy::is_compile_time || _Policy::should_track())
 		{
 			// Waits for running holders, so destroying a still locked owner deadlocks in debug instead of being undefined.
-			if (_Policy::should_track())
+			if (_is_last_tracked_owner())
 			{
 				exclusive_lock_holder<_Type, _Policy> cleanup(*this, std::source_location::current());
 			}
@@ -699,6 +713,12 @@ public:
 	[[nodiscard]] const std::shared_ptr<_Type>& get_mutex() const noexcept
 	{
 		return _mutex;
+	}
+
+protected:
+	[[nodiscard]] bool _is_last_tracked_owner() const noexcept
+	{
+		return _Policy::should_track() && _mutex.use_count() == 1;
 	}
 
 private:

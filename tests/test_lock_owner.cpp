@@ -927,4 +927,27 @@ TEST_F(test_lock_owner, TestLockHolderConvertsToBoolOnlyExplicitly)
 	ASSERT_FALSE(concurrent_converts_implicitly);
 }
 
+TEST_F(test_lock_owner, CallbackLockingTrackedOwnerIsNotReentered)
+{
+	int callback_calls = 0;
+	synchronization::lock_owner_debug<> locked_by_callback;
+	synchronization::lock_owner_debug<> owner;
+
+	synchronization::lock_tracking_enabled::set_logging_callback(
+		[&callback_calls, &locked_by_callback](const synchronization::lock_information&, const void*)
+		{
+			++callback_calls;
+			if (callback_calls > 1)
+				return;
+
+			auto nested_lock = locked_by_callback.exclusive();
+		});
+
+	{
+		auto lock = owner.exclusive();
+	}
+
+	ASSERT_EQ(1, callback_calls);
+}
+
 } // namespace framework_tests

@@ -695,6 +695,7 @@ This header file, `janecekvit/storage/resource_wrapper.h` provides a way to mana
 - **RAII Pattern Implementation**: The template wraps resources and ensures they are properly released using a custom deleter when the wrapper goes out of scope.
 - **Custom Deleters**: Allows specifying custom deleter functions to manage resources that require special cleanup procedures.
 - **Exception Handling in Destructors**: Optionally allows handling exceptions in destructors via a custom exception callback, while being cautious of the risks involved.
+- **`reset()`**: Releases the resource at once and holds a null one instead. The deleter does not run for that null resource, unless `update()` fills it.
 
 ```cpp
 #include "janecekvit/storage/resource_wrapper.h"
@@ -763,6 +764,7 @@ It includes wrappers around standard STL containers to make them thread-safe and
 It provides the following key components:
 
 - **`resource_owner`**: A template class that owns a resource and provides thread-safe access to it via exclusive or concurrent holders.
+- **Shallow copy**: A copy of a `resource_owner` shares the resource and its mutex with the original, like a copy of a `std::shared_ptr`. `set()` assigns into the shared resource, so every copy sees the new value. Assigning one owner to another is not synchronized: do not assign to an owner while one of its holders lives.
 - **`exclusive_resource_holder`**: Grants exclusive (write) access to the resource, ensuring no other threads can access it concurrently.
 - **`concurrent_resource_holder`**: Grants concurrent (read) access to the resource, allowing multiple threads to read the resource simultaneously. The access is read-only: it exposes const references and const iterators only, so use `at()` or `find()` instead of `operator[]` on maps.
 - **Debugging Support**: The build-dependent aliases track lock details (thread, time, `std::source_location`) unless `NDEBUG` or `SYNCHRONIZATION_NO_TRACKING` is defined, and switch to runtime-configurable tracking when `SYNCHRONIZATION_RUNTIME_TRACKING` is defined. These macros change the alias type, so every translation unit and library linked together must be built with the same setting; use the explicit `_debug` / `_release` / `_runtime` types to avoid the dependency.
@@ -852,6 +854,8 @@ concurrent::resource_owner_runtime<std::unordered_map<int, int>> resourceMap;
 lock_tracking_runtime::disable_tracking();
 lock_tracking_runtime::clear_logging_callback();
 ```
+
+The callback runs on the locking thread, under the lock it reports, so it must not lock the same owner. Locks that the callback takes on other tracked owners are not reported, so it may write into a `concurrent::` container or a `tracing::trace`.
 
 #### Mirrored Resource Owner
 The header `janecekvit/synchronization/mirrored.h` provides `mirrored::resource_owner<T>`, an owner for read-mostly data that keeps two mirrored instances of `T` (the left-right algorithm of Ramalhete and Correia). Readers never wait and write no shared memory; a writer applies every change to both instances, so a write neither copies `T` nor allocates.

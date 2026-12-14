@@ -14,6 +14,7 @@ Purpose:	header file contains RAII pattern
 
 #include "janecekvit/constraints/constraints.h"
 
+#include <concepts>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -168,10 +169,13 @@ public:
 		return *this;
 	}
 
+	/// <summary>
+	/// Releases the resource and holds a null one; the deleter runs for the null one only when update() fills it.
+	/// </summary>
 	constexpr void reset()
 	{
 		_check_deleter();
-		_resource = _create_resource(nullptr, _ResourceDeleter(_deleter), _ExceptionCallback(_exception_callback));
+		_resource = _create_resource(nullptr, _ResourceDeleter(_deleter), _ExceptionCallback(_exception_callback), true);
 	}
 
 	constexpr void retrieve(const const_accessor& access) const
@@ -266,14 +270,14 @@ public:
 
 protected:
 	template <typename _FwdType>
-	[[nodiscard]] constexpr std::shared_ptr<_Resource> _create_resource(_FwdType&& resource, _ResourceDeleter&& deleter, _ExceptionCallback&& exception_callback)
+	[[nodiscard]] constexpr std::shared_ptr<_Resource> _create_resource(_FwdType&& resource, _ResourceDeleter&& deleter, _ExceptionCallback&& exception_callback, bool skip_null = false)
 	{
 		return std::shared_ptr<_Resource>(
-			new _Resource(std::forward<_FwdType>(resource)), [stored_deleter = std::move(deleter), stored_callback = std::forward<_ExceptionCallback>(exception_callback)](_Resource* resource_pointer)
+			new _Resource(std::forward<_FwdType>(resource)), [stored_deleter = std::move(deleter), stored_callback = std::forward<_ExceptionCallback>(exception_callback), skip_null](_Resource* resource_pointer)
 			{
 				try
 				{
-					if (_is_deleter_set(stored_deleter))
+					if (_is_deleter_set(stored_deleter) && !(skip_null && _is_null(*resource_pointer)))
 						stored_deleter(*resource_pointer);
 				}
 				catch (const std::exception& ex)
@@ -308,6 +312,21 @@ protected:
 		else
 		{
 			return true;
+		}
+	}
+
+	[[nodiscard]] static constexpr bool _is_null(const _Resource& resource)
+	{
+		if constexpr (requires { { resource == nullptr } -> std::convertible_to<bool>; })
+		{
+			if (resource == nullptr)
+				return true;
+
+			return false;
+		}
+		else
+		{
+			return false;
 		}
 	}
 

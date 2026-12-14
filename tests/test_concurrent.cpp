@@ -3,12 +3,16 @@
 #include "janecekvit/utility/container.h"
 #include "janecekvit/utility/finally.h"
 
+#include <chrono>
 #include <fstream>
 #include <future>
 #include <gtest/gtest.h>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 using namespace janecekvit;
 using namespace janecekvit::synchronization;
@@ -42,6 +46,23 @@ constexpr size_t iteration_count = 500000;
 
 	return container;
 }
+
+struct release_probe
+{
+	release_probe() = default;
+	release_probe(const release_probe&) = delete;
+	release_probe(release_probe&&) = delete;
+	release_probe& operator=(const release_probe&) = delete;
+	release_probe& operator=(release_probe&&) = delete;
+
+	~release_probe()
+	{
+		if (released != nullptr)
+			released->set_value();
+	}
+
+	std::promise<void>* released = nullptr;
+};
 } // namespace
 
 class test_concurrent : public ::testing::Test
@@ -673,6 +694,56 @@ TEST_F(test_concurrent, TestContainerCopy)
 
 		ASSERT_EQ(scope->at(15), original_value);
 	}
+}
+
+TEST_F(test_concurrent, CopySharesResourceAndMutex)
+{
+	auto original = concurrent::vector<int>();
+	auto copy = original;
+	copy.exclusive()->emplace_back(1);
+
+	ASSERT_EQ(original.concurrent().size(), size_t{ 1 });
+	ASSERT_EQ(original.get_mutex(), copy.get_mutex());
+}
+
+TEST_F(test_concurrent, SetReachesEveryCopy)
+{
+	auto original = concurrent::vector<int>();
+	auto copy = original;
+	original.exclusive().set(std::vector<int>{ 1, 2, 3 });
+
+	ASSERT_EQ(copy.concurrent().size(), size_t{ 3 });
+}
+
+TEST_F(test_concurrent, DestroyingCopyDoesNotWaitForHolderOfOriginal)
+{
+	concurrent::resource_owner_debug<std::vector<int>> owner;
+	auto scope = owner.exclusive();
+	{
+		[[maybe_unused]] auto copy = owner;
+	}
+
+	scope->emplace_back(1);
+	ASSERT_EQ(scope.size(), size_t{ 1 });
+}
+
+TEST_F(test_concurrent, LastOwnerWaitsForHolderBeforeReleasingResource)
+{
+	std::promise<void> released;
+	auto released_future = released.get_future();
+	std::future<void> destroyed;
+	auto owner = std::make_unique<concurrent::resource_owner_debug<release_probe>>();
+	auto scope = owner->exclusive();
+	scope->released = &released;
+
+	destroyed = std::async(std::launch::async, [last_owner = std::move(owner)]() mutable
+		{
+			last_owner.reset();
+		});
+
+	ASSERT_EQ(released_future.wait_for(std::chrono::milliseconds(50)), std::future_status::timeout);
+	scope.unlock();
+	ASSERT_EQ(released_future.wait_for(std::chrono::seconds(10)), std::future_status::ready);
 }
 
 TEST_F(test_concurrent, TestDebugLocksInformation)

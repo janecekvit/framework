@@ -122,6 +122,44 @@ TEST_F(test_resource_wrapper, TestReset)
 	ASSERT_EQ(nullptr, released_pointer);
 }
 
+TEST_F(test_resource_wrapper, ResetRunsDeleterOnlyForHeldResource)
+{
+	int deleter_calls = 0;
+	{
+		auto wrapper = storage::resource_wrapper<int*>(new int(5), [&deleter_calls](int*& pointer)
+			{
+				delete pointer;
+				pointer = nullptr;
+				++deleter_calls;
+			});
+
+		wrapper.reset();
+	}
+
+	ASSERT_EQ(deleter_calls, 1);
+}
+
+TEST_F(test_resource_wrapper, ResourceFilledAfterResetIsReleased)
+{
+	int deleter_calls = 0;
+	{
+		auto wrapper = storage::resource_wrapper<int*>(new int(5), [&deleter_calls](int*& pointer)
+			{
+				delete pointer;
+				pointer = nullptr;
+				++deleter_calls;
+			});
+
+		wrapper.reset();
+		wrapper.update([](int*& pointer)
+			{
+				pointer = new int(7);
+			});
+	}
+
+	ASSERT_EQ(deleter_calls, 2);
+}
+
 TEST_F(test_resource_wrapper, TestRetrieve)
 {
 	auto wrapper = storage::resource_wrapper<std::list<int>>(std::list<int>{ 1, 2 }, [](std::list<int>& list)
@@ -312,7 +350,7 @@ TEST_F(test_resource_wrapper, TestMoveKeepsExceptionCallback)
 		ASSERT_EQ(1, callback_calls);
 	}
 
-	ASSERT_EQ(2, callback_calls);
+	ASSERT_EQ(1, callback_calls);
 }
 
 TEST_F(test_resource_wrapper, TestDeleterNonStdException)
