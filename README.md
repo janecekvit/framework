@@ -158,7 +158,7 @@ The `throw_exception` template class simplifies throwing exceptions with formatt
 
 - **Custom exception class**: Extends std::exception for more informative error handling.
 - **Formatted error messages**: Supports formatting error messages using std::format and std::vformat. The text is a format string only when arguments follow it; a text without arguments is kept as written, braces included.
-- **Unicode Support**: Handles both narrow and wide string formats for error messages. A wide message is stored in `what()` as UTF-8, whatever the locale.
+- **Wide text**: `exception` takes narrow formats only. `wide_exception` derives from it, takes a wide format and keeps the wide text in `wide_error()`.
 
 ```cpp
 #include "janecekvit/exception/exception.h"
@@ -190,6 +190,26 @@ catch (const std::exception& ex)
 }
 #endif
 ```
+\
+Using `wide_exception` for wide text
+```cpp
+#include "janecekvit/exception/exception.h"
+#include <iostream>
+
+using namespace janecekvit;
+
+try
+{
+	throw exception::wide_exception(L"Cannot open {}", std::make_tuple(std::wstring(L"report.txt")));
+}
+catch (const exception::wide_exception& ex)
+{
+	std::wcerr << ex.wide_error() << std::endl;
+}
+```
+
+`wide_error()` holds the same location and thread as `what()`, followed by the text exactly as it was thrown. A `wide_exception` is an `exception`, so `catch (const exception::exception&)` and `what()` work for it as well: `what()` holds the text encoded as UTF-8, whatever the locale. `throw_exception` with a wide format throws a `wide_exception`.
+
 \
 Using `throw_exception` helper
 ```cpp
