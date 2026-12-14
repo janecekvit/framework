@@ -242,6 +242,13 @@ TEST_F(test_exception, WideErrorKeepsTextLocaleCannotConvert)
 }
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
+TEST_F(test_exception, ExceptionReportsFormatFailureInWhat)
+{
+	const exception::exception thrown("{}");
+
+	ASSERT_NE(std::string_view(thrown.what()).find("Unexpected exception: "), std::string_view::npos);
+}
+
 TEST_F(test_exception, WideExceptionReportsFormatFailureInBothTexts)
 {
 	const exception::wide_exception thrown(L"{}");

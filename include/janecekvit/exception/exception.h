@@ -35,7 +35,7 @@ public:
 		, _location(std::move(location))
 		, _thread(std::move(thread))
 	{
-		_inner_processing(std::forward<_Fmt>(format), std::move(arguments));
+		_inner_processing(_format(std::forward<_Fmt>(format), std::move(arguments)));
 	}
 
 	template <janecekvit::constraints::format_string_view _Fmt, class... _Args>
@@ -51,7 +51,7 @@ public:
 		, _location(std::move(location))
 		, _thread(std::move(thread))
 	{
-		_inner_processing(std::forward<_Fmt>(message));
+		_inner_processing(std::string(std::string_view(message)));
 	}
 #endif
 
@@ -91,13 +91,11 @@ private:
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 	template <janecekvit::constraints::format_string_view _Fmt, class... _Args>
-	void _inner_processing(_Fmt&& format, std::tuple<_Args...>&& arguments)
+	static std::string _format(_Fmt&& format, std::tuple<_Args...>&& arguments)
 	{
-		_error = _format_source_location();
-		_error += _format_thread();
 		try
 		{
-			_error += std::apply([&format](auto&&... format_arguments)
+			return std::apply([&format](auto&&... format_arguments)
 				{
 					return std::vformat(format, std::make_format_args(format_arguments...));
 				},
@@ -105,19 +103,17 @@ private:
 		}
 		catch (const std::exception& format_error)
 		{
-			_error += "Unexpected exception: ";
-			_error += format_error.what();
+			return "Unexpected exception: " + std::string(format_error.what());
 		}
 	}
-#else
-	template <janecekvit::constraints::format_string_view _Fmt>
-	void _inner_processing(_Fmt&& message)
+#endif
+
+	void _inner_processing(const std::string& message)
 	{
 		_error = _format_source_location();
 		_error += _format_thread();
 		_error += message;
 	}
-#endif
 
 private:
 	std::string _format_source_location() const
@@ -187,7 +183,7 @@ public:
 
 private:
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
-	template <class _Fmt, class... _Args>
+	template <janecekvit::constraints::format_wstring_view _Fmt, class... _Args>
 	static std::wstring _format(_Fmt&& format, std::tuple<_Args...>&& arguments)
 	{
 		try
