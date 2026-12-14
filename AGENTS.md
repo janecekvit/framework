@@ -120,6 +120,7 @@ out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1
   ```
 
   Repeat with `-std=c++23`.
+- CI runs the tests with GCC 14 (C++23 Debug) under AddressSanitizer with UndefinedBehaviorSanitizer (`-DENABLE_SANITIZERS=ON`) and under ThreadSanitizer (`-DENABLE_THREAD_SANITIZER=ON`); both options are for Linux and macOS. A report fails the test. Under WSL build and run the ThreadSanitizer variant through `setarch -R`, or it stops with `unexpected memory mapping`.
 - Format only changed lines. `git-clang-format` is a Python script; on Windows its `python3` shebang hits the Microsoft Store alias, so call it through Python:
 
   ```bash

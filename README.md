@@ -855,7 +855,7 @@ lock_tracking_runtime::disable_tracking();
 lock_tracking_runtime::clear_logging_callback();
 ```
 
-The callback runs on the locking thread, under the lock it reports, so it must not lock the same owner. Locks that the callback takes on other tracked owners are not reported, so it may write into a `concurrent::` container or a `tracing::trace`.
+The callback runs on the locking thread, under the lock it reports, so it must not lock the same owner. Locks that the callback takes on other tracked owners are not reported, so it may write into a `concurrent::` container or a `tracing::trace`. `set_logging_callback` and `clear_logging_callback` wait for a running callback to return; a lock acquired meanwhile does not wait for them and is not reported.
 
 #### Mirrored Resource Owner
 The header `janecekvit/synchronization/mirrored.h` provides `mirrored::resource_owner<T>`, an owner for read-mostly data that keeps two mirrored instances of `T` (the left-right algorithm of Ramalhete and Correia). Readers never wait and write no shared memory; a writer applies every change to both instances, so a write neither copies `T` nor allocates.

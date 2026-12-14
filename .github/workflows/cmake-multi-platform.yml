@@ -8,7 +8,7 @@ on:
 
 jobs:
   build:
-    name: ${{ matrix.os }} - ${{ matrix.compiler }} - C++${{ matrix.cxx_standard }}${{ matrix.osx_deployment_target && format(' - macOS {0}', matrix.osx_deployment_target) || '' }}
+    name: ${{ matrix.os }} - ${{ matrix.compiler }} - C++${{ matrix.cxx_standard }}${{ matrix.osx_deployment_target && format(' - macOS {0}', matrix.osx_deployment_target) || '' }}${{ matrix.sanitizer && format(' - {0} sanitizer', matrix.sanitizer) || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -42,6 +42,30 @@ jobs:
             cc: gcc-14
             cxx: g++-14
             cxx_standard: "23"
+
+          # Ubuntu GCC - C++23 Debug with AddressSanitizer and UndefinedBehaviorSanitizer
+          - os: ubuntu-latest
+            compiler: gcc
+            cmake_generator: "Unix Makefiles"
+            cc: gcc-14
+            cxx: g++-14
+            cxx_standard: "23"
+            build_type: Debug
+            sanitizer: address
+            test_timeout: 120
+            sanitizer_option: ENABLE_SANITIZERS
+
+          # Ubuntu GCC - C++23 Debug with ThreadSanitizer
+          - os: ubuntu-latest
+            compiler: gcc
+            cmake_generator: "Unix Makefiles"
+            cc: gcc-14
+            cxx: g++-14
+            cxx_standard: "23"
+            build_type: Debug
+            sanitizer: thread
+            test_timeout: 120
+            sanitizer_option: ENABLE_THREAD_SANITIZER
 
           # Ubuntu Clang - C++20
           - os: ubuntu-latest
@@ -101,6 +125,10 @@ jobs:
         echo "CC=${{ matrix.cc }}" | Out-File -FilePath $env:GITHUB_ENV -Append
         echo "CXX=${{ matrix.cxx }}" | Out-File -FilePath $env:GITHUB_ENV -Append
 
+    - name: Lower address randomization for ThreadSanitizer (Ubuntu)
+      if: matrix.sanitizer == 'thread'
+      run: sudo sysctl vm.mmap_rnd_bits=28
+
     - name: Configure CMake
       shell: pwsh
       run: |
@@ -109,21 +137,27 @@ jobs:
           $deploymentTargetArg = "-DCMAKE_OSX_DEPLOYMENT_TARGET=${{ matrix.osx_deployment_target }}"
         }
 
+        $sanitizerArg = ""
+        if ("${{ matrix.sanitizer_option }}" -ne "") {
+          $sanitizerArg = "-D${{ matrix.sanitizer_option }}=ON"
+        }
+
         cmake -S . -B build `
           -G "${{ matrix.cmake_generator }}" `
-          -DCMAKE_BUILD_TYPE=Release `
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type || 'Release' }} `
           -DCMAKE_CXX_STANDARD=${{ matrix.cxx_standard }} `
-          $deploymentTargetArg
+          $deploymentTargetArg `
+          $sanitizerArg
 
     - name: Build
       shell: pwsh
       run: |
-        cmake --build build --config Release --parallel
+        cmake --build build --config ${{ matrix.build_type || 'Release' }} --parallel
 
     - name: Test
       shell: pwsh
       run: |
-        ctest --test-dir build --build-config Release --output-on-failure --parallel --timeout 30
+        ctest --test-dir build --build-config ${{ matrix.build_type || 'Release' }} --output-on-failure --parallel --timeout ${{ matrix.test_timeout || 30 }}
 
     - name: Check consumer usage
       shell: pwsh
@@ -149,7 +183,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: test-results-${{ matrix.os }}-${{ matrix.compiler }}-cpp${{ matrix.cxx_standard }}${{ matrix.osx_deployment_target && format('-macos{0}', matrix.osx_deployment_target) || '' }}
+        name: test-results-${{ matrix.os }}-${{ matrix.compiler }}-cpp${{ matrix.cxx_standard }}${{ matrix.osx_deployment_target && format('-macos{0}', matrix.osx_deployment_target) || '' }}${{ matrix.sanitizer && format('-{0}', matrix.sanitizer) || '' }}
         path: |
           build/Testing/
           build/**/test-results.xml
