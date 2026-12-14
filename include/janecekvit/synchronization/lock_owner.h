@@ -2,7 +2,8 @@
 Copyright (c) 2025 Vit Janecek. All rights reserved.
 
 lock_owner.h
-Purpose:	header file contains lock ownership tracking for concurrent containers
+Purpose:	header file contains lock ownership tracking for concurrent containers.
+			A copy of a lock owner shares the mutex with the original.
 
 @author:  Vit Janecek
 @mailto:  <mailto:janecekvit@outlook.com>
@@ -640,7 +641,6 @@ private:
 
 /// <summary>
 /// Owner of a mutex that hands out exclusive and concurrent lock holders and records their acquisitions as _Policy decides.
-/// A copy shares the mutex with the original.
 /// </summary>
 template <is_supported_mutex _Type, lock_tracking_policy _Policy>
 class [[nodiscard]] lock_owner_base : public std::conditional_t<_Policy::is_compile_time && !_Policy::should_track(), std::monostate, owner_lock_details<_Type>>

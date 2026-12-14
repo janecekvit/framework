@@ -695,7 +695,7 @@ This header file, `janecekvit/storage/resource_wrapper.h` provides a way to mana
 - **RAII Pattern Implementation**: The template wraps resources and ensures they are properly released using a custom deleter when the wrapper goes out of scope.
 - **Custom Deleters**: Allows specifying custom deleter functions to manage resources that require special cleanup procedures.
 - **Exception Handling in Destructors**: Optionally allows handling exceptions in destructors via a custom exception callback, while being cautious of the risks involved.
-- **`reset()`**: Releases the resource at once and holds a null one instead. The deleter does not run for that null resource, unless `update()` fills it.
+- **Null resource**: As with `std::unique_ptr`, the deleter never runs for a resource that compares equal to `nullptr`: neither for one passed in, such as the result of a failed `fopen`, nor for the one `reset()` leaves behind.
 
 ```cpp
 #include "janecekvit/storage/resource_wrapper.h"

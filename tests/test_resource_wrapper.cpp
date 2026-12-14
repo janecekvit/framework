@@ -122,6 +122,19 @@ TEST_F(test_resource_wrapper, TestReset)
 	ASSERT_EQ(nullptr, released_pointer);
 }
 
+TEST_F(test_resource_wrapper, DeleterIsNotCalledForNullResource)
+{
+	int deleter_calls = 0;
+	{
+		auto wrapper = storage::resource_wrapper<int*>(nullptr, [&deleter_calls](int*&)
+			{
+				++deleter_calls;
+			});
+	}
+
+	ASSERT_EQ(deleter_calls, 0);
+}
+
 TEST_F(test_resource_wrapper, ResetRunsDeleterOnlyForHeldResource)
 {
 	int deleter_calls = 0;

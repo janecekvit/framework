@@ -169,13 +169,10 @@ public:
 		return *this;
 	}
 
-	/// <summary>
-	/// Releases the resource and holds a null one; the deleter runs for the null one only when update() fills it.
-	/// </summary>
 	constexpr void reset()
 	{
 		_check_deleter();
-		_resource = _create_resource(nullptr, _ResourceDeleter(_deleter), _ExceptionCallback(_exception_callback), true);
+		_resource = _create_resource(nullptr, _ResourceDeleter(_deleter), _ExceptionCallback(_exception_callback));
 	}
 
 	constexpr void retrieve(const const_accessor& access) const
@@ -270,14 +267,14 @@ public:
 
 protected:
 	template <typename _FwdType>
-	[[nodiscard]] constexpr std::shared_ptr<_Resource> _create_resource(_FwdType&& resource, _ResourceDeleter&& deleter, _ExceptionCallback&& exception_callback, bool skip_null = false)
+	[[nodiscard]] constexpr std::shared_ptr<_Resource> _create_resource(_FwdType&& resource, _ResourceDeleter&& deleter, _ExceptionCallback&& exception_callback)
 	{
 		return std::shared_ptr<_Resource>(
-			new _Resource(std::forward<_FwdType>(resource)), [stored_deleter = std::move(deleter), stored_callback = std::forward<_ExceptionCallback>(exception_callback), skip_null](_Resource* resource_pointer)
+			new _Resource(std::forward<_FwdType>(resource)), [stored_deleter = std::move(deleter), stored_callback = std::forward<_ExceptionCallback>(exception_callback)](_Resource* resource_pointer)
 			{
 				try
 				{
-					if (_is_deleter_set(stored_deleter) && !(skip_null && _is_null(*resource_pointer)))
+					if (_is_deleter_set(stored_deleter) && !_is_null(*resource_pointer))
 						stored_deleter(*resource_pointer);
 				}
 				catch (const std::exception& ex)
