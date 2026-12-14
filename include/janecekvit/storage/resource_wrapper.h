@@ -300,7 +300,6 @@ protected:
 	{
 		if constexpr (std::is_constructible_v<bool, const _ResourceDeleter&>)
 		{
-			// A plain condition: GCC rejects any other bool conversion of a captureless lambda under -Waddress.
 			if (deleter)
 				return true;
 

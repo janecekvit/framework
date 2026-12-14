@@ -231,7 +231,6 @@ private:
 		if (!(rel_time > rel_time.zero()))
 			return now;
 
-		// Compared in floating point, which cannot overflow; the margin of one second absorbs its rounding.
 		const auto remaining = std::chrono::duration_cast<float_seconds>(clock_type::time_point::max() - now);
 		if (!(std::chrono::duration_cast<float_seconds>(rel_time) < remaining - float_seconds(1)))
 			return clock_type::time_point::max();
