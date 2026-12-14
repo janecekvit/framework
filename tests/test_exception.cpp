@@ -6,7 +6,9 @@
 #include <source_location>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <type_traits>
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 #include <format>
@@ -40,6 +42,13 @@ std::string format_location(const std::source_location& location, const std::thr
 	stream << "File: " << file_name << "(" << line << ":" << column << ") '" << function_name << "'. Thread: " << thread_text << ". " << suffix;
 	return stream.str();
 #endif
+}
+
+std::wstring wide_text_after_file_name(const exception::exception& thrown)
+{
+	const std::string_view whole = thrown.what();
+	const std::string_view after_file_name = whole.substr(std::string_view("File: ").size() + std::string_view(thrown.source_location().file_name()).size());
+	return std::wstring(after_file_name.begin(), after_file_name.end());
 }
 } // namespace
 
@@ -137,7 +146,7 @@ TEST_F(test_exception, TestWideTextException)
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 	try
 	{
-		throw exception::exception(L"Ano: {}, Ne: {}.", std::make_tuple(true, false));
+		throw exception::wide_exception(L"Ano: {}, Ne: {}.", std::make_tuple(true, false));
 	}
 	catch (const exception::exception& thrown)
 	{
@@ -147,7 +156,7 @@ TEST_F(test_exception, TestWideTextException)
 
 	try
 	{
-		throw exception::exception(std::source_location::current(), std::this_thread::get_id(), L"Ano: {}, Ne: {}.", true, false);
+		throw exception::wide_exception(std::source_location::current(), std::this_thread::get_id(), L"Ano: {}, Ne: {}.", true, false);
 	}
 	catch (const exception::exception& thrown)
 	{
@@ -157,7 +166,7 @@ TEST_F(test_exception, TestWideTextException)
 #else
 	try
 	{
-		throw exception::exception(L"Ano: true, Ne: false.");
+		throw exception::wide_exception(L"Ano: true, Ne: false.");
 	}
 	catch (const exception::exception& thrown)
 	{
@@ -167,7 +176,7 @@ TEST_F(test_exception, TestWideTextException)
 
 	try
 	{
-		throw exception::exception(L"Ano: true, Ne: false.", std::source_location::current(), std::this_thread::get_id());
+		throw exception::wide_exception(L"Ano: true, Ne: false.", std::source_location::current(), std::this_thread::get_id());
 	}
 	catch (const exception::exception& thrown)
 	{
@@ -215,5 +224,60 @@ TEST_F(test_exception, TestWideTextException)
 #else
 	ASSERT_THROW(exception::throw_exception(L"Ano: true, Ne: false."), std::exception);
 #endif
+}
+
+TEST_F(test_exception, WideErrorHasLocationAndThreadOfWhatBeforeText)
+{
+	const exception::wide_exception thrown(L"Ano: true, Ne: false.");
+
+	ASSERT_TRUE(thrown.wide_error().starts_with(L"File: "));
+	ASSERT_TRUE(thrown.wide_error().ends_with(wide_text_after_file_name(thrown)));
+}
+
+TEST_F(test_exception, WideErrorKeepsTextLocaleCannotConvert)
+{
+	const exception::wide_exception thrown(L"p\u0159\u010dloha \u4e2d.txt");
+
+	ASSERT_TRUE(thrown.wide_error().ends_with(L"p\u0159\u010dloha \u4e2d.txt"));
+}
+
+TEST_F(test_exception, WhatOfWideExceptionKeepsAsciiOfTextLocaleCannotConvert)
+{
+	const exception::wide_exception thrown(L"p\u0159\u010dloha \u4e2d.txt");
+
+	ASSERT_TRUE(std::string_view(thrown.what()).ends_with("p??loha ?.txt"));
+}
+
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
+TEST_F(test_exception, WideExceptionReportsFormatFailureInBothTexts)
+{
+	const exception::wide_exception thrown(L"{}");
+
+	ASSERT_NE(thrown.wide_error().find(L"Unexpected exception: "), std::wstring::npos);
+	ASSERT_NE(std::string_view(thrown.what()).find("Unexpected exception: "), std::string_view::npos);
+}
+#endif
+
+TEST_F(test_exception, ThrowExceptionWithWideFormatThrowsWideException)
+{
+	ASSERT_THROW(exception::throw_exception(L"Ano: true, Ne: false."), exception::wide_exception);
+}
+
+TEST_F(test_exception, ExceptionTakesNarrowFormatOnly)
+{
+	const bool takes_narrow_format = std::is_constructible_v<exception::exception, const char*>;
+	const bool takes_wide_format = std::is_constructible_v<exception::exception, const wchar_t*>;
+
+	ASSERT_TRUE(takes_narrow_format);
+	ASSERT_FALSE(takes_wide_format);
+}
+
+TEST_F(test_exception, WideExceptionTakesWideFormatOnly)
+{
+	const bool takes_wide_format = std::is_constructible_v<exception::wide_exception, const wchar_t*>;
+	const bool takes_narrow_format = std::is_constructible_v<exception::wide_exception, const char*>;
+
+	ASSERT_TRUE(takes_wide_format);
+	ASSERT_FALSE(takes_narrow_format);
 }
 } // namespace framework_tests
