@@ -10,9 +10,88 @@ using namespace janecekvit;
 
 namespace framework_tests
 {
+namespace
+{
+struct text_case
+{
+	std::wstring wide;
+	std::string utf8;
+};
+
+const text_case valid_text_cases[] = {
+	{ L"", "" },
+	{ L"plain", "plain" },
+	{ L"\u0159", "\xC5\x99" },
+	{ L"\u07ff\u0800", "\xDF\xBF\xE0\xA0\x80" },
+	{ L"\u4e2d", "\xE4\xB8\xAD" },
+	{ L"\ud7ff\ue000", "\xED\x9F\xBF\xEE\x80\x80" },
+	{ L"\U00010000", "\xF0\x90\x80\x80" },
+	{ L"\U0001F600", "\xF0\x9F\x98\x80" },
+	{ L"\U0010FFFF", "\xF4\x8F\xBF\xBF" },
+	{ std::wstring(L"a\0b", 3), std::string("a\0b", 3) },
+};
+
+const text_case malformed_wide_cases[] = {
+	{ std::wstring{ static_cast<wchar_t>(0xD83D), L'x' }, "\xEF\xBF\xBDx" },
+	{ std::wstring{ L'x', static_cast<wchar_t>(0xD83D) }, "x\xEF\xBF\xBD" },
+	{ std::wstring{ static_cast<wchar_t>(0xDE00) },		"\xEF\xBF\xBD"  },
+};
+
+const text_case malformed_utf8_cases[] = {
+	{ L"\ufffd",				   "\x80"				},
+	{ L"\ufffd",				   "\xC5"				},
+	{ L"\ufffdx",				  "\xC5x"			  },
+	{ L"\ufffd",				   "\xE4\xB8"			},
+	{ L"\ufffdx",				  "\xF0\x9F\x98x"	  },
+	{ L"\ufffd\ufffd",			   "\xC0\xAF"		  },
+	{ L"\ufffd\ufffd\ufffd",		 "\xE0\x80\xAF"		},
+	{ L"\ufffd\ufffd\ufffd",		 "\xED\xA0\x80"		},
+	{ L"\ufffd\ufffd\ufffd\ufffd", "\xF4\x90\x80\x80" },
+	{ L"\ufffd",				   "\xF5"				},
+	{ L"\ufffd",				   "\xFF"				},
+	{ L"p\ufffd\ufffdli\ufffd",	"p\xF8\xEDli\x9A"  },
+};
+} // namespace
+
 class test_conversions : public ::testing::Test
 {
 };
+
+class test_conversions_valid_text : public ::testing::TestWithParam<text_case>
+{
+};
+
+class test_conversions_malformed_wide : public ::testing::TestWithParam<text_case>
+{
+};
+
+class test_conversions_malformed_utf8 : public ::testing::TestWithParam<text_case>
+{
+};
+
+TEST_P(test_conversions_valid_text, ToStringEncodesUtf8)
+{
+	ASSERT_EQ(GetParam().utf8, utility::conversions::to_string(GetParam().wide));
+}
+
+TEST_P(test_conversions_valid_text, ToWstringDecodesUtf8)
+{
+	ASSERT_EQ(GetParam().wide, utility::conversions::to_wstring(GetParam().utf8));
+}
+
+TEST_P(test_conversions_malformed_wide, ToStringReplacesUnpairedSurrogate)
+{
+	ASSERT_EQ(GetParam().utf8, utility::conversions::to_string(GetParam().wide));
+}
+
+TEST_P(test_conversions_malformed_utf8, ToWstringReplacesMalformedSequence)
+{
+	ASSERT_EQ(GetParam().wide, utility::conversions::to_wstring(GetParam().utf8));
+}
+
+INSTANTIATE_TEST_SUITE_P(CodePoints, test_conversions_valid_text, ::testing::ValuesIn(valid_text_cases));
+INSTANTIATE_TEST_SUITE_P(Surrogates, test_conversions_malformed_wide, ::testing::ValuesIn(malformed_wide_cases));
+INSTANTIATE_TEST_SUITE_P(Sequences, test_conversions_malformed_utf8, ::testing::ValuesIn(malformed_utf8_cases));
 
 TEST_F(test_conversions, TestContainerToString)
 {
@@ -23,7 +102,13 @@ TEST_F(test_conversions, TestContainerToString)
 
 TEST_F(test_conversions, TestUnconvertibleWideStringReturnsEmpty)
 {
-	ASSERT_EQ("", utility::conversions::to_string(std::wstring(L"\u4e2d")));
+	ASSERT_EQ("", utility::conversions::to_locale_string(std::wstring(L"\u4e2d")));
+}
+
+TEST_F(test_conversions, LocaleConversionsKeepAscii)
+{
+	ASSERT_EQ("plain", utility::conversions::to_locale_string(L"plain"));
+	ASSERT_EQ(L"plain", utility::conversions::to_locale_wstring("plain"));
 }
 
 TEST_F(test_conversions, TestWideContainerToString)

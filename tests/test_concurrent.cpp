@@ -364,6 +364,17 @@ TEST_F(test_concurrent, TestSwapSemantics)
 		std::out_of_range);
 }
 
+TEST_F(test_concurrent, SwapOnUnlockedHolderThrows)
+{
+	auto container = prepare_testing_data();
+	std::map<int, int> other_container;
+
+	auto scope = container.exclusive();
+	scope.unlock();
+
+	ASSERT_THROW(scope.swap(other_container), std::system_error);
+}
+
 TEST_F(test_concurrent, TestMoveSemantics)
 {
 	auto container = prepare_testing_data();

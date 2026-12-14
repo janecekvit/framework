@@ -205,6 +205,14 @@ TEST_F(test_not_null_ptr, TestRawPtrNonOwningDeducesPointerType)
 	ASSERT_TRUE(deduced_raw_pointer);
 }
 
+TEST_F(test_not_null_ptr, RawPtrArrowReachesMember)
+{
+	std::list<int> stack_list{ 1, 2 };
+	memory::not_null_ptr<std::list<int>*> ptr(&stack_list, memory::non_owning);
+
+	ASSERT_EQ(ptr->size(), size_t{ 2 });
+}
+
 TEST_F(test_not_null_ptr, TestRawPtrOwningDeletesOnce)
 {
 	int destroyed = 0;

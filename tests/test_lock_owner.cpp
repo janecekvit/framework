@@ -187,6 +187,43 @@ TEST_F(test_lock_owner, TestExclusiveAccessDoubleUnlock)
 		std::system_error);
 }
 
+TEST_F(test_lock_owner, DoubleLockReportsResourceDeadlock)
+{
+	synchronization::lock_owner_debug<> owner;
+	auto lock = owner.exclusive();
+	std::error_code reported;
+
+	try
+	{
+		lock.lock();
+	}
+	catch (const std::system_error& error)
+	{
+		reported = error.code();
+	}
+
+	ASSERT_EQ(reported, std::errc::resource_deadlock_would_occur);
+}
+
+TEST_F(test_lock_owner, UnlockWithoutOwnershipReportsOperationNotPermitted)
+{
+	synchronization::lock_owner_debug<> owner;
+	auto lock = owner.exclusive();
+	lock.unlock();
+	std::error_code reported;
+
+	try
+	{
+		lock.unlock();
+	}
+	catch (const std::system_error& error)
+	{
+		reported = error.code();
+	}
+
+	ASSERT_EQ(reported, std::errc::operation_not_permitted);
+}
+
 TEST_F(test_lock_owner, TestConcurrentAccess)
 {
 	synchronization::lock_owner_debug<> owner;

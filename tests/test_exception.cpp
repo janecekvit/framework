@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <type_traits>
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
@@ -244,19 +245,66 @@ TEST_F(test_exception, WideErrorKeepsTextLocaleCannotConvert)
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 TEST_F(test_exception, ExceptionReportsFormatFailureInWhat)
 {
-	const exception::exception thrown("{}");
+	const exception::exception thrown("{} of {}", std::make_tuple(1));
 
 	ASSERT_NE(std::string_view(thrown.what()).find("Unexpected exception: "), std::string_view::npos);
 }
 
 TEST_F(test_exception, WideExceptionReportsFormatFailureInBothTexts)
 {
-	const exception::wide_exception thrown(L"{}");
+	const exception::wide_exception thrown(L"{} of {}", std::make_tuple(1));
 
 	ASSERT_NE(thrown.wide_error().find(L"Unexpected exception: "), std::wstring::npos);
 	ASSERT_NE(std::string_view(thrown.what()).find("Unexpected exception: "), std::string_view::npos);
 }
+
+TEST_F(test_exception, FormatFailureKeepsFormatText)
+{
+	const exception::exception thrown("Value {} of {", std::make_tuple(42));
+
+	ASSERT_NE(thrown.error().find("Value {} of {"), std::string::npos);
+}
+
+TEST_F(test_exception, WideFormatFailureKeepsFormatText)
+{
+	const exception::wide_exception thrown(L"Value {} of {", std::make_tuple(42));
+
+	ASSERT_NE(thrown.wide_error().find(L"Value {} of {"), std::wstring::npos);
+}
+
+TEST_F(test_exception, WideFormattedTextIsUtf8InWhat)
+{
+	const exception::wide_exception thrown(L"P\u0159\u00edli\u0161: {}", std::make_tuple(42));
+
+	const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "P\xC5\x99\xC3\xADli\xC5\xA1: 42");
+	ASSERT_STREQ(thrown.what(), expected.c_str());
+}
 #endif
+
+TEST_F(test_exception, TextWithoutArgumentsKeepsBraces)
+{
+	const exception::exception thrown("Device {3F2504E0-4F89} failed, payload {\"a\":1}");
+
+	const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Device {3F2504E0-4F89} failed, payload {\"a\":1}");
+	ASSERT_STREQ(thrown.what(), expected.c_str());
+}
+
+TEST_F(test_exception, WideTextWithoutArgumentsKeepsBraces)
+{
+	const exception::wide_exception thrown(L"Device {3F2504E0-4F89} failed");
+
+	ASSERT_TRUE(thrown.wide_error().ends_with(L"Device {3F2504E0-4F89} failed"));
+	const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Device {3F2504E0-4F89} failed");
+	ASSERT_STREQ(thrown.what(), expected.c_str());
+}
+
+TEST_F(test_exception, WideTextIsUtf8InWhat)
+{
+	const exception::wide_exception thrown(L"P\u0159\u00edli\u0161 dlouh\u00e1 cesta \u4e2d");
+
+	const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "P\xC5\x99\xC3\xADli\xC5\xA1 dlouh\xC3\xA1 cesta \xE4\xB8\xAD");
+	ASSERT_STREQ(thrown.what(), expected.c_str());
+}
 
 TEST_F(test_exception, ThrowExceptionWithWideFormatThrowsWideException)
 {

@@ -157,7 +157,7 @@ It extends the standard std::exception to include detailed error messages with `
 The `throw_exception` template class simplifies throwing exceptions with formatted messages.
 
 - **Custom exception class**: Extends std::exception for more informative error handling.
-- **Formatted error messages**: Supports formatting error messages using std::format and std::vformat.
+- **Formatted error messages**: Supports formatting error messages using std::format and std::vformat. The text is a format string only when arguments follow it; a text without arguments is kept as written, braces included.
 - **Wide text**: `exception` takes narrow formats only. `wide_exception` derives from it, takes a wide format and keeps the wide text in `wide_error()`.
 
 ```cpp
@@ -208,7 +208,7 @@ catch (const exception::wide_exception& ex)
 }
 ```
 
-`wide_error()` holds the same location and thread as `what()`, followed by the text exactly as it was thrown. A `wide_exception` is an `exception`, so `catch (const exception::exception&)` and `what()` work for it as well: `what()` holds the text converted by the current C locale. `throw_exception` with a wide format throws a `wide_exception`.
+`wide_error()` holds the same location and thread as `what()`, followed by the text exactly as it was thrown. A `wide_exception` is an `exception`, so `catch (const exception::exception&)` and `what()` work for it as well: `what()` holds the text encoded as UTF-8, whatever the locale. `throw_exception` with a wide format throws a `wide_exception`.
 
 \
 Using `throw_exception` helper
@@ -422,7 +422,7 @@ Small helpers over STL containers, tuples, hashes and strings, one header each:
 - **`janecekvit/utility/tuple.h`**: `utility::tuple::generate`, `utility::tuple::print` and `operator <<` for `std::tuple`. They stay in the nested `utility::tuple` namespace, so they do not meet `std::generate` and `std::print`, and the stream operator is opt-in.
 - **`janecekvit/utility/hash.h`**: `utility::hash_combine` combines hashes of multiple values.
 - **`janecekvit/utility/numeric.h`**: `utility::factorial` computes a factorial at compile time.
-- **`janecekvit/utility/conversions.h`**: `utility::conversions::to_string` and `utility::conversions::to_wstring` convert between narrow and wide strings and join containers. The nested namespace keeps them apart from `std::to_string` and `std::to_wstring`.
+- **`janecekvit/utility/conversions.h`**: `utility::conversions::to_string` and `utility::conversions::to_wstring` convert between wide text and UTF-8, whatever the locale, and join containers; text that is not valid becomes U+FFFD. `utility::conversions::to_locale_string` and `utility::conversions::to_locale_wstring` convert by the current C locale and return an empty string for text that locale cannot convert. The nested namespace keeps them apart from `std::to_string` and `std::to_wstring`.
 
 ```cpp
 #include "janecekvit/utility/container.h"
@@ -1189,7 +1189,7 @@ This header file, `janecekvit/tracing/trace.h`, provides level-filtered tracing 
 - **Scopes**: `trace.scope(level)` returns a `trace_scope` that converts to `false` when the level is off, so `if (auto scope = trace.scope(level))` skips a whole block. `scope.log` writes a line at once, as an event of its own, under the same argument rules as `trace.log`; what the block computed into a variable passes as it is, so the block needs no lambda. Every such event carries the time from the start of the scope to its `log` call as `duration()`: a scope started before an operation and logged after it measures the operation, and several lines of one scope time its steps. Text that belongs in one event is put together before the call. A scope is a small value that can be copied, also into another thread, and must not outlive its trace. An `extensions::extension_method` adds a reusable step: `scope | describe_request(request)`.
 - **Compile-time format check**: the format string of both `log` members is checked like `std::format`'s, against what the lazy arguments return; a wrong placeholder count or specification does not compile.
 - **Events**: each event carries its level, thread, `std::source_location` of the `log` call, `std::chrono::system_clock` time of the write, `duration()` (the time since its scope was started for a line of a scope, zero for a line of `trace.log`) and text, formatted on the calling thread. An exception thrown by a lazy argument or a formatter becomes the text of the line.
-- **Text type**: a trace takes format strings and text arguments of its own character type only. `tracing::trace<>` is the wide `tracing::trace<std::wstring>`, `tracing::trace<std::string>` the narrow one; text of the other width does not compile, so the caller converts it, in a lambda when the line may be off. The one text a trace converts itself is the `what()` of an exception caught in a wide trace: it goes through `utility::conversions::to_wstring`, which follows the current C locale and returns an empty string for text that locale cannot convert.
+- **Text type**: a trace takes format strings and text arguments of its own character type only. `tracing::trace<>` is the wide `tracing::trace<std::wstring>`, `tracing::trace<std::string>` the narrow one; text of the other width does not compile, so the caller converts it, in a lambda when the line may be off. The one text a trace converts itself is the `what()` of an exception caught in a wide trace: it goes through `utility::conversions::to_wstring`, which reads it as UTF-8 and puts U+FFFD in place of bytes that are not valid UTF-8.
 - **Consumers**: `get_next_trace`, `get_next_trace_wait` and `get_next_trace_wait_for` take the events in order; a derived class can override `_process` to handle them synchronously.
 
 ```cpp

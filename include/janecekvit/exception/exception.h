@@ -23,7 +23,7 @@ namespace janecekvit::exception
 {
 /// <summary>
 /// Exception whose what() starts with the source location and the thread it was created on.
-/// Its format and text are narrow; wide_exception takes wide ones.
+/// Its format and text are narrow, wide_exception takes wide ones; the text is a std::format string only when arguments follow it.
 /// </summary>
 class exception : public std::exception
 {
@@ -90,7 +90,14 @@ private:
 	friend class wide_exception;
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
+	template <janecekvit::constraints::format_string_view _Fmt>
+	static std::string _format(_Fmt&& text, std::tuple<>&&)
+	{
+		return std::string(std::string_view(text));
+	}
+
 	template <janecekvit::constraints::format_string_view _Fmt, class... _Args>
+		requires(sizeof...(_Args) > 0)
 	static std::string _format(_Fmt&& format, std::tuple<_Args...>&& arguments)
 	{
 		try
@@ -103,7 +110,7 @@ private:
 		}
 		catch (const std::exception& format_error)
 		{
-			return "Unexpected exception: " + std::string(format_error.what());
+			return "Unexpected exception: " + std::string(format_error.what()) + " Format: " + std::string(std::string_view(format));
 		}
 	}
 #endif
@@ -145,7 +152,7 @@ private:
 };
 
 /// <summary>
-/// Exception thrown with a wide format: wide_error() keeps the text exactly as given, what() holds it converted by the current C locale.
+/// Exception thrown with a wide format: wide_error() keeps the text exactly as given, what() holds it encoded as UTF-8.
 /// </summary>
 class wide_exception : public exception
 {
@@ -183,7 +190,14 @@ public:
 
 private:
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
+	template <janecekvit::constraints::format_wstring_view _Fmt>
+	static std::wstring _format(_Fmt&& text, std::tuple<>&&)
+	{
+		return std::wstring(std::wstring_view(text));
+	}
+
 	template <janecekvit::constraints::format_wstring_view _Fmt, class... _Args>
+		requires(sizeof...(_Args) > 0)
 	static std::wstring _format(_Fmt&& format, std::tuple<_Args...>&& arguments)
 	{
 		try
@@ -196,7 +210,7 @@ private:
 		}
 		catch (const std::exception& format_error)
 		{
-			return L"Unexpected exception: " + utility::conversions::to_wstring(format_error.what());
+			return L"Unexpected exception: " + utility::conversions::to_wstring(format_error.what()) + L" Format: " + std::wstring(std::wstring_view(format));
 		}
 	}
 #endif
