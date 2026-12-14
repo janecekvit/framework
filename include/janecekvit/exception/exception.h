@@ -3,7 +3,6 @@
 #include "janecekvit/constraints/constraints.h"
 #include "janecekvit/utility/conversions.h"
 
-#include <algorithm>
 #include <exception>
 #include <iostream>
 #include <memory>
@@ -150,8 +149,7 @@ private:
 };
 
 /// <summary>
-/// Exception thrown with a wide format: wide_error() keeps the text exactly as given, what() holds it in the current C locale.
-/// Where the locale cannot convert the text, what() keeps its ASCII characters and shows '?' for the others.
+/// Exception thrown with a wide format: wide_error() keeps the text exactly as given, what() holds it converted by the current C locale.
 /// </summary>
 class wide_exception : public exception
 {
@@ -161,7 +159,7 @@ public:
 	explicit wide_exception(_Fmt&& format, std::tuple<_Args...> arguments = {}, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
 		: exception(std::move(location), std::move(thread))
 	{
-		_append(_format(std::forward<_Fmt>(format), std::move(arguments)));
+		_inner_processing(_format(std::forward<_Fmt>(format), std::move(arguments)));
 	}
 
 	template <janecekvit::constraints::format_wstring_view _Fmt, class... _Args>
@@ -175,7 +173,7 @@ public:
 	explicit wide_exception(_Fmt&& message, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
 		: exception(std::move(location), std::move(thread))
 	{
-		_append(std::wstring(std::wstring_view(message)));
+		_inner_processing(std::wstring(std::wstring_view(message)));
 	}
 #endif
 
@@ -202,60 +200,16 @@ private:
 		}
 		catch (const std::exception& format_error)
 		{
-			return L"Unexpected exception: " + _widen(format_error.what());
+			return L"Unexpected exception: " + utility::conversions::to_wstring(format_error.what());
 		}
 	}
 #endif
 
-	void _append(const std::wstring& message)
+	void _inner_processing(const std::wstring& message)
 	{
-		_wide_error = _widen(_error);
+		_wide_error = utility::conversions::to_wstring(_error);
 		_wide_error += message;
-		_error += _narrow(message);
-	}
-
-	// All-ASCII text skips the locale conversion, which is slow; such text reads the same in every locale.
-	static std::string _narrow(const std::wstring& text)
-	{
-		std::string narrowed;
-		if (!std::ranges::all_of(text, _is_ascii<wchar_t>))
-			narrowed = utility::conversions::to_string(text);
-
-		if (narrowed.empty())
-			narrowed = _ascii_or_question_mark<std::string>(text);
-
-		return narrowed;
-	}
-
-	static std::wstring _widen(const std::string& text)
-	{
-		std::wstring widened;
-		if (!std::ranges::all_of(text, _is_ascii<char>))
-			widened = utility::conversions::to_wstring(text);
-
-		if (widened.empty())
-			widened = _ascii_or_question_mark<std::wstring>(text);
-
-		return widened;
-	}
-
-	template <class _Target, class _Source>
-	static _Target _ascii_or_question_mark(const _Source& text)
-	{
-		using target_char = typename _Target::value_type;
-
-		_Target kept;
-		kept.reserve(text.size());
-		for (const auto character : text)
-			kept += _is_ascii(character) ? static_cast<target_char>(character) : target_char{ '?' };
-
-		return kept;
-	}
-
-	template <class _Char>
-	static constexpr bool _is_ascii(_Char character) noexcept
-	{
-		return static_cast<std::make_unsigned_t<_Char>>(character) < 0x80;
+		_error += utility::conversions::to_string(message);
 	}
 
 	std::wstring _wide_error;

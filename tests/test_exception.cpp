@@ -241,13 +241,6 @@ TEST_F(test_exception, WideErrorKeepsTextLocaleCannotConvert)
 	ASSERT_TRUE(thrown.wide_error().ends_with(L"p\u0159\u010dloha \u4e2d.txt"));
 }
 
-TEST_F(test_exception, WhatOfWideExceptionKeepsAsciiOfTextLocaleCannotConvert)
-{
-	const exception::wide_exception thrown(L"p\u0159\u010dloha \u4e2d.txt");
-
-	ASSERT_TRUE(std::string_view(thrown.what()).ends_with("p??loha ?.txt"));
-}
-
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 TEST_F(test_exception, WideExceptionReportsFormatFailureInBothTexts)
 {

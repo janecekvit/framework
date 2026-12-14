@@ -208,7 +208,7 @@ catch (const exception::wide_exception& ex)
 }
 ```
 
-`wide_error()` holds the same location and thread as `what()`, followed by the text exactly as it was thrown. A `wide_exception` is an `exception`, so `catch (const exception::exception&)` and `what()` work for it as well: `what()` holds the text converted in the current C locale, and where the locale cannot convert it, the ASCII characters stay and every other character becomes `?`. `throw_exception` with a wide format throws a `wide_exception`.
+`wide_error()` holds the same location and thread as `what()`, followed by the text exactly as it was thrown. A `wide_exception` is an `exception`, so `catch (const exception::exception&)` and `what()` work for it as well: `what()` holds the text converted by the current C locale. `throw_exception` with a wide format throws a `wide_exception`.
 
 \
 Using `throw_exception` helper
