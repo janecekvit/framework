@@ -108,8 +108,8 @@ private:
 		running = true;
 		try
 		{
-			std::shared_lock lock(_logging_callback_mutex());
-			if (_logging_callback())
+			std::shared_lock lock(_logging_callback_mutex(), std::try_to_lock);
+			if (lock && _logging_callback())
 			{
 				_logging_callback()(lock_info, mutex_ptr);
 			}
