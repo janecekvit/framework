@@ -109,7 +109,7 @@ Every public header lives under `include/janecekvit/<area>/<name>.h` and declare
 | `janecekvit/tracing/` | `janecekvit::tracing` | `trace.h` |
 | `janecekvit/utility/` | `janecekvit::utility` | `container.h`, `conversions.h`, `finally.h`, `hash.h`, `lazy.h`, `property.h`, `tuple.h` |
 
-A nested namespace is kept only where its names would otherwise meet a standard name: `synchronization::concurrent` (containers named `map`, `vector`, ...) and `synchronization::mirrored` (a second `resource_owner`), `thread::async` (`create` next to `std::async`), `utility::tuple` (`generate`, `print` and `operator <<` for `std::tuple`) and `utility::conversions` (`to_string`, `to_wstring`).
+A nested namespace is kept only where its names would otherwise meet a standard name: `synchronization::concurrent` (containers named `map`, `vector`, ...) and `synchronization::mirrored` (a second `resource_owner`), `thread::async` (`task`, `sync_wait` and `when_all`, the names of `std::execution` in C++26), `utility::tuple` (`generate`, `print` and `operator <<` for `std::tuple`) and `utility::conversions` (`to_string`, `to_wstring`).
 
 ## Migrating from 1.x
 
@@ -1131,9 +1131,24 @@ t.join();
 ### Multi-threaded Extensions
 
 #### Async
-This header file, `janecekvit/thread/async.h` provides a utility for creating asynchronous tasks using the C++ Standard Library's `std::async` function. 
+This header file, `janecekvit/thread/async.h` provides coroutine tasks in the style of `async` and `await`. A function that returns `async::task<T>` reads from top to bottom: `co_await` suspends it without blocking a thread and `co_return` hands the result to whoever awaits it.
 
-It simplifies the creation of asynchronous tasks and returns a `std::future` object representing the result of the task.
+- **`task<T>`**: Lazy and move-only. Calling the function only creates the task; it starts to run when it is awaited with `co_await` or passed to `sync_wait`, `start` or `when_all`. An exception that leaves the task is rethrown where the task is awaited.
+- **`sync_wait(task)`**: Runs the task and blocks the calling thread until it finishes. It is the way out of coroutines into ordinary code, such as `main` or a test.
+- **`start(task)`**: Starts the task on the calling thread, which runs it up to its first suspension, and returns a `std::future` of the result. The destructor of that future does not wait, so a task whose future is discarded keeps running on its own.
+- **`when_all(tasks...)`** and **`when_all(std::vector<task<T>>)`**: Start every task and finish when all of them have finished. The results come back in the order of the arguments, as a `std::tuple` (`std::monostate` for a `task<>`) or as a `std::vector`; a vector of `task<>` gives a `task<>`. The first exception in that order is rethrown once the remaining tasks have finished.
+- **`run_on(pool, function)`** and **`co_await pool.schedule()`**: Move the work to a `sync_thread_pool`. A task runs on the thread that started it until it awaits something that changes the thread, and then continues on the thread that finished the awaited operation.
+
+| C# | `janecekvit::thread::async` |
+| --- | --- |
+| `async Task<int> F()` | `async::task<int> f()` with `co_return` |
+| `await x` | `co_await x` |
+| `Task.Run(fn)` | `async::run_on(pool, fn)` or `co_await pool.schedule()` |
+| `task.GetAwaiter().GetResult()` | `async::sync_wait(std::move(task))` |
+| `Task.WhenAll(a, b)` | `co_await async::when_all(a(), b())` |
+| a `Task` that is already running | `async::start(std::move(task))` |
+| `CancellationToken` | a `std::stop_token` parameter that the task checks itself |
+| `ConfigureAwait(false)` | always |
 
 ```cpp
 #include "janecekvit/thread/async.h"
@@ -1141,15 +1156,32 @@ It simplifies the creation of asynchronous tasks and returns a `std::future` obj
 
 using namespace janecekvit::thread;
 
-auto future = async::create([](int a, int b)
-	{
-		return a + b;
-	},
-	3, 4);
+async::task<int> square(sync_thread_pool& pool, int value)
+{
+	co_await pool.schedule();
+	co_return value * value;
+}
 
-int result = future.get(); // Wait for the task to complete and get the result
-std::cout << "Task result: " << result << std::endl;
+async::task<int> sum_of_squares(sync_thread_pool& pool)
+{
+	auto [first, second] = co_await async::when_all(square(pool, 3), square(pool, 4));
+	co_return first + second;
+}
+
+sync_thread_pool pool(4);
+int result = async::sync_wait(sum_of_squares(pool));
+std::cout << "Task result: " << result << std::endl; // 25
 ```
+
+Rules that the compiler does not check:
+
+- **No lock across `co_await`**: The coroutine may continue on another thread, and a mutex has to be unlocked by the thread that locked it. Release a holder of `concurrent::resource_owner` (`exclusive()`, `concurrent()`) and every `std::lock_guard` before the next `co_await`.
+- **References and captures**: A task keeps a reference parameter as a reference. That is safe when the task is awaited in the expression that creates it (`co_await load(name)`) and dangles when the task outlives the argument, typically with `start`. The same holds for the pool passed to `run_on`, and for the captures of a lambda that is a coroutine: they live in the lambda object, not in the task.
+- **`sync_wait` on a pool thread**: It blocks that worker. When every worker waits for tasks queued on the same pool, none of them can run.
+- **A task is awaited once**: As an rvalue, `co_await std::move(pending)`.
+- **GCC below `-O2`**: GCC 14 does not turn the hand-over between a task and its awaiter into a tail call there, so a loop that awaits a long run of tasks which finish without suspending grows the stack with every iteration. MSVC and Clang keep the stack flat without optimization too.
+
+`async::create` is deprecated; it only forwards to `std::async(std::launch::async, ...)`.
 
 
 #### Sync Thread Pool
@@ -1164,6 +1196,7 @@ The class uses various synchronization primitives to manage the task queue and w
 - **Waitable Tasks**: Allows adding tasks that return a future, enabling synchronization with task completion. An exception thrown by the task is rethrown by `future.get()`.
 - **Exceptions when queuing**: `add_task` and `add_waitable_task` propagate exceptions thrown while copying the task or allocating the queue entry; nothing is queued then.
 - **Move semantics**: Uses move semantics for tasks, ensuring efficient task management.
+- **Coroutines**: `co_await pool.schedule()` continues the awaiting coroutine on a thread of the pool; see [Async](#async).
 
 ```cpp
 #include "janecekvit/thread/sync_thread_pool.h"

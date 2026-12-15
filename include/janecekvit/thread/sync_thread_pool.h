@@ -14,6 +14,7 @@ Purpose:	header file of static thread pool class
 #include "janecekvit/compatibility/compiler_support.h"
 
 #include <condition_variable>
+#include <coroutine>
 #include <functional>
 #include <future>
 #include <list>
@@ -176,6 +177,43 @@ public:
 		_tasks.emplace(std::move(fn));
 		_condition.notify_one();
 		return future;
+	}
+
+	/// <summary>
+	/// Result of schedule(): co_await on it continues the awaiting coroutine on a thread of the pool.
+	/// </summary>
+	class schedule_awaiter
+	{
+	public:
+		explicit schedule_awaiter(sync_thread_pool& pool) noexcept
+			: _pool(pool)
+		{
+		}
+
+		bool await_ready() const noexcept
+		{
+			return false;
+		}
+
+		void await_suspend(std::coroutine_handle<> awaiting) const
+		{
+			_pool.add_task([awaiting]()
+				{
+					awaiting.resume();
+				});
+		}
+
+		void await_resume() const noexcept
+		{
+		}
+
+	private:
+		sync_thread_pool& _pool;
+	};
+
+	[[nodiscard]] schedule_awaiter schedule() noexcept
+	{
+		return schedule_awaiter{ *this };
 	}
 
 	/// <returns>The number of queued tasks that no worker has taken yet.</returns>
