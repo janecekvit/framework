@@ -21,7 +21,7 @@
 namespace janecekvit::exception
 {
 /// <summary>
-/// Exception whose what() starts with the source location, its file named without the directory, and the thread it was created on.
+/// Exception whose what() starts with the source location and the thread it was created on.
 /// Its format and text are narrow, wide_exception takes wide ones; the text is a std::format string only when arguments follow it.
 /// </summary>
 class exception : public std::exception
@@ -125,19 +125,12 @@ private:
 	std::string _format_source_location() const
 	{
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
-		return std::format("File: {}({}:{}) '{}'. ", _file_name(), _location.line(), _location.column(), _location.function_name());
+		return std::format("File: {}({}:{}) '{}'. ", _location.file_name(), _location.line(), _location.column(), _location.function_name());
 #else
 		std::ostringstream stream;
-		stream << "File: " << _file_name() << "(" << _location.line() << ":" << _location.column() << ") '" << _location.function_name() << "'. ";
+		stream << "File: " << _location.file_name() << "(" << _location.line() << ":" << _location.column() << ") '" << _location.function_name() << "'. ";
 		return stream.str();
 #endif
-	}
-
-	std::string_view _file_name() const noexcept
-	{
-		const std::string_view path = _location.file_name();
-		const auto separator = path.find_last_of("/\\");
-		return separator == std::string_view::npos ? path : path.substr(separator + 1);
 	}
 
 	std::string _format_thread() const

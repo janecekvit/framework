@@ -159,7 +159,6 @@ The `throw_exception` template class simplifies throwing exceptions with formatt
 - **Custom exception class**: Extends std::exception for more informative error handling.
 - **Formatted error messages**: Supports formatting error messages using std::format and std::vformat. The text is a format string only when arguments follow it; a text without arguments is kept as written, braces included.
 - **Wide text**: `exception` takes narrow formats only. `wide_exception` derives from it, takes a wide format and keeps the wide text in `wide_error()`.
-- **Location in the text**: `what()` starts with the name of the source file without its directory, the line and column, the function and the thread. `source_location()` returns the location as the compiler recorded it, the whole path included.
 
 ```cpp
 #include "janecekvit/exception/exception.h"
