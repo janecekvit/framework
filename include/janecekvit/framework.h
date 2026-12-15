@@ -23,6 +23,5 @@
 #include "janecekvit/utility/finally.h"
 #include "janecekvit/utility/hash.h"
 #include "janecekvit/utility/lazy.h"
-#include "janecekvit/utility/numeric.h"
 #include "janecekvit/utility/property.h"
 #include "janecekvit/utility/tuple.h"

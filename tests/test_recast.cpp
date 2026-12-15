@@ -36,6 +36,15 @@ TEST_F(test_recast, recast_moves_same_object_to_other_pointer_type)
 	ASSERT_EQ(recast_back.get(), object);
 }
 
+TEST_F(test_recast, empty_pointer_gives_empty_pointer)
+{
+	std::unique_ptr<base> empty;
+
+	const auto result = memory::recast<base, derived>(std::move(empty));
+
+	ASSERT_EQ(result.get(), nullptr);
+}
+
 TEST_F(test_recast, recast_to_unrelated_derived_throws_and_keeps_ownership)
 {
 	struct other_derived : public base

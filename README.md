@@ -107,7 +107,7 @@ Every public header lives under `include/janecekvit/<area>/<name>.h` and declare
 | `janecekvit/synchronization/` | `janecekvit::synchronization` | `concurrent.h`, `lock_owner.h`, `mirrored.h`, `signal.h`, `wait_for_multiple_signals.h` |
 | `janecekvit/thread/` | `janecekvit::thread` | `async.h`, `sync_thread_pool.h` |
 | `janecekvit/tracing/` | `janecekvit::tracing` | `trace.h` |
-| `janecekvit/utility/` | `janecekvit::utility` | `container.h`, `conversions.h`, `finally.h`, `hash.h`, `lazy.h`, `numeric.h`, `property.h`, `tuple.h` |
+| `janecekvit/utility/` | `janecekvit::utility` | `container.h`, `conversions.h`, `finally.h`, `hash.h`, `lazy.h`, `property.h`, `tuple.h` |
 
 A nested namespace is kept only where its names would otherwise meet a standard name: `synchronization::concurrent` (containers named `map`, `vector`, ...) and `synchronization::mirrored` (a second `resource_owner`), `thread::async` (`create` next to `std::async`), `utility::tuple` (`generate`, `print` and `operator <<` for `std::tuple`) and `utility::conversions` (`to_string`, `to_wstring`).
 
@@ -127,7 +127,7 @@ Version 2.0.0 moves every header and some names, with no forwarding headers. Rep
 | `extensions/extensions.h` | `janecekvit::extensions::execute_on_container` | `janecekvit/utility/container.h` | `janecekvit::utility::execute_on_container` |
 | `extensions/extensions.h` | `janecekvit::extensions::tuple::generate`, `print`, `operator <<` | `janecekvit/utility/tuple.h` | `janecekvit::utility::tuple::` + same name |
 | `extensions/extensions.h` | `janecekvit::extensions::hash::combine` | `janecekvit/utility/hash.h` | `janecekvit::utility::hash_combine` |
-| `extensions/extensions.h` | `janecekvit::extensions::numeric::factorial` | `janecekvit/utility/numeric.h` | `janecekvit::utility::factorial` |
+| `extensions/extensions.h` | `janecekvit::extensions::numeric::factorial` | removed | removed; a `constexpr` function does the same |
 | `extensions/finally.h` | `janecekvit::extensions::final_action`, `make_finally` | `janecekvit/utility/finally.h` | `janecekvit::utility::` + same name |
 | `extensions/lazy.h` | `janecekvit::extensions::lazy_action`, `make_lazy` | `janecekvit/utility/lazy.h` | `janecekvit::utility::` + same name |
 | `extensions/property.h` | `janecekvit::extensions::property`, `public_access`, `public_access_v` | `janecekvit/utility/property.h` | `janecekvit::utility::` + same name |
@@ -393,7 +393,7 @@ memory::not_null_ptr<int*> owner(new int(8), memory::owning);
 ```
 
 #### Recast
-This header file, `janecekvit/memory/recast.h` casts a `std::unique_ptr` to a base or derived form of its type. It throws `std::bad_cast` when the object is not of the target type, and the source keeps its object in that case.
+This header file, `janecekvit/memory/recast.h` casts a `std::unique_ptr` to a base or derived form of its type. An empty pointer gives an empty pointer. It throws `std::bad_cast` when the object is not of the target type, and the source keeps its object in that case.
 
 ```cpp
 #include "janecekvit/memory/recast.h"
@@ -423,13 +423,11 @@ Small helpers over STL containers, tuples, hashes and strings, one header each:
 - **`janecekvit/utility/container.h`**: `utility::execute_on_container` finds a key in a container and calls a callback with the found value; for a missing key it returns a value-initialized result, which looks like a result of the callback. `utility::try_execute_on_container` tells the two apart: it returns a `std::optional` of the result, empty for a missing key, and `bool` for a callback that returns nothing.
 - **`janecekvit/utility/tuple.h`**: `utility::tuple::generate`, `utility::tuple::print` and `operator <<` for `std::tuple`. They stay in the nested `utility::tuple` namespace, so they do not meet `std::generate` and `std::print`, and the stream operator is opt-in.
 - **`janecekvit/utility/hash.h`**: `utility::hash_combine` combines hashes of multiple values.
-- **`janecekvit/utility/numeric.h`**: `utility::factorial` computes a factorial at compile time. An argument whose factorial does not fit `std::size_t` (above 20 with a 64-bit `std::size_t`) does not compile.
 - **`janecekvit/utility/conversions.h`**: `utility::conversions::to_string` and `utility::conversions::to_wstring` convert between wide text and UTF-8, whatever the locale, and join containers; text that is not valid becomes U+FFFD. `utility::conversions::to_locale_string` and `utility::conversions::to_locale_wstring` convert by the current C locale and return an empty string for text that locale cannot convert. The nested namespace keeps them apart from `std::to_string` and `std::to_wstring`.
 
 ```cpp
 #include "janecekvit/utility/container.h"
 #include "janecekvit/utility/hash.h"
-#include "janecekvit/utility/numeric.h"
 #include "janecekvit/utility/tuple.h"
 #include <unordered_map>
 #include <iostream>
@@ -450,10 +448,6 @@ std::cout << "Container operation result: " << result << std::endl;
 auto t = std::make_tuple(1, 2, 3);
 std::stringstream ss = utility::tuple::print(t, ", ");
 std::cout << "Tuple: " << ss.str() << std::endl;
-
-// Numeric computation
-constexpr size_t factorialResult = utility::factorial<5>::value;
-std::cout << "Factorial of 5: " << factorialResult << std::endl;
 
 // Hash computation
 size_t hashValue = utility::hash_combine(1, 2.5, std::string("test"));
