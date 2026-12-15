@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ master ]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: ${{ matrix.os }} - ${{ matrix.compiler }} - C++${{ matrix.cxx_standard }}${{ matrix.osx_deployment_target && format(' - macOS {0}', matrix.osx_deployment_target) || '' }}${{ matrix.sanitizer && format(' - {0} sanitizer', matrix.sanitizer) || '' }}
@@ -104,11 +107,9 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
-
-    - name: Setup MSVC (Windows)
-      if: matrix.os == 'windows-latest'
-      uses: ilammy/msvc-dev-cmd@v1
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Setup GCC/Clang (Ubuntu)
       if: matrix.os == 'ubuntu-latest'
@@ -132,22 +133,20 @@ jobs:
     - name: Configure CMake
       shell: pwsh
       run: |
-        $deploymentTargetArg = ""
+        $PSNativeCommandUseErrorActionPreference = $true
+        $configureArgs = @(
+          "-G", "${{ matrix.cmake_generator }}",
+          "-DCMAKE_BUILD_TYPE=${{ matrix.build_type || 'Release' }}",
+          "-DCMAKE_CXX_STANDARD=${{ matrix.cxx_standard }}"
+        )
         if ("${{ matrix.osx_deployment_target }}" -ne "") {
-          $deploymentTargetArg = "-DCMAKE_OSX_DEPLOYMENT_TARGET=${{ matrix.osx_deployment_target }}"
+          $configureArgs += "-DCMAKE_OSX_DEPLOYMENT_TARGET=${{ matrix.osx_deployment_target }}"
         }
-
-        $sanitizerArg = ""
         if ("${{ matrix.sanitizer_option }}" -ne "") {
-          $sanitizerArg = "-D${{ matrix.sanitizer_option }}=ON"
+          $configureArgs += "-D${{ matrix.sanitizer_option }}=ON"
         }
 
-        cmake -S . -B build `
-          -G "${{ matrix.cmake_generator }}" `
-          -DCMAKE_BUILD_TYPE=${{ matrix.build_type || 'Release' }} `
-          -DCMAKE_CXX_STANDARD=${{ matrix.cxx_standard }} `
-          $deploymentTargetArg `
-          $sanitizerArg
+        cmake -S . -B build @configureArgs
 
     - name: Build
       shell: pwsh
@@ -181,7 +180,7 @@ jobs:
 
     - name: Upload test results
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: test-results-${{ matrix.os }}-${{ matrix.compiler }}-cpp${{ matrix.cxx_standard }}${{ matrix.osx_deployment_target && format('-macos{0}', matrix.osx_deployment_target) || '' }}${{ matrix.sanitizer && format('-{0}', matrix.sanitizer) || '' }}
         path: |

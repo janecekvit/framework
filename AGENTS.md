@@ -141,6 +141,7 @@ out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1
 ## Workflow
 
 - GitHub only: `github.com/janecekvit/framework`, GitHub Actions is the only CI. Track the work as a GitHub issue; the pull request closes it. The retired Azure DevOps repository (remote `ado` in older clones) gets no pushes and no PRs.
+- Actions in `.github/workflows` and googletest in `CMakeLists.txt` are pinned to a commit hash with the version in a trailing comment (`uses: actions/checkout@<hash> # v7.0.1`); change the hash and the comment together. The workflow token is read-only (`permissions: contents: read`).
 - Commit messages in English, imperative mood. Commits are signed. No `Co-Authored-By` trailer and no AI attribution in commits, PRs or issues.
 - Leave changes uncommitted for review unless asked to commit.
 - Git stores LF; the working copy is CRLF (`core.autocrlf=true`, `.clang-format` `LineEnding: CRLF`). Never mix line endings in one file.

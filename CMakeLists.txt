@@ -46,8 +46,6 @@ target_sources(framework INTERFACE
     FILES ${FRAMEWORK_HEADERS}
 )
 
-target_include_directories(framework INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
-
 target_compile_features(framework INTERFACE cxx_std_20)
 target_link_libraries(framework INTERFACE Threads::Threads)
 
@@ -151,9 +149,10 @@ if(PROJECT_IS_TOP_LEVEL)
                 -Wno-missing-field-initializers          # Disable problematic warning
             >
 
-            # Clang warnings
-            $<$<CXX_COMPILER_ID:Clang>:
+            # Clang and Apple Clang warnings
+            $<$<CXX_COMPILER_ID:Clang,AppleClang>:
                 -Wall -Wextra -Wpedantic -Werror         # Base warnings + errors
+                -Wno-error=\#warnings                    # trace.h warns where std::format is missing
                 -Wunused-lambda-capture                  # Unused lambda captures
                 -Wunused-const-variable                  # Unused const variables
                 -Wuninitialized                          # Uninitialized variables
@@ -175,16 +174,10 @@ if(PROJECT_IS_TOP_LEVEL)
 
     ## Source files for static analysis
     file(GLOB_RECURSE SOURCE_FILES
-        ${CMAKE_SOURCE_DIR}/*.cpp
-        ${CMAKE_SOURCE_DIR}/*.h
-        ${CMAKE_SOURCE_DIR}/*.hpp
-        ${CMAKE_SOURCE_DIR}/*.inl
+        ${CMAKE_SOURCE_DIR}/include/*.h
+        ${CMAKE_SOURCE_DIR}/tests/*.cpp
+        ${CMAKE_SOURCE_DIR}/tests/*.h
     )
-
-    # Exclude build directory and external dependencies
-    list(FILTER SOURCE_FILES EXCLUDE REGEX "${CMAKE_BINARY_DIR}/.*")
-    list(FILTER SOURCE_FILES EXCLUDE REGEX "build/.*")
-    list(FILTER SOURCE_FILES EXCLUDE REGEX "_deps/.*")
 
     # Testing
     if(BUILD_TESTING)
@@ -208,7 +201,7 @@ if(PROJECT_IS_TOP_LEVEL)
         FetchContent_Declare(
             googletest
             GIT_REPOSITORY https://github.com/google/googletest.git
-            GIT_TAG        v1.17.0
+            GIT_TAG        52eb8108c5bdec04579160ae17225d66034bd723 # v1.17.0
         )
 
         FetchContent_MakeAvailable(googletest)
@@ -421,7 +414,7 @@ if(PROJECT_IS_TOP_LEVEL)
                 COMMAND ${CMAKE_COMMAND}
                     -D CLANG_FORMAT_EXE=${CLANG_FORMAT_EXE}
                     -D SOURCE_DIR=${CMAKE_SOURCE_DIR}
-                    -D CMAKE_BINARY_DIR=${CMAKE_BINARY_DIR}
+                    -D OUTPUT_DIR=${CMAKE_BINARY_DIR}
                     -P ${CMAKE_SOURCE_DIR}/cmake/formatShowDiff.cmake
                 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
                 COMMENT "Showing formatting differences and saving to ${CMAKE_BINARY_DIR}/formatting.diff"

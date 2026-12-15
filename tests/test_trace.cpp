@@ -692,11 +692,11 @@ TEST_F(test_trace, EventCarriesLevelThreadTimeAndCallSite)
 	narrow_trace trace;
 	const auto before = std::chrono::system_clock::now();
 
-	const auto call_line = std::source_location::current().line() + 1;
+	[[maybe_unused]] const auto call_line = std::source_location::current().line() + 1;
 	trace.log(tracing::level::notice, "located");
 
 	const auto after = std::chrono::system_clock::now();
-	const auto test_location = std::source_location::current();
+	[[maybe_unused]] const auto test_location = std::source_location::current();
 	auto written = trace.get_next_trace();
 	ASSERT_TRUE(written.has_value());
 	ASSERT_EQ(written->line_level(), tracing::level::notice);
