@@ -18,6 +18,7 @@ Purpose:	header file contains a mirrored owner (the left-right algorithm): two i
 #include <atomic>
 #include <bit>
 #include <concepts>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -48,6 +49,8 @@ namespace janecekvit::synchronization::mirrored
 namespace details
 {
 inline constexpr std::size_t cache_line_size = 64;
+inline constexpr std::size_t no_indicator = 2;
+inline constexpr std::size_t yields_before_sleep = 128;
 
 struct alignas(cache_line_size) read_indicator_stripe
 {
@@ -147,7 +150,7 @@ private:
 } // namespace details
 
 /// <summary>
-/// Owns two instances of a resource: read() never waits and writes no shared memory, update() applies each change to both instances.
+/// Owns two instances of a resource: read() never waits for a writer's work, update() applies each change to both instances.
 /// </summary>
 template <class _Type>
 	requires std::copy_constructible<_Type> && std::assignable_from<_Type&, const _Type&>
@@ -191,11 +194,14 @@ public:
 #if !defined(NDEBUG)
 		const details::owner_access_scope access(this);
 #endif
-		auto& readers = _read_indicator.stripe(_active_indicator, details::reader_stripe_hint());
+		const std::size_t indicator = _active_indicator;
+		auto& readers = _read_indicator.stripe(indicator, details::reader_stripe_hint());
 		readers++;
-		const auto departure = utility::make_finally([&readers]()
+		const auto departure = utility::make_finally([this, &readers, indicator]()
 			{
 				readers--;
+				if (_awaited_indicator == indicator)
+					_wake_writer();
 			});
 		return std::invoke(reader, std::as_const(_instances[_readable_instance].value));
 	}
@@ -253,22 +259,50 @@ private:
 	{
 		const std::size_t previous_indicator = _active_indicator;
 		const std::size_t next_indicator = previous_indicator ^ 1;
-		while (!_read_indicator.empty(next_indicator))
-			std::this_thread::yield();
-
+		_wait_until_empty(next_indicator);
 		_active_indicator = next_indicator;
-		while (!_read_indicator.empty(previous_indicator))
+		_wait_until_empty(previous_indicator);
+	}
+
+	void _wait_until_empty(std::size_t indicator)
+	{
+		for (std::size_t attempt = 0; attempt < details::yields_before_sleep; attempt++)
+		{
+			if (_read_indicator.empty(indicator))
+				return;
+
 			std::this_thread::yield();
+		}
+
+		std::unique_lock lock(_departure_mutex);
+		_awaited_indicator = indicator;
+		_departure.wait(lock, [this, indicator]()
+			{
+				return _read_indicator.empty(indicator);
+			});
+		_awaited_indicator = details::no_indicator;
+	}
+
+	void _wake_writer() const
+	{
+		{
+			std::lock_guard lock(_departure_mutex);
+		}
+
+		_departure.notify_one();
 	}
 
 	std::array<details::padded_instance<_Type>, 2> _instances;
 	details::read_indicator _read_indicator;
 	alignas(details::cache_line_size) std::atomic<std::size_t> _readable_instance = 0;
 	std::atomic<std::size_t> _active_indicator = 0;
+	std::atomic<std::size_t> _awaited_indicator = details::no_indicator;
 
 	// The instance readers do not see may differ from the readable one only while _writable_diverged is set.
 	alignas(details::cache_line_size) std::mutex _writer_mutex;
 	bool _writable_diverged = false;
+	mutable std::mutex _departure_mutex;
+	mutable std::condition_variable _departure;
 };
 
 template <class... _Args>

@@ -112,7 +112,7 @@ out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1
 - Threaded suites race only under repetition; run them 100 times:
 
   ```bash
-  out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1 --gtest_repeat=100 --gtest_filter="test_signal.*:test_wait_for_multiple_signals.*:test_lock_owner.*:test_sync_thread_pool.*:test_concurrent.*:test_trace.*"
+  out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1 --gtest_repeat=100 --gtest_filter="test_signal.*:test_wait_for_multiple_signals.*:test_lock_owner.*:test_sync_thread_pool.*:test_concurrent.*:test_trace.*:test_mirrored.*"
   ```
 
 - CI builds with GCC 14, Clang 18 and Apple Clang under `-Werror`. Check a test file locally with clang (LLVM in `C:/Program Files/LLVM/bin`, gtest from the configured build):

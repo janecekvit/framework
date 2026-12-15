@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -1014,6 +1015,18 @@ TEST_F(test_concurrent, TestSetLvalue)
 	container.exclusive().set(values);
 
 	ASSERT_EQ(size_t{ 3 }, container.concurrent().size());
+}
+
+TEST_F(test_concurrent, LockingMayThrow)
+{
+	using owner_type = janecekvit::synchronization::concurrent::resource_owner_release<int>;
+	const bool exclusive_is_noexcept = noexcept(std::declval<owner_type&>().exclusive());
+	const bool concurrent_is_noexcept = noexcept(std::declval<const owner_type&>().concurrent());
+	const bool construction_is_noexcept = std::is_nothrow_constructible_v<owner_type, int>;
+
+	ASSERT_FALSE(exclusive_is_noexcept);
+	ASSERT_FALSE(concurrent_is_noexcept);
+	ASSERT_FALSE(construction_is_noexcept);
 }
 
 #if defined(JANECEKVIT_TEST_HOLDER_REFERENCE_OUTLIVES_LOCK)

@@ -992,4 +992,17 @@ TEST_F(test_lock_owner, LockIsNotBlockedWhileCallbackIsBeingCleared)
 	ASSERT_EQ(std::future_status::ready, locked);
 }
 
+TEST_F(test_lock_owner, LockingMayThrow)
+{
+	const bool exclusive_is_noexcept = noexcept(std::declval<janecekvit::synchronization::lock_owner_release<>&>().exclusive());
+	const bool concurrent_is_noexcept = noexcept(std::declval<const janecekvit::synchronization::lock_owner_release<>&>().concurrent());
+	const bool tracked_exclusive_is_noexcept = noexcept(std::declval<janecekvit::synchronization::lock_owner_debug<>&>().exclusive());
+	const bool lock_details_are_noexcept = noexcept(std::declval<const janecekvit::synchronization::lock_owner_debug<>&>().get_concurrent_lock_details());
+
+	ASSERT_FALSE(exclusive_is_noexcept);
+	ASSERT_FALSE(concurrent_is_noexcept);
+	ASSERT_FALSE(tracked_exclusive_is_noexcept);
+	ASSERT_FALSE(lock_details_are_noexcept);
+}
+
 } // namespace framework_tests
