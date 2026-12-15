@@ -1,0 +1,7 @@
+mutators:
+  - cxx_all
+includePaths:
+  - .*/include/janecekvit/.*
+excludePaths:
+  - .*googletest.*
+  - .*/tests/.*

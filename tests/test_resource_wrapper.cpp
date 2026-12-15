@@ -13,11 +13,13 @@ using namespace std::string_literals;
 
 namespace framework_tests
 {
+namespace
+{
 class test_resource_wrapper : public ::testing::Test
 {
 };
 
-TEST_F(test_resource_wrapper, TestRelease)
+TEST_F(test_resource_wrapper, release)
 {
 	int* released_pointer = nullptr;
 	{
@@ -38,7 +40,7 @@ TEST_F(test_resource_wrapper, TestRelease)
 	ASSERT_EQ(nullptr, released_pointer);
 }
 
-TEST_F(test_resource_wrapper, TestUserConversion)
+TEST_F(test_resource_wrapper, user_conversion)
 {
 	auto wrapper = storage::resource_wrapper<int*>(new int(5), [](int*& pointer)
 		{
@@ -58,7 +60,7 @@ TEST_F(test_resource_wrapper, TestUserConversion)
 	ASSERT_TRUE(converted_bool);
 }
 
-TEST_F(test_resource_wrapper, TestDeductionLValue)
+TEST_F(test_resource_wrapper, deduction_lvalue)
 {
 	int* pointer = new int(42);
 	auto wrapper = storage::resource_wrapper(pointer, [](int*& resource)
@@ -70,7 +72,7 @@ TEST_F(test_resource_wrapper, TestDeductionLValue)
 	ASSERT_EQ(*wrapper, 42);
 }
 
-TEST_F(test_resource_wrapper, TestDeductionConstLvalue)
+TEST_F(test_resource_wrapper, deduction_const_lvalue)
 {
 	const int value = 100;
 	auto wrapper = storage::resource_wrapper(value, [](int& resource)
@@ -81,7 +83,7 @@ TEST_F(test_resource_wrapper, TestDeductionConstLvalue)
 	ASSERT_EQ(static_cast<int>(wrapper), 100);
 }
 
-TEST_F(test_resource_wrapper, DeductionAcceptsCapturingDeleter)
+TEST_F(test_resource_wrapper, deduction_accepts_capturing_deleter)
 {
 	int released = 0;
 	{
@@ -98,7 +100,7 @@ TEST_F(test_resource_wrapper, DeductionAcceptsCapturingDeleter)
 	ASSERT_EQ(released, 1);
 }
 
-TEST_F(test_resource_wrapper, TestReset)
+TEST_F(test_resource_wrapper, reset)
 {
 	int* released_pointer = nullptr;
 	{
@@ -122,7 +124,7 @@ TEST_F(test_resource_wrapper, TestReset)
 	ASSERT_EQ(nullptr, released_pointer);
 }
 
-TEST_F(test_resource_wrapper, DeleterIsNotCalledForNullResource)
+TEST_F(test_resource_wrapper, deleter_is_not_called_for_null_resource)
 {
 	int deleter_calls = 0;
 	{
@@ -135,7 +137,7 @@ TEST_F(test_resource_wrapper, DeleterIsNotCalledForNullResource)
 	ASSERT_EQ(deleter_calls, 0);
 }
 
-TEST_F(test_resource_wrapper, ResetRunsDeleterOnlyForHeldResource)
+TEST_F(test_resource_wrapper, reset_runs_deleter_only_for_held_resource)
 {
 	int deleter_calls = 0;
 	{
@@ -152,7 +154,7 @@ TEST_F(test_resource_wrapper, ResetRunsDeleterOnlyForHeldResource)
 	ASSERT_EQ(deleter_calls, 1);
 }
 
-TEST_F(test_resource_wrapper, ResourceFilledAfterResetIsReleased)
+TEST_F(test_resource_wrapper, resource_filled_after_reset_is_released)
 {
 	int deleter_calls = 0;
 	{
@@ -173,7 +175,7 @@ TEST_F(test_resource_wrapper, ResourceFilledAfterResetIsReleased)
 	ASSERT_EQ(deleter_calls, 2);
 }
 
-TEST_F(test_resource_wrapper, TestRetrieve)
+TEST_F(test_resource_wrapper, retrieve)
 {
 	auto wrapper = storage::resource_wrapper<std::list<int>>(std::list<int>{ 1, 2 }, [](std::list<int>& list)
 		{
@@ -192,7 +194,7 @@ TEST_F(test_resource_wrapper, TestRetrieve)
 	ASSERT_TRUE(retrieve_called);
 }
 
-TEST_F(test_resource_wrapper, TestUpdate)
+TEST_F(test_resource_wrapper, update)
 {
 	auto wrapper = storage::resource_wrapper<std::list<int>>(std::list<int>{ 1, 2 }, [](std::list<int>& list)
 		{
@@ -209,7 +211,7 @@ TEST_F(test_resource_wrapper, TestUpdate)
 	ASSERT_EQ(size_t{ 3 }, wrapper->size());
 }
 
-TEST_F(test_resource_wrapper, TestContainers)
+TEST_F(test_resource_wrapper, containers)
 {
 	auto list = std::list<int>{ 10, 20, 30 };
 	auto wrapper = storage::resource_wrapper<std::list<int>>(std::move(list), [](std::list<int>& resource)
@@ -228,7 +230,7 @@ TEST_F(test_resource_wrapper, TestContainers)
 	ASSERT_EQ(size_t{ 3 }, wrapper->size());
 }
 
-TEST_F(test_resource_wrapper, TestReassignment)
+TEST_F(test_resource_wrapper, reassignment)
 {
 	int deleter_calls = 0;
 	{
@@ -249,7 +251,7 @@ TEST_F(test_resource_wrapper, TestReassignment)
 	ASSERT_EQ(2, deleter_calls);
 }
 
-TEST_F(test_resource_wrapper, TestMoveReassignmentWithCopyDestruction)
+TEST_F(test_resource_wrapper, move_reassignment_with_copy_destruction)
 {
 	int deleter_calls = 0;
 	auto deleter = [&deleter_calls](int*& pointer)
@@ -281,7 +283,7 @@ TEST_F(test_resource_wrapper, TestMoveReassignmentWithCopyDestruction)
 	ASSERT_EQ(deleter_calls, 3);
 }
 
-TEST_F(test_resource_wrapper, TestDeleterException)
+TEST_F(test_resource_wrapper, deleter_exception)
 {
 	auto wrapper = storage::resource_wrapper(new int(5), [](int*& pointer)
 		{
@@ -294,7 +296,7 @@ TEST_F(test_resource_wrapper, TestDeleterException)
 	ASSERT_NO_THROW(wrapper.reset());
 }
 
-TEST_F(test_resource_wrapper, TestDeleterExceptionCallback)
+TEST_F(test_resource_wrapper, deleter_exception_callback)
 {
 	std::string received_message;
 	auto wrapper = storage::resource_wrapper(
@@ -315,7 +317,7 @@ TEST_F(test_resource_wrapper, TestDeleterExceptionCallback)
 	ASSERT_EQ("Deleter exception"s, received_message);
 }
 
-TEST_F(test_resource_wrapper, TestDeleterExceptionCallbackLvalue)
+TEST_F(test_resource_wrapper, deleter_exception_callback_lvalue)
 {
 	int* pointer = new int(50);
 	bool exception_handled = false;
@@ -341,7 +343,7 @@ TEST_F(test_resource_wrapper, TestDeleterExceptionCallbackLvalue)
 	ASSERT_TRUE(exception_handled);
 }
 
-TEST_F(test_resource_wrapper, TestMoveKeepsExceptionCallback)
+TEST_F(test_resource_wrapper, move_keeps_exception_callback)
 {
 	int callback_calls = 0;
 	{
@@ -366,7 +368,7 @@ TEST_F(test_resource_wrapper, TestMoveKeepsExceptionCallback)
 	ASSERT_EQ(1, callback_calls);
 }
 
-TEST_F(test_resource_wrapper, TestDeleterNonStdException)
+TEST_F(test_resource_wrapper, deleter_non_std_exception)
 {
 	auto wrapper = storage::resource_wrapper<int*>(new int(5), [](int*& pointer)
 		{
@@ -380,7 +382,7 @@ TEST_F(test_resource_wrapper, TestDeleterNonStdException)
 	ASSERT_EQ(nullptr, value);
 }
 
-TEST_F(test_resource_wrapper, TestSimpleStruct)
+TEST_F(test_resource_wrapper, simple_struct)
 {
 	struct simple_struct
 	{
@@ -405,7 +407,7 @@ TEST_F(test_resource_wrapper, TestSimpleStruct)
 	ASSERT_EQ(nullptr, released_value);
 }
 
-TEST_F(test_resource_wrapper, TestNonCopyableResource)
+TEST_F(test_resource_wrapper, non_copyable_resource)
 {
 	struct non_copyable
 	{
@@ -438,7 +440,7 @@ TEST_F(test_resource_wrapper, TestNonCopyableResource)
 	ASSERT_TRUE(deleter_called);
 }
 
-TEST_F(test_resource_wrapper, TestPerfectForwardingPreservation)
+TEST_F(test_resource_wrapper, perfect_forwarding_preservation)
 {
 	struct copy_move_counter
 	{
@@ -499,7 +501,7 @@ TEST_F(test_resource_wrapper, TestPerfectForwardingPreservation)
 	}
 }
 
-TEST_F(test_resource_wrapper, TestFileHandle)
+TEST_F(test_resource_wrapper, file_handle)
 {
 	const char* file_name = "test_wrapper_file.txt";
 	bool file_was_closed = false;
@@ -524,4 +526,5 @@ TEST_F(test_resource_wrapper, TestFileHandle)
 	std::remove(file_name);
 }
 
+} // namespace
 } // namespace framework_tests

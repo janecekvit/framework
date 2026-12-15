@@ -124,20 +124,19 @@ storage::heterogeneous_container<> make_container()
 
 	return storage::heterogeneous_container(25, 331, 1.1, "string"s, "kase"s, std::make_tuple(25.1, 333.1), add_ten, add_twenty, append_123, append_456, unknown_type_test(5), unknown_type_test(10));
 }
-} // namespace
 
 class test_heterogeneous_container : public ::testing::Test
 {
 };
 
-TEST_F(test_heterogeneous_container, TestConstruction)
+TEST_F(test_heterogeneous_container, construction)
 {
 	storage::heterogeneous_container container(10, 20, 30, 40, "ANO"s, "NE"s, "NEVIM"s, std::make_tuple(50, 60, 70, 80, 90), std::initializer_list<int>{ 100, 110 });
 	ASSERT_EQ(to_list(container.get<int>()), (std::list<int>{ 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110 }));
 	ASSERT_EQ(to_list(container.get<std::string>()), (std::list<std::string>{ "ANO", "NE", "NEVIM" }));
 }
 
-TEST_F(test_heterogeneous_container, TestEmplace)
+TEST_F(test_heterogeneous_container, emplace)
 {
 	storage::heterogeneous_container container;
 	container.emplace(10, 20, 30, 40, "ANO"s, "NE"s, "NEVIM"s, std::make_tuple(50, 60, 70, 80, 90), std::initializer_list<int>{ 100, 110 });
@@ -145,7 +144,7 @@ TEST_F(test_heterogeneous_container, TestEmplace)
 	ASSERT_EQ(to_list(container.get<std::string>()), (std::list<std::string>{ "ANO", "NE", "NEVIM" }));
 }
 
-TEST_F(test_heterogeneous_container, TestClear)
+TEST_F(test_heterogeneous_container, clear)
 {
 	auto container = make_container();
 	ASSERT_EQ(to_list(container.get<int>()), (std::list<int>{ 25, 331 }));
@@ -172,7 +171,7 @@ TEST_F(test_heterogeneous_container, TestClear)
 		storage::heterogeneous_container<>::bad_access);
 }
 
-TEST_F(test_heterogeneous_container, TestSize)
+TEST_F(test_heterogeneous_container, size)
 {
 	auto container = make_container();
 	ASSERT_EQ(size_t{ 2 }, container.size<int>());
@@ -183,7 +182,7 @@ TEST_F(test_heterogeneous_container, TestSize)
 	ASSERT_EQ(size_t{ 13 }, container.size());
 }
 
-TEST_F(test_heterogeneous_container, TestEmpty)
+TEST_F(test_heterogeneous_container, empty)
 {
 	auto container = make_container();
 	ASSERT_FALSE(container.empty<int>());
@@ -194,7 +193,7 @@ TEST_F(test_heterogeneous_container, TestEmpty)
 	ASSERT_FALSE(container.empty());
 }
 
-TEST_F(test_heterogeneous_container, TestContains)
+TEST_F(test_heterogeneous_container, contains)
 {
 	auto container = make_container();
 	ASSERT_TRUE(container.contains<int>());
@@ -203,7 +202,7 @@ TEST_F(test_heterogeneous_container, TestContains)
 	ASSERT_FALSE(container.contains<float>());
 }
 
-TEST_F(test_heterogeneous_container, TestFirst)
+TEST_F(test_heterogeneous_container, first)
 {
 	auto container = make_container();
 	container.first<int>() = 40;
@@ -221,7 +220,7 @@ TEST_F(test_heterogeneous_container, TestFirst)
 		storage::heterogeneous_container<>::bad_access);
 }
 
-TEST_F(test_heterogeneous_container, TestFirstConst)
+TEST_F(test_heterogeneous_container, first_const)
 {
 	const auto container = make_container();
 	ASSERT_EQ(container.first<int>(), 25);
@@ -235,7 +234,7 @@ TEST_F(test_heterogeneous_container, TestFirstConst)
 		storage::heterogeneous_container<>::bad_access);
 }
 
-TEST_F(test_heterogeneous_container, TestGet)
+TEST_F(test_heterogeneous_container, get)
 {
 	auto container = make_container();
 	ASSERT_EQ(to_list(container.get<int>()), (std::list<int>{ 25, 331 }));
@@ -261,7 +260,7 @@ TEST_F(test_heterogeneous_container, TestGet)
 	ASSERT_EQ(to_list(container.get<unknown_type_test>()), (std::list<int>{ 1000, 2000 }));
 }
 
-TEST_F(test_heterogeneous_container, TestGetConst)
+TEST_F(test_heterogeneous_container, get_const)
 {
 	const auto container = make_container();
 	ASSERT_EQ(to_list(container.get<int>()), (std::list<int>{ 25, 331 }));
@@ -282,7 +281,7 @@ TEST_F(test_heterogeneous_container, TestGetConst)
 	ASSERT_EQ(container.get<std::string>(1), "kase"s);
 }
 
-TEST_F(test_heterogeneous_container, TestVisit)
+TEST_F(test_heterogeneous_container, visit)
 {
 	auto container = make_container();
 	ASSERT_EQ(to_list(container.get<int>()), (std::list<int>{ 25, 331 }));
@@ -301,7 +300,7 @@ TEST_F(test_heterogeneous_container, TestVisit)
 	ASSERT_EQ(to_list(container.get<unknown_type_test>()), (std::list<int>{ 105, 110 }));
 }
 
-TEST_F(test_heterogeneous_container, TestVisitConst)
+TEST_F(test_heterogeneous_container, visit_const)
 {
 	const auto container = make_container();
 	ASSERT_EQ(to_list(container.get<int>()), (std::list<int>{ 25, 331 }));
@@ -322,7 +321,7 @@ TEST_F(test_heterogeneous_container, TestVisitConst)
 	ASSERT_EQ(unknown_results, (std::list<int>{ 5, 10 }));
 }
 
-TEST_F(test_heterogeneous_container, TestCallMethods)
+TEST_F(test_heterogeneous_container, call_methods)
 {
 	auto container = make_container();
 
@@ -375,7 +374,7 @@ TEST_F(test_heterogeneous_container, TestCallMethods)
 	ASSERT_FALSE(container.contains<std::function<std::string(std::string&&)>>());
 }
 
-TEST_F(test_heterogeneous_container, TestContainerInClass)
+TEST_F(test_heterogeneous_container, container_in_class)
 {
 	class container_owner
 	{
@@ -405,7 +404,7 @@ TEST_F(test_heterogeneous_container, TestContainerInClass)
 	ASSERT_EQ(10, owner.call());
 }
 
-TEST_F(test_heterogeneous_container, TestTupleUnpack)
+TEST_F(test_heterogeneous_container, tuple_unpack)
 {
 	auto container = storage::heterogeneous_container(std::make_tuple(1, 2, 3, "1", "10"));
 
@@ -413,13 +412,13 @@ TEST_F(test_heterogeneous_container, TestTupleUnpack)
 	ASSERT_EQ(to_list(container.get<const char*>()), (std::list<std::string>{ "1", "10" }));
 }
 
-TEST_F(test_heterogeneous_container, TestInitializerListUnpack)
+TEST_F(test_heterogeneous_container, initializer_list_unpack)
 {
 	auto container = storage::heterogeneous_container(std::initializer_list<int>{ 1, 2, 3 });
 	ASSERT_EQ(to_list(container.get<int>()), (std::list<int>{ 1, 2, 3 }));
 }
 
-TEST_F(test_heterogeneous_container, TestUserDefinedTypes)
+TEST_F(test_heterogeneous_container, user_defined_types)
 {
 	static_assert(storage::heterogeneous_container<>::is_known_type<int>, "T must be integral type.");
 	static_assert(!storage::heterogeneous_container<>::is_known_type<std::shared_ptr<int>>, "T must be shared_ptr type.");
@@ -430,7 +429,7 @@ TEST_F(test_heterogeneous_container, TestUserDefinedTypes)
 	ASSERT_EQ(*container.first<std::shared_ptr<int>>(), 5);
 }
 
-TEST_F(test_heterogeneous_container, TestIterators)
+TEST_F(test_heterogeneous_container, iterators)
 {
 	int count = 0;
 	int int_count = 0;
@@ -451,7 +450,7 @@ TEST_F(test_heterogeneous_container, TestIterators)
 	ASSERT_EQ(to_list(container.get<int>()), (std::list<int>{ 125, 431 }));
 }
 
-TEST_F(test_heterogeneous_container, TestIteratorsConst)
+TEST_F(test_heterogeneous_container, iterators_const)
 {
 	int count = 0;
 	int int_count = 0;
@@ -473,7 +472,7 @@ TEST_F(test_heterogeneous_container, TestIteratorsConst)
 	ASSERT_EQ(unknown_type_count, 2);
 }
 
-TEST_F(test_heterogeneous_container, PerformanceVariant)
+TEST_F(test_heterogeneous_container, performance_variant)
 {
 	std::variant<int, std::string> number = 5;
 	std::variant<int, std::string> text = std::string("ANO");
@@ -485,7 +484,7 @@ TEST_F(test_heterogeneous_container, PerformanceVariant)
 	}
 }
 
-TEST_F(test_heterogeneous_container, PerformanceAnyCast)
+TEST_F(test_heterogeneous_container, performance_any_cast)
 {
 	std::any number = 5;
 	std::any text = std::string("ANO");
@@ -496,7 +495,7 @@ TEST_F(test_heterogeneous_container, PerformanceAnyCast)
 	}
 }
 
-TEST_F(test_heterogeneous_container, PerformanceHeterogenousContainer)
+TEST_F(test_heterogeneous_container, performance_heterogenous_container)
 {
 	storage::heterogeneous_container container(5, std::string("ANO"));
 	auto numbers = container.get<int>();
@@ -511,7 +510,7 @@ TEST_F(test_heterogeneous_container, PerformanceHeterogenousContainer)
 	}
 }
 
-TEST_F(test_heterogeneous_container, TestEmptyContainerEdgeCases)
+TEST_F(test_heterogeneous_container, empty_container_edge_cases)
 {
 	storage::heterogeneous_container<> container;
 	ASSERT_TRUE(container.empty());
@@ -519,7 +518,7 @@ TEST_F(test_heterogeneous_container, TestEmptyContainerEdgeCases)
 	ASSERT_EQ(container.begin(), container.end());
 }
 
-TEST_F(test_heterogeneous_container, TestContainerEdgeCases)
+TEST_F(test_heterogeneous_container, container_edge_cases)
 {
 	storage::heterogeneous_container<> container;
 	ASSERT_THROW(std::ignore = container.first<int>(), storage::heterogeneous_container<>::bad_access);
@@ -527,7 +526,7 @@ TEST_F(test_heterogeneous_container, TestContainerEdgeCases)
 	ASSERT_FALSE(container.contains<int>());
 }
 
-TEST_F(test_heterogeneous_container, TestMoveSemantics)
+TEST_F(test_heterogeneous_container, move_semantics)
 {
 	auto source = make_container();
 	ASSERT_EQ(source.size<int>(), 2);
@@ -543,7 +542,7 @@ TEST_F(test_heterogeneous_container, TestMoveSemantics)
 	ASSERT_EQ(moved.size<int>(), 0);
 }
 
-TEST_F(test_heterogeneous_container, TestConstIterators)
+TEST_F(test_heterogeneous_container, const_iterators)
 {
 	const auto container = make_container();
 
@@ -561,7 +560,7 @@ TEST_F(test_heterogeneous_container, TestConstIterators)
 	ASSERT_EQ(to_list(container.get<int>()), (std::list<int>{ 25, 331 }));
 }
 
-TEST_F(test_heterogeneous_container, TestIteratorIncrementEdgeCases)
+TEST_F(test_heterogeneous_container, iterator_increment_edge_cases)
 {
 	storage::heterogeneous_container<> container(1, 2, 3);
 
@@ -575,7 +574,7 @@ TEST_F(test_heterogeneous_container, TestIteratorIncrementEdgeCases)
 	ASSERT_EQ(count, 3);
 }
 
-TEST_F(test_heterogeneous_container, TestLargeDatasetPerformance)
+TEST_F(test_heterogeneous_container, large_dataset_performance)
 {
 	storage::heterogeneous_container<> container;
 
@@ -596,7 +595,7 @@ TEST_F(test_heterogeneous_container, TestLargeDatasetPerformance)
 	ASSERT_EQ(count, 30000);
 }
 
-TEST_F(test_heterogeneous_container, TestTypeKeyStability)
+TEST_F(test_heterogeneous_container, type_key_stability)
 {
 	storage::heterogeneous_container<> first_container;
 	storage::heterogeneous_container<> second_container;
@@ -610,7 +609,7 @@ TEST_F(test_heterogeneous_container, TestTypeKeyStability)
 	ASSERT_EQ(second_container.first<int>(), 99);
 }
 
-TEST_F(test_heterogeneous_container, TestTypeReserve)
+TEST_F(test_heterogeneous_container, type_reserve)
 {
 	storage::heterogeneous_container<> container;
 
@@ -620,7 +619,7 @@ TEST_F(test_heterogeneous_container, TestTypeReserve)
 	ASSERT_EQ(container.first<int>(), 42);
 }
 
-TEST_F(test_heterogeneous_container, TestCopyFromNonConstLvalue)
+TEST_F(test_heterogeneous_container, copy_from_non_const_lvalue)
 {
 	storage::heterogeneous_container<> source(1, 2, 3);
 	storage::heterogeneous_container<> copy(source);
@@ -629,7 +628,7 @@ TEST_F(test_heterogeneous_container, TestCopyFromNonConstLvalue)
 	ASSERT_FALSE(copy.contains<storage::heterogeneous_container<>>());
 }
 
-TEST_F(test_heterogeneous_container, TestIterateWithEmptyTypeStorage)
+TEST_F(test_heterogeneous_container, iterate_with_empty_type_storage)
 {
 	storage::heterogeneous_container<> container;
 	container.reserve<int>(5);
@@ -642,7 +641,7 @@ TEST_F(test_heterogeneous_container, TestIterateWithEmptyTypeStorage)
 	ASSERT_EQ(container.begin(), container.end());
 }
 
-TEST_F(test_heterogeneous_container, TestCallAllDoesNotMoveArguments)
+TEST_F(test_heterogeneous_container, call_all_does_not_move_arguments)
 {
 	storage::heterogeneous_container<> container;
 	std::vector<std::string> received;
@@ -661,7 +660,7 @@ TEST_F(test_heterogeneous_container, TestCallAllDoesNotMoveArguments)
 	ASSERT_EQ(received[0], received[1]);
 }
 
-TEST_F(test_heterogeneous_container, TestCopyAssignment)
+TEST_F(test_heterogeneous_container, copy_assignment)
 {
 	const storage::heterogeneous_container<> source(1, 2);
 	storage::heterogeneous_container<> target;
@@ -670,7 +669,7 @@ TEST_F(test_heterogeneous_container, TestCopyAssignment)
 	ASSERT_EQ(size_t{ 2 }, target.size());
 }
 
-TEST_F(test_heterogeneous_container, TestSizeTypeAndDuplicateUserType)
+TEST_F(test_heterogeneous_container, size_type_and_duplicate_user_type)
 {
 	storage::heterogeneous_container<int> container;
 	container.emplace(size_t{ 5 });
@@ -680,7 +679,7 @@ TEST_F(test_heterogeneous_container, TestSizeTypeAndDuplicateUserType)
 	ASSERT_EQ(6, container.first<int>());
 }
 
-TEST_F(test_heterogeneous_container, TestCallAllForwardsRvalueToEveryCallback)
+TEST_F(test_heterogeneous_container, call_all_forwards_rvalue_to_every_callback)
 {
 	storage::heterogeneous_container<> container;
 	std::vector<std::string> received;
@@ -698,7 +697,7 @@ TEST_F(test_heterogeneous_container, TestCallAllForwardsRvalueToEveryCallback)
 	ASSERT_EQ(received[0], received[1]);
 }
 
-TEST_F(test_heterogeneous_container, MutableArrayIsRejected)
+TEST_F(test_heterogeneous_container, mutable_array_is_rejected)
 {
 	using container_type = storage::heterogeneous_container<>;
 	using character_buffer = char[16];
@@ -716,7 +715,7 @@ TEST_F(test_heterogeneous_container, MutableArrayIsRejected)
 	ASSERT_FALSE(emplaces_buffer);
 }
 
-TEST_F(test_heterogeneous_container, ConstArrayAndPointerAreAccepted)
+TEST_F(test_heterogeneous_container, const_array_and_pointer_are_accepted)
 {
 	using container_type = storage::heterogeneous_container<>;
 	using literal = const char[5];
@@ -730,7 +729,7 @@ TEST_F(test_heterogeneous_container, ConstArrayAndPointerAreAccepted)
 	ASSERT_TRUE(emplaces_literal);
 }
 
-TEST_F(test_heterogeneous_container, IteratorIsForwardIterator)
+TEST_F(test_heterogeneous_container, iterator_is_forward_iterator)
 {
 	using container_type = storage::heterogeneous_container<>;
 	const bool iterates_forward = std::forward_iterator<container_type::iterator>;
@@ -744,7 +743,7 @@ TEST_F(test_heterogeneous_container, IteratorIsForwardIterator)
 	ASSERT_TRUE(is_const_range);
 }
 
-TEST_F(test_heterogeneous_container, RangeAlgorithmVisitsEveryItem)
+TEST_F(test_heterogeneous_container, range_algorithm_visits_every_item)
 {
 	using item_type = storage::heterogeneous_container<>::item;
 	const storage::heterogeneous_container<> container(1, 2, "text"s);
@@ -758,7 +757,7 @@ TEST_F(test_heterogeneous_container, RangeAlgorithmVisitsEveryItem)
 	ASSERT_EQ(numbers, 2);
 }
 
-TEST_F(test_heterogeneous_container, SingleValueDoesNotConvertToContainer)
+TEST_F(test_heterogeneous_container, single_value_does_not_convert_to_container)
 {
 	using container_type = storage::heterogeneous_container<>;
 	const bool converts = std::is_convertible_v<int, container_type>;
@@ -770,11 +769,12 @@ TEST_F(test_heterogeneous_container, SingleValueDoesNotConvertToContainer)
 	ASSERT_EQ(listed.size(), size_t{ 2 });
 }
 
-TEST_F(test_heterogeneous_container, ClearOfMissingTypeDoesNothing)
+TEST_F(test_heterogeneous_container, clear_of_missing_type_does_nothing)
 {
 	storage::heterogeneous_container<> container(1);
 
 	ASSERT_NO_THROW(container.clear<std::string>());
 	ASSERT_EQ(container.size(), size_t{ 1 });
 }
+} // namespace
 } // namespace framework_tests

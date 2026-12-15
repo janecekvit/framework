@@ -15,13 +15,12 @@ struct impl : public virtual memory::cloneable<impl>
 		return std::make_unique<impl>(*this);
 	}
 };
-} // namespace
 
 class test_cloneable : public ::testing::Test
 {
 };
 
-TEST_F(test_cloneable, TestCloneable)
+TEST_F(test_cloneable, cloneable)
 {
 	auto original = std::make_unique<impl>();
 	auto copy = original->clone();
@@ -29,4 +28,5 @@ TEST_F(test_cloneable, TestCloneable)
 	ASSERT_NE(original.get(), copy.get());
 }
 
+} // namespace
 } // namespace framework_tests

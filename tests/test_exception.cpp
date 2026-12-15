@@ -51,13 +51,12 @@ std::wstring wide_text_after_file_name(const exception::exception& thrown)
 	const std::string_view after_file_name = whole.substr(std::string_view("File: ").size() + std::string_view(thrown.source_location().file_name()).size());
 	return std::wstring(after_file_name.begin(), after_file_name.end());
 }
-} // namespace
 
 class test_exception : public ::testing::Test
 {
 };
 
-TEST_F(test_exception, TestSimpleTextException)
+TEST_F(test_exception, simple_text_exception)
 {
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 	try
@@ -142,7 +141,7 @@ TEST_F(test_exception, TestSimpleTextException)
 #endif
 }
 
-TEST_F(test_exception, TestWideTextException)
+TEST_F(test_exception, wide_text_exception)
 {
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 	try
@@ -227,7 +226,7 @@ TEST_F(test_exception, TestWideTextException)
 #endif
 }
 
-TEST_F(test_exception, WideErrorHasLocationAndThreadOfWhatBeforeText)
+TEST_F(test_exception, wide_error_has_location_and_thread_of_what_before_text)
 {
 	const exception::wide_exception thrown(L"Ano: true, Ne: false.");
 
@@ -235,7 +234,7 @@ TEST_F(test_exception, WideErrorHasLocationAndThreadOfWhatBeforeText)
 	ASSERT_TRUE(thrown.wide_error().ends_with(wide_text_after_file_name(thrown)));
 }
 
-TEST_F(test_exception, WideErrorKeepsTextLocaleCannotConvert)
+TEST_F(test_exception, wide_error_keeps_text_locale_cannot_convert)
 {
 	const exception::wide_exception thrown(L"p\u0159\u010dloha \u4e2d.txt");
 
@@ -243,14 +242,14 @@ TEST_F(test_exception, WideErrorKeepsTextLocaleCannotConvert)
 }
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
-TEST_F(test_exception, ExceptionReportsFormatFailureInWhat)
+TEST_F(test_exception, exception_reports_format_failure_in_what)
 {
 	const exception::exception thrown("{} of {}", std::make_tuple(1));
 
 	ASSERT_NE(std::string_view(thrown.what()).find("Unexpected exception: "), std::string_view::npos);
 }
 
-TEST_F(test_exception, WideExceptionReportsFormatFailureInBothTexts)
+TEST_F(test_exception, wide_exception_reports_format_failure_in_both_texts)
 {
 	const exception::wide_exception thrown(L"{} of {}", std::make_tuple(1));
 
@@ -258,21 +257,21 @@ TEST_F(test_exception, WideExceptionReportsFormatFailureInBothTexts)
 	ASSERT_NE(std::string_view(thrown.what()).find("Unexpected exception: "), std::string_view::npos);
 }
 
-TEST_F(test_exception, FormatFailureKeepsFormatText)
+TEST_F(test_exception, format_failure_keeps_format_text)
 {
 	const exception::exception thrown("Value {} of {", std::make_tuple(42));
 
 	ASSERT_NE(thrown.error().find("Value {} of {"), std::string::npos);
 }
 
-TEST_F(test_exception, WideFormatFailureKeepsFormatText)
+TEST_F(test_exception, wide_format_failure_keeps_format_text)
 {
 	const exception::wide_exception thrown(L"Value {} of {", std::make_tuple(42));
 
 	ASSERT_NE(thrown.wide_error().find(L"Value {} of {"), std::wstring::npos);
 }
 
-TEST_F(test_exception, WideFormattedTextIsUtf8InWhat)
+TEST_F(test_exception, wide_formatted_text_is_utf8_in_what)
 {
 	const exception::wide_exception thrown(L"P\u0159\u00edli\u0161: {}", std::make_tuple(42));
 
@@ -281,7 +280,7 @@ TEST_F(test_exception, WideFormattedTextIsUtf8InWhat)
 }
 #endif
 
-TEST_F(test_exception, TextWithoutArgumentsKeepsBraces)
+TEST_F(test_exception, text_without_arguments_keeps_braces)
 {
 	const exception::exception thrown("Device {3F2504E0-4F89} failed, payload {\"a\":1}");
 
@@ -289,7 +288,7 @@ TEST_F(test_exception, TextWithoutArgumentsKeepsBraces)
 	ASSERT_STREQ(thrown.what(), expected.c_str());
 }
 
-TEST_F(test_exception, WideTextWithoutArgumentsKeepsBraces)
+TEST_F(test_exception, wide_text_without_arguments_keeps_braces)
 {
 	const exception::wide_exception thrown(L"Device {3F2504E0-4F89} failed");
 
@@ -298,7 +297,7 @@ TEST_F(test_exception, WideTextWithoutArgumentsKeepsBraces)
 	ASSERT_STREQ(thrown.what(), expected.c_str());
 }
 
-TEST_F(test_exception, WideTextIsUtf8InWhat)
+TEST_F(test_exception, wide_text_is_utf8_in_what)
 {
 	const exception::wide_exception thrown(L"P\u0159\u00edli\u0161 dlouh\u00e1 cesta \u4e2d");
 
@@ -306,12 +305,12 @@ TEST_F(test_exception, WideTextIsUtf8InWhat)
 	ASSERT_STREQ(thrown.what(), expected.c_str());
 }
 
-TEST_F(test_exception, ThrowExceptionWithWideFormatThrowsWideException)
+TEST_F(test_exception, throw_exception_with_wide_format_throws_wide_exception)
 {
 	ASSERT_THROW(exception::throw_exception(L"Ano: true, Ne: false."), exception::wide_exception);
 }
 
-TEST_F(test_exception, ExceptionTakesNarrowFormatOnly)
+TEST_F(test_exception, exception_takes_narrow_format_only)
 {
 	const bool takes_narrow_format = std::is_constructible_v<exception::exception, const char*>;
 	const bool takes_wide_format = std::is_constructible_v<exception::exception, const wchar_t*>;
@@ -320,7 +319,7 @@ TEST_F(test_exception, ExceptionTakesNarrowFormatOnly)
 	ASSERT_FALSE(takes_wide_format);
 }
 
-TEST_F(test_exception, WideExceptionTakesWideFormatOnly)
+TEST_F(test_exception, wide_exception_takes_wide_format_only)
 {
 	const bool takes_wide_format = std::is_constructible_v<exception::wide_exception, const wchar_t*>;
 	const bool takes_narrow_format = std::is_constructible_v<exception::wide_exception, const char*>;
@@ -328,4 +327,5 @@ TEST_F(test_exception, WideExceptionTakesWideFormatOnly)
 	ASSERT_TRUE(takes_wide_format);
 	ASSERT_FALSE(takes_narrow_format);
 }
+} // namespace
 } // namespace framework_tests

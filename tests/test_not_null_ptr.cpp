@@ -22,13 +22,12 @@ struct destruction_counter
 		++destroyed;
 	}
 };
-} // namespace
 
 class test_not_null_ptr : public ::testing::Test
 {
 };
 
-TEST_F(test_not_null_ptr, TestRawPtr)
+TEST_F(test_not_null_ptr, raw_ptr)
 {
 	auto raw_value = new int(5);
 	memory::not_null_ptr<int*> ptr(raw_value, memory::owning);
@@ -44,7 +43,7 @@ TEST_F(test_not_null_ptr, TestRawPtr)
 	ASSERT_THROW(memory::not_null_ptr<int*> rejected(null_pointer, memory::owning), std::exception);
 }
 
-TEST_F(test_not_null_ptr, TestRawPtrDeallocateManually)
+TEST_F(test_not_null_ptr, raw_ptr_deallocate_manually)
 {
 	auto raw_value = new int(5);
 	memory::not_null_ptr<int*> ptr(raw_value, nullptr);
@@ -62,7 +61,7 @@ TEST_F(test_not_null_ptr, TestRawPtrDeallocateManually)
 	delete raw_value;
 }
 
-TEST_F(test_not_null_ptr, TestSharedPtr)
+TEST_F(test_not_null_ptr, shared_ptr)
 {
 	auto list = std::make_shared<std::list<int>>(5);
 	memory::not_null_ptr<std::shared_ptr<std::list<int>>> ptr(list);
@@ -78,7 +77,7 @@ TEST_F(test_not_null_ptr, TestSharedPtr)
 	ASSERT_THROW(memory::not_null_ptr<std::shared_ptr<int>> rejected(null_pointer), std::exception);
 }
 
-TEST_F(test_not_null_ptr, TestUniquePtr)
+TEST_F(test_not_null_ptr, unique_ptr)
 {
 	auto list = std::make_unique<std::list<int>>(5);
 	memory::not_null_ptr<std::unique_ptr<std::list<int>>> ptr(std::move(list));
@@ -94,25 +93,25 @@ TEST_F(test_not_null_ptr, TestUniquePtr)
 	ASSERT_THROW(memory::not_null_ptr<std::unique_ptr<int>> rejected(std::move(null_pointer)), std::exception);
 }
 
-TEST_F(test_not_null_ptr, TestRawPtrInPlace)
+TEST_F(test_not_null_ptr, raw_ptr_in_place)
 {
 	auto ptr = memory::make_not_null_ptr<std::list<int>>(5);
 	ASSERT_EQ((*ptr).size(), 5);
 }
 
-TEST_F(test_not_null_ptr, TestSharedPtrInPlace)
+TEST_F(test_not_null_ptr, shared_ptr_in_place)
 {
 	auto ptr = memory::make_not_null_ptr<std::shared_ptr<std::list<int>>>(5);
 	ASSERT_EQ((*ptr).size(), 5);
 }
 
-TEST_F(test_not_null_ptr, TestUniquePtrInPlace)
+TEST_F(test_not_null_ptr, unique_ptr_in_place)
 {
 	auto ptr = memory::make_not_null_ptr<std::unique_ptr<std::list<int>>>(5);
 	ASSERT_EQ((*ptr).size(), 5);
 }
 
-TEST_F(test_not_null_ptr, TestRawPtrCopySharesOwnership)
+TEST_F(test_not_null_ptr, raw_ptr_copy_shares_ownership)
 {
 	int deletes = 0;
 	{
@@ -131,7 +130,7 @@ TEST_F(test_not_null_ptr, TestRawPtrCopySharesOwnership)
 	ASSERT_EQ(deletes, 1);
 }
 
-TEST_F(test_not_null_ptr, TestRawPtrSwapTransfersOwnership)
+TEST_F(test_not_null_ptr, raw_ptr_swap_transfers_ownership)
 {
 	std::vector<int*> deleted;
 	auto deleter = [&deleted](int* pointer)
@@ -151,7 +150,7 @@ TEST_F(test_not_null_ptr, TestRawPtrSwapTransfersOwnership)
 	ASSERT_EQ(*first, 2);
 }
 
-TEST_F(test_not_null_ptr, TestSharedPtrMoveKeepsSourceNotNull)
+TEST_F(test_not_null_ptr, shared_ptr_move_keeps_source_not_null)
 {
 	memory::not_null_ptr<std::shared_ptr<int>> source(std::make_shared<int>(5));
 	auto target = std::move(source);
@@ -161,7 +160,7 @@ TEST_F(test_not_null_ptr, TestSharedPtrMoveKeepsSourceNotNull)
 	ASSERT_EQ(*target, 5);
 }
 
-TEST_F(test_not_null_ptr, TestComparison)
+TEST_F(test_not_null_ptr, comparison)
 {
 	auto first = memory::make_not_null_ptr<std::shared_ptr<int>>(1);
 	auto second = first;
@@ -172,19 +171,19 @@ TEST_F(test_not_null_ptr, TestComparison)
 	ASSERT_TRUE(first < third || third < first);
 }
 
-TEST_F(test_not_null_ptr, TestSharedPtrInPlaceWithoutArguments)
+TEST_F(test_not_null_ptr, shared_ptr_in_place_without_arguments)
 {
 	auto ptr = memory::make_not_null_ptr<std::shared_ptr<std::list<int>>>();
 	ASSERT_TRUE(ptr->empty());
 }
 
-TEST_F(test_not_null_ptr, TestUniquePtrIsNotMovable)
+TEST_F(test_not_null_ptr, unique_ptr_is_not_movable)
 {
 	static_assert(!std::is_move_constructible_v<memory::not_null_ptr<std::unique_ptr<int>>>);
 	static_assert(!std::is_move_assignable_v<memory::not_null_ptr<std::unique_ptr<int>>>);
 }
 
-TEST_F(test_not_null_ptr, TestRawPtrNonOwningKeepsStackObject)
+TEST_F(test_not_null_ptr, raw_ptr_non_owning_keeps_stack_object)
 {
 	int stack_value = 5;
 	{
@@ -196,7 +195,7 @@ TEST_F(test_not_null_ptr, TestRawPtrNonOwningKeepsStackObject)
 	ASSERT_EQ(stack_value, 10);
 }
 
-TEST_F(test_not_null_ptr, TestRawPtrNonOwningDeducesPointerType)
+TEST_F(test_not_null_ptr, raw_ptr_non_owning_deduces_pointer_type)
 {
 	int stack_value = 5;
 	memory::not_null_ptr ptr(&stack_value, memory::non_owning);
@@ -206,7 +205,7 @@ TEST_F(test_not_null_ptr, TestRawPtrNonOwningDeducesPointerType)
 	ASSERT_TRUE(deduced_raw_pointer);
 }
 
-TEST_F(test_not_null_ptr, RawPtrArrowReachesMember)
+TEST_F(test_not_null_ptr, raw_ptr_arrow_reaches_member)
 {
 	std::list<int> stack_list{ 1, 2 };
 	memory::not_null_ptr<std::list<int>*> ptr(&stack_list, memory::non_owning);
@@ -214,7 +213,7 @@ TEST_F(test_not_null_ptr, RawPtrArrowReachesMember)
 	ASSERT_EQ(ptr->size(), size_t{ 2 });
 }
 
-TEST_F(test_not_null_ptr, TestRawPtrOwningDeletesOnce)
+TEST_F(test_not_null_ptr, raw_ptr_owning_deletes_once)
 {
 	int destroyed = 0;
 	{
@@ -225,7 +224,7 @@ TEST_F(test_not_null_ptr, TestRawPtrOwningDeletesOnce)
 	ASSERT_EQ(destroyed, 1);
 }
 
-TEST_F(test_not_null_ptr, NullPointerMessageNamesNotNullPtr)
+TEST_F(test_not_null_ptr, null_pointer_message_names_not_null_ptr)
 {
 	constexpr int* null_pointer = nullptr;
 	try
@@ -239,7 +238,7 @@ TEST_F(test_not_null_ptr, NullPointerMessageNamesNotNullPtr)
 	}
 }
 
-TEST_F(test_not_null_ptr, MakeRequiredNonOwningKeepsStackObject)
+TEST_F(test_not_null_ptr, make_required_non_owning_keeps_stack_object)
 {
 	int destroyed = 0;
 	destruction_counter counter{ destroyed };
@@ -251,7 +250,7 @@ TEST_F(test_not_null_ptr, MakeRequiredNonOwningKeepsStackObject)
 	ASSERT_EQ(destroyed, 0);
 }
 
-TEST_F(test_not_null_ptr, MakeRequiredOwningDeletesOnce)
+TEST_F(test_not_null_ptr, make_required_owning_deletes_once)
 {
 	int destroyed = 0;
 	{
@@ -263,10 +262,11 @@ TEST_F(test_not_null_ptr, MakeRequiredOwningDeletesOnce)
 }
 
 #if defined(JANECEKVIT_TEST_RAW_POINTER_MAKE_REQUIRED_IS_DEPRECATED)
-TEST_F(test_not_null_ptr, RawPointerMakeRequiredIsDeprecated)
+TEST_F(test_not_null_ptr, raw_pointer_make_required_is_deprecated)
 {
 	const auto ptr = memory::make_required<int*>(new int(5));
 	ASSERT_EQ(*ptr, 5);
 }
 #endif
+} // namespace
 } // namespace framework_tests

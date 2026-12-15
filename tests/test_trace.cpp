@@ -214,6 +214,8 @@ struct std::formatter<framework_tests::printable_callable, char> : std::formatte
 
 namespace framework_tests
 {
+namespace
+{
 class test_trace : public ::testing::Test
 {
 };
@@ -226,7 +228,7 @@ class test_trace_syslog : public ::testing::TestWithParam<syslog_case>
 {
 };
 
-TEST_P(test_trace_threshold, LineIsWrittenOnlyAtConfiguredLevelOrMoreImportantOne)
+TEST_P(test_trace_threshold, line_is_written_only_at_configured_level_or_more_important_one)
 {
 	narrow_trace trace;
 	trace.set_level(GetParam().configured);
@@ -236,7 +238,7 @@ TEST_P(test_trace_threshold, LineIsWrittenOnlyAtConfiguredLevelOrMoreImportantOn
 	ASSERT_EQ(trace.size(), GetParam().written ? size_t{ 1 } : size_t{ 0 });
 }
 
-INSTANTIATE_TEST_SUITE_P(Levels, test_trace_threshold,
+INSTANTIATE_TEST_SUITE_P(levels, test_trace_threshold,
 	::testing::Values(
 		threshold_case{ tracing::level::info, tracing::level::debug, false },
 		threshold_case{ tracing::level::info, tracing::level::info, true },
@@ -253,12 +255,12 @@ INSTANTIATE_TEST_SUITE_P(Levels, test_trace_threshold,
 		threshold_case{ between_notice_and_info, tracing::level::info, false },
 		threshold_case{ between_notice_and_info, tracing::level::notice, true }));
 
-TEST_P(test_trace_syslog, LevelMapsToSyslogSeverity)
+TEST_P(test_trace_syslog, level_maps_to_syslog_severity)
 {
 	ASSERT_EQ(tracing::to_syslog_severity(GetParam().line), GetParam().severity);
 }
 
-INSTANTIATE_TEST_SUITE_P(Levels, test_trace_syslog,
+INSTANTIATE_TEST_SUITE_P(levels, test_trace_syslog,
 	::testing::Values(
 		syslog_case{ tracing::level::emergency, tracing::syslog_severity::emergency },
 		syslog_case{ tracing::level::alert, tracing::syslog_severity::alert },
@@ -274,7 +276,7 @@ INSTANTIATE_TEST_SUITE_P(Levels, test_trace_syslog,
 		syslog_case{ custom_verbose, tracing::syslog_severity::debug },
 		syslog_case{ static_cast<tracing::level>(255), tracing::syslog_severity::debug }));
 
-TEST_F(test_trace, NewTraceWritesDebugLines)
+TEST_F(test_trace, new_trace_writes_debug_lines)
 {
 	narrow_trace trace;
 
@@ -284,7 +286,7 @@ TEST_F(test_trace, NewTraceWritesDebugLines)
 	ASSERT_EQ(trace.size(), size_t{ 1 });
 }
 
-TEST_F(test_trace, QueueOfTraceReportsNoLockEvent)
+TEST_F(test_trace, queue_of_trace_reports_no_lock_event)
 {
 	int lock_events = 0;
 	const auto clear_callback = utility::make_finally([]()
@@ -307,7 +309,7 @@ TEST_F(test_trace, QueueOfTraceReportsNoLockEvent)
 	ASSERT_EQ(lock_events, 0);
 }
 
-TEST_F(test_trace, NewTraceWritesNoLevelBeyondDebug)
+TEST_F(test_trace, new_trace_writes_no_level_beyond_debug)
 {
 	narrow_trace trace;
 
@@ -316,7 +318,7 @@ TEST_F(test_trace, NewTraceWritesNoLevelBeyondDebug)
 	ASSERT_EQ(trace.size(), size_t{ 0 });
 }
 
-TEST_F(test_trace, DisabledTraceWritesNoLevel)
+TEST_F(test_trace, disabled_trace_writes_no_level)
 {
 	narrow_trace trace;
 	trace.disable();
@@ -327,7 +329,7 @@ TEST_F(test_trace, DisabledTraceWritesNoLevel)
 	ASSERT_EQ(trace.size(), size_t{ 0 });
 }
 
-TEST_F(test_trace, SetLevelAfterDisableWritesAgain)
+TEST_F(test_trace, set_level_after_disable_writes_again)
 {
 	narrow_trace trace;
 	trace.disable();
@@ -339,7 +341,7 @@ TEST_F(test_trace, SetLevelAfterDisableWritesAgain)
 	ASSERT_EQ(trace.size(), size_t{ 1 });
 }
 
-TEST_F(test_trace, DisabledLineSkipsLazyArgument)
+TEST_F(test_trace, disabled_line_skips_lazy_argument)
 {
 	narrow_trace trace;
 	trace.set_level(tracing::level::info);
@@ -354,7 +356,7 @@ TEST_F(test_trace, DisabledLineSkipsLazyArgument)
 	ASSERT_EQ(trace.size(), size_t{ 0 });
 }
 
-TEST_F(test_trace, WrittenLineCallsLazyArgumentOnce)
+TEST_F(test_trace, written_line_calls_lazy_argument_once)
 {
 	narrow_trace trace;
 	int calls = 0;
@@ -370,7 +372,7 @@ TEST_F(test_trace, WrittenLineCallsLazyArgumentOnce)
 	ASSERT_EQ(written->data(), "calls 1");
 }
 
-TEST_F(test_trace, LazyActionRunsOnlyForWrittenLine)
+TEST_F(test_trace, lazy_action_runs_only_for_written_line)
 {
 	narrow_trace trace;
 	trace.set_level(tracing::level::info);
@@ -387,7 +389,7 @@ TEST_F(test_trace, LazyActionRunsOnlyForWrittenLine)
 	ASSERT_EQ(trace.size(), size_t{ 1 });
 }
 
-TEST_F(test_trace, FormatterRunsOnlyForWrittenLine)
+TEST_F(test_trace, formatter_runs_only_for_written_line)
 {
 	narrow_trace trace;
 	trace.set_level(tracing::level::info);
@@ -401,7 +403,7 @@ TEST_F(test_trace, FormatterRunsOnlyForWrittenLine)
 	ASSERT_EQ(trace.size(), size_t{ 1 });
 }
 
-TEST_F(test_trace, CallableWithFormatterIsPrintedNotCalled)
+TEST_F(test_trace, callable_with_formatter_is_printed_not_called)
 {
 	narrow_trace trace;
 	int calls = 0;
@@ -414,7 +416,7 @@ TEST_F(test_trace, CallableWithFormatterIsPrintedNotCalled)
 	ASSERT_EQ(written->data(), "printed");
 }
 
-TEST_F(test_trace, FunctionPointerIsCalledOnlyForWrittenLine)
+TEST_F(test_trace, function_pointer_is_called_only_for_written_line)
 {
 	narrow_trace trace;
 	trace.set_level(tracing::level::info);
@@ -429,7 +431,7 @@ TEST_F(test_trace, FunctionPointerIsCalledOnlyForWrittenLine)
 	ASSERT_EQ(written->data(), "1");
 }
 
-TEST_F(test_trace, DisabledScopeSkipsGuardedBlock)
+TEST_F(test_trace, disabled_scope_skips_guarded_block)
 {
 	narrow_trace trace;
 	trace.set_level(tracing::level::info);
@@ -445,7 +447,7 @@ TEST_F(test_trace, DisabledScopeSkipsGuardedBlock)
 	ASSERT_EQ(trace.size(), size_t{ 0 });
 }
 
-TEST_F(test_trace, DisabledScopeCallsNoLazyArgument)
+TEST_F(test_trace, disabled_scope_calls_no_lazy_argument)
 {
 	narrow_trace trace;
 	trace.set_level(tracing::level::info);
@@ -461,7 +463,7 @@ TEST_F(test_trace, DisabledScopeCallsNoLazyArgument)
 	ASSERT_EQ(trace.size(), size_t{ 0 });
 }
 
-TEST_F(test_trace, ScopeKeepsLevelDecisionMadeWhenItWasStarted)
+TEST_F(test_trace, scope_keeps_level_decision_made_when_it_was_started)
 {
 	narrow_trace trace;
 	const auto scope = trace.scope(tracing::level::info);
@@ -472,7 +474,7 @@ TEST_F(test_trace, ScopeKeepsLevelDecisionMadeWhenItWasStarted)
 	ASSERT_EQ(trace.size(), size_t{ 1 });
 }
 
-TEST_F(test_trace, ScopeWritesEachLineAsItsOwnEvent)
+TEST_F(test_trace, scope_writes_each_line_as_its_own_event)
 {
 	narrow_trace trace;
 	const auto scope = trace.scope(tracing::level::info);
@@ -488,7 +490,7 @@ TEST_F(test_trace, ScopeWritesEachLineAsItsOwnEvent)
 	ASSERT_EQ(second->data(), "second 2");
 }
 
-TEST_F(test_trace, ScopeEventCarriesLevelOfItsScope)
+TEST_F(test_trace, scope_event_carries_level_of_its_scope)
 {
 	narrow_trace trace;
 	const auto scope = trace.scope(tracing::level::notice);
@@ -500,7 +502,7 @@ TEST_F(test_trace, ScopeEventCarriesLevelOfItsScope)
 	ASSERT_EQ(written->line_level(), tracing::level::notice);
 }
 
-TEST_F(test_trace, ScopeEventCarriesTimeFromScopeStartToLogCall)
+TEST_F(test_trace, scope_event_carries_time_from_scope_start_to_log_call)
 {
 	narrow_trace trace;
 	const auto before_start = std::chrono::steady_clock::now();
@@ -518,7 +520,7 @@ TEST_F(test_trace, ScopeEventCarriesTimeFromScopeStartToLogCall)
 	ASSERT_LE(written->duration().count(), (after_log - before_start).count());
 }
 
-TEST_F(test_trace, EveryLineOfScopeIsMeasuredFromItsStart)
+TEST_F(test_trace, every_line_of_scope_is_measured_from_its_start)
 {
 	narrow_trace trace;
 	const auto scope = trace.scope(tracing::level::info);
@@ -537,7 +539,7 @@ TEST_F(test_trace, EveryLineOfScopeIsMeasuredFromItsStart)
 	ASSERT_GE(second->duration().count(), (before_second - after_start).count());
 }
 
-TEST_F(test_trace, LineWrittenByLogHasZeroDuration)
+TEST_F(test_trace, line_written_by_log_has_zero_duration)
 {
 	narrow_trace trace;
 
@@ -549,7 +551,7 @@ TEST_F(test_trace, LineWrittenByLogHasZeroDuration)
 }
 
 #ifndef __APPLE__
-TEST_F(test_trace, ScopeEventCarriesCallSiteOfItsOwnLine)
+TEST_F(test_trace, scope_event_carries_call_site_of_its_own_line)
 {
 	narrow_trace trace;
 	const auto scope = trace.scope(tracing::level::info);
@@ -567,7 +569,7 @@ TEST_F(test_trace, ScopeEventCarriesCallSiteOfItsOwnLine)
 }
 #endif
 
-TEST_F(test_trace, ScopeIsSubjectOfExtensionMethod)
+TEST_F(test_trace, scope_is_subject_of_extension_method)
 {
 	narrow_trace trace;
 	const extensions::extension_method log_summary{ [](const narrow_scope& scope)
@@ -583,7 +585,7 @@ TEST_F(test_trace, ScopeIsSubjectOfExtensionMethod)
 	ASSERT_EQ(written->data(), "summary");
 }
 
-TEST_F(test_trace, LazyArgumentsRunLeftToRight)
+TEST_F(test_trace, lazy_arguments_run_left_to_right)
 {
 	narrow_trace trace;
 	std::vector<int> order;
@@ -607,7 +609,7 @@ TEST_F(test_trace, LazyArgumentsRunLeftToRight)
 	ASSERT_EQ(order, (std::vector<int>{ 1, 2, 3 }));
 }
 
-TEST_F(test_trace, ExceptionFromLazyArgumentBecomesLineText)
+TEST_F(test_trace, exception_from_lazy_argument_becomes_line_text)
 {
 	narrow_trace trace;
 
@@ -621,7 +623,7 @@ TEST_F(test_trace, ExceptionFromLazyArgumentBecomesLineText)
 	ASSERT_NE(written->data().find("Unexpected exception: lazy failure"), std::string::npos);
 }
 
-TEST_F(test_trace, LazyArgumentsAfterThrowingOneAreSkipped)
+TEST_F(test_trace, lazy_arguments_after_throwing_one_are_skipped)
 {
 	narrow_trace trace;
 	int later_calls = 0;
@@ -638,7 +640,7 @@ TEST_F(test_trace, LazyArgumentsAfterThrowingOneAreSkipped)
 	ASSERT_EQ(later_calls, 0);
 }
 
-TEST_F(test_trace, TraceWithoutTextTypeIsWide)
+TEST_F(test_trace, trace_without_text_type_is_wide)
 {
 	const bool trace_is_wide = std::is_same_v<tracing::trace<>, wide_trace>;
 	const bool scope_is_wide = std::is_same_v<tracing::trace_scope<>, tracing::trace_scope<std::wstring>>;
@@ -647,7 +649,7 @@ TEST_F(test_trace, TraceWithoutTextTypeIsWide)
 	ASSERT_TRUE(scope_is_wide);
 }
 
-TEST_F(test_trace, WideTraceFormatsWideTextAndLazyResult)
+TEST_F(test_trace, wide_trace_formats_wide_text_and_lazy_result)
 {
 	wide_trace trace;
 	const std::wstring user = L"alice";
@@ -659,7 +661,7 @@ TEST_F(test_trace, WideTraceFormatsWideTextAndLazyResult)
 	ASSERT_EQ(written->data(), L"alice literal lazy");
 }
 
-TEST_F(test_trace, WideTraceRejectsNarrowText)
+TEST_F(test_trace, wide_trace_rejects_narrow_text)
 {
 	ASSERT_FALSE(wide_loggable<std::string&>);
 	ASSERT_FALSE(wide_loggable<std::string_view>);
@@ -667,14 +669,14 @@ TEST_F(test_trace, WideTraceRejectsNarrowText)
 	ASSERT_FALSE(wide_loggable<returns_string>);
 }
 
-TEST_F(test_trace, NarrowTraceRejectsWideText)
+TEST_F(test_trace, narrow_trace_rejects_wide_text)
 {
 	ASSERT_FALSE(loggable<std::wstring&>);
 	ASSERT_FALSE(loggable<const wchar_t(&)[5]>);
 	ASSERT_FALSE(loggable<returns_wide_string>);
 }
 
-TEST_F(test_trace, WideTraceWritesTextOfExceptionFromLazyArgument)
+TEST_F(test_trace, wide_trace_writes_text_of_exception_from_lazy_argument)
 {
 	wide_trace trace;
 
@@ -688,7 +690,7 @@ TEST_F(test_trace, WideTraceWritesTextOfExceptionFromLazyArgument)
 	ASSERT_NE(written->data().find(L"Unexpected exception: lazy failure"), std::wstring::npos);
 }
 
-TEST_F(test_trace, EventCarriesLevelThreadTimeAndCallSite)
+TEST_F(test_trace, event_carries_level_thread_time_and_call_site)
 {
 	narrow_trace trace;
 	const auto before = std::chrono::system_clock::now();
@@ -711,12 +713,12 @@ TEST_F(test_trace, EventCarriesLevelThreadTimeAndCallSite)
 #endif
 }
 
-TEST_F(test_trace, EventDataOfTemporaryIsReturnedByValue)
+TEST_F(test_trace, event_data_of_temporary_is_returned_by_value)
 {
 	ASSERT_FALSE(std::is_reference_v<decltype(std::declval<narrow_trace::event>().data())>);
 }
 
-TEST_F(test_trace, LogAcceptsCheapAndLazyArguments)
+TEST_F(test_trace, log_accepts_cheap_and_lazy_arguments)
 {
 	ASSERT_TRUE(loggable<int>);
 	ASSERT_TRUE(loggable<std::string&>);
@@ -728,7 +730,7 @@ TEST_F(test_trace, LogAcceptsCheapAndLazyArguments)
 	ASSERT_TRUE(loggable<printable_callable>);
 }
 
-TEST_F(test_trace, LogRejectsUnformattableAndCostlyArguments)
+TEST_F(test_trace, log_rejects_unformattable_and_costly_arguments)
 {
 	ASSERT_FALSE(loggable<no_formatter&>);
 	ASSERT_FALSE(loggable<returns_no_formatter>);
@@ -737,7 +739,7 @@ TEST_F(test_trace, LogRejectsUnformattableAndCostlyArguments)
 	ASSERT_FALSE(loggable<std::string>);
 }
 
-TEST_F(test_trace, LogChecksPlaceholderCountAtCompileTime)
+TEST_F(test_trace, log_checks_placeholder_count_at_compile_time)
 {
 	const bool accepts_matching_count = accepts_text<trace_log_format<int, int>, two_placeholders>;
 	const bool accepts_missing_argument = accepts_text<trace_log_format<int>, two_placeholders>;
@@ -746,7 +748,7 @@ TEST_F(test_trace, LogChecksPlaceholderCountAtCompileTime)
 	ASSERT_FALSE(accepts_missing_argument);
 }
 
-TEST_F(test_trace, LogChecksFormatSpecificationAgainstLazyResult)
+TEST_F(test_trace, log_checks_format_specification_against_lazy_result)
 {
 	const bool accepts_number_as_decimal = accepts_text<trace_log_format<returns_int>, decimal_placeholder>;
 	const bool accepts_text_as_decimal = accepts_text<trace_log_format<returns_string>, decimal_placeholder>;
@@ -755,7 +757,7 @@ TEST_F(test_trace, LogChecksFormatSpecificationAgainstLazyResult)
 	ASSERT_FALSE(accepts_text_as_decimal);
 }
 
-TEST_F(test_trace, ScopeLogChecksFormatAtCompileTime)
+TEST_F(test_trace, scope_log_checks_format_at_compile_time)
 {
 	const bool accepts_matching_count = accepts_text<scope_log_format<int, int>, two_placeholders>;
 	const bool accepts_missing_argument = accepts_text<scope_log_format<int>, two_placeholders>;
@@ -766,27 +768,27 @@ TEST_F(test_trace, ScopeLogChecksFormatAtCompileTime)
 	ASSERT_FALSE(accepts_text_as_decimal);
 }
 
-TEST_F(test_trace, LogAcceptsLazyTemporaryThatIsNotTriviallyCopyable)
+TEST_F(test_trace, log_accepts_lazy_temporary_that_is_not_trivially_copyable)
 {
 	ASSERT_TRUE(loggable<returns_stored_text>);
 	ASSERT_TRUE(loggable<utility::lazy_action<returns_stored_text>>);
 }
 
-TEST_F(test_trace, ScopeLogAcceptsCheapAndLazyArguments)
+TEST_F(test_trace, scope_log_accepts_cheap_and_lazy_arguments)
 {
 	ASSERT_TRUE(scope_loggable<int>);
 	ASSERT_TRUE(scope_loggable<std::string&>);
 	ASSERT_TRUE(scope_loggable<returns_string>);
 }
 
-TEST_F(test_trace, ScopeLogRejectsUnformattableAndCostlyArguments)
+TEST_F(test_trace, scope_log_rejects_unformattable_and_costly_arguments)
 {
 	ASSERT_FALSE(scope_loggable<no_formatter&>);
 	ASSERT_FALSE(scope_loggable<returns_nothing>);
 	ASSERT_FALSE(scope_loggable<std::string>);
 }
 
-TEST_F(test_trace, ConsumerReceivesLinesFromSeveralProducers)
+TEST_F(test_trace, consumer_receives_lines_from_several_producers)
 {
 	narrow_trace trace;
 	std::vector<std::thread> producers;
@@ -807,7 +809,7 @@ TEST_F(test_trace, ConsumerReceivesLinesFromSeveralProducers)
 	ASSERT_EQ(received, producer_count * lines_per_producer);
 }
 
-TEST_F(test_trace, FullQueueDropsOldestEvent)
+TEST_F(test_trace, full_queue_drops_oldest_event)
 {
 	narrow_trace trace;
 	trace.set_queue_limit(2);
@@ -823,7 +825,7 @@ TEST_F(test_trace, FullQueueDropsOldestEvent)
 	ASSERT_EQ(trace.size(), size_t{ 1 });
 }
 
-TEST_F(test_trace, QueueWithoutRoomDropsEveryEvent)
+TEST_F(test_trace, queue_without_room_drops_every_event)
 {
 	narrow_trace trace;
 	trace.set_queue_limit(0);
@@ -835,7 +837,7 @@ TEST_F(test_trace, QueueWithoutRoomDropsEveryEvent)
 }
 
 #if defined(JANECEKVIT_HAS_JTHREAD)
-TEST_F(test_trace, RequestedStopEndsWaitForNextTrace)
+TEST_F(test_trace, requested_stop_ends_wait_for_next_trace)
 {
 	narrow_trace trace;
 	std::stop_source stop;
@@ -850,7 +852,7 @@ TEST_F(test_trace, RequestedStopEndsWaitForNextTrace)
 	ASSERT_FALSE(waiting.get());
 }
 
-TEST_F(test_trace, WaitWithStopTokenReturnsQueuedEvent)
+TEST_F(test_trace, wait_with_stop_token_returns_queued_event)
 {
 	narrow_trace trace;
 	std::stop_source stop;
@@ -864,6 +866,7 @@ TEST_F(test_trace, WaitWithStopTokenReturnsQueuedEvent)
 }
 #endif
 
+} // namespace
 } // namespace framework_tests
 
 #endif

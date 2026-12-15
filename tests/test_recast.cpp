@@ -17,13 +17,12 @@ struct base
 struct derived : public base
 {
 };
-} // namespace
 
 class test_recast : public ::testing::Test
 {
 };
 
-TEST_F(test_recast, TestRecast)
+TEST_F(test_recast, recast)
 {
 	auto derived_pointer = std::make_unique<derived>();
 	ASSERT_TRUE(static_cast<bool>(derived_pointer));
@@ -37,7 +36,7 @@ TEST_F(test_recast, TestRecast)
 	ASSERT_TRUE(static_cast<bool>(recast_back));
 }
 
-TEST_F(test_recast, TestRecastToUnrelatedDerivedThrowsAndKeepsOwnership)
+TEST_F(test_recast, recast_to_unrelated_derived_throws_and_keeps_ownership)
 {
 	struct other_derived : public base
 	{
@@ -48,4 +47,5 @@ TEST_F(test_recast, TestRecastToUnrelatedDerivedThrowsAndKeepsOwnership)
 	ASSERT_TRUE(static_cast<bool>(base_pointer));
 }
 
+} // namespace
 } // namespace framework_tests

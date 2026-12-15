@@ -40,19 +40,18 @@ struct exposed_pool : sync_thread_pool
 	using sync_thread_pool::_add_workers;
 	using sync_thread_pool::sync_thread_pool;
 };
-} // namespace
 
 class test_sync_thread_pool : public ::testing::Test
 {
 };
 
-TEST_F(test_sync_thread_pool, PoolSize)
+TEST_F(test_sync_thread_pool, pool_size)
 {
 	sync_thread_pool pool(thread_size);
 	ASSERT_EQ(pool.pool_size(), thread_size);
 }
 
-TEST_F(test_sync_thread_pool, Size)
+TEST_F(test_sync_thread_pool, size)
 {
 	std::promise<void> promise;
 	auto future = promise.get_future().share();
@@ -74,7 +73,7 @@ TEST_F(test_sync_thread_pool, Size)
 	ASSERT_LE(queued, size_t{ 2 });
 }
 
-TEST_F(test_sync_thread_pool, AddTask)
+TEST_F(test_sync_thread_pool, add_task)
 {
 	std::atomic<int> counter = 0;
 	{
@@ -90,7 +89,7 @@ TEST_F(test_sync_thread_pool, AddTask)
 	ASSERT_EQ(counter, 1);
 }
 
-TEST_F(test_sync_thread_pool, AddTaskLambda)
+TEST_F(test_sync_thread_pool, add_task_lambda)
 {
 	std::atomic<int> counter = 0;
 	{
@@ -103,7 +102,7 @@ TEST_F(test_sync_thread_pool, AddTaskLambda)
 	ASSERT_EQ(counter, 1);
 }
 
-TEST_F(test_sync_thread_pool, AddWaitableTask)
+TEST_F(test_sync_thread_pool, add_waitable_task)
 {
 	std::atomic<int> counter = 0;
 	sync_thread_pool pool(thread_size);
@@ -117,7 +116,7 @@ TEST_F(test_sync_thread_pool, AddWaitableTask)
 	ASSERT_EQ(counter, 1);
 }
 
-TEST_F(test_sync_thread_pool, AddWaitableTaskWithResult)
+TEST_F(test_sync_thread_pool, add_waitable_task_with_result)
 {
 	sync_thread_pool pool(thread_size);
 	auto result = pool.add_waitable_task(std::packaged_task<int()>([]()
@@ -127,7 +126,7 @@ TEST_F(test_sync_thread_pool, AddWaitableTaskWithResult)
 	ASSERT_EQ(result.get(), 5);
 }
 
-TEST_F(test_sync_thread_pool, AddWaitableTaskWithResultLambda)
+TEST_F(test_sync_thread_pool, add_waitable_task_with_result_lambda)
 {
 	sync_thread_pool pool(thread_size);
 	auto result = pool.add_waitable_task([]()
@@ -137,7 +136,7 @@ TEST_F(test_sync_thread_pool, AddWaitableTaskWithResultLambda)
 	ASSERT_EQ(result.get(), 5);
 }
 
-TEST_F(test_sync_thread_pool, AddWaitableTaskException)
+TEST_F(test_sync_thread_pool, add_waitable_task_exception)
 {
 	sync_thread_pool pool(thread_size);
 	std::packaged_task<void()> task([]()
@@ -149,7 +148,7 @@ TEST_F(test_sync_thread_pool, AddWaitableTaskException)
 	ASSERT_THROW(result.get(), std::exception);
 }
 
-TEST_F(test_sync_thread_pool, AddMultipleTasks)
+TEST_F(test_sync_thread_pool, add_multiple_tasks)
 {
 	constexpr int task_count = 1000;
 	std::atomic<int> counter = 0;
@@ -170,7 +169,7 @@ TEST_F(test_sync_thread_pool, AddMultipleTasks)
 	ASSERT_EQ(counter, task_count);
 }
 
-TEST_F(test_sync_thread_pool, AddTaskExceptionKeepsWorkerAlive)
+TEST_F(test_sync_thread_pool, add_task_exception_keeps_worker_alive)
 {
 	std::atomic<int> counter = 0;
 	{
@@ -188,32 +187,32 @@ TEST_F(test_sync_thread_pool, AddTaskExceptionKeepsWorkerAlive)
 	ASSERT_EQ(counter, 1);
 }
 
-TEST_F(test_sync_thread_pool, AddTaskPropagatesExceptionFromTaskCopy)
+TEST_F(test_sync_thread_pool, add_task_propagates_exception_from_task_copy)
 {
 	sync_thread_pool pool(thread_size);
 	throwing_copy_task task;
 	ASSERT_THROW(pool.add_task(task), std::runtime_error);
 }
 
-TEST_F(test_sync_thread_pool, AddWaitableTaskPropagatesExceptionFromTaskCopy)
+TEST_F(test_sync_thread_pool, add_waitable_task_propagates_exception_from_task_copy)
 {
 	sync_thread_pool pool(thread_size);
 	throwing_copy_task task;
 	ASSERT_THROW(static_cast<void>(pool.add_waitable_task(task)), std::runtime_error);
 }
 
-TEST_F(test_sync_thread_pool, PoolWithoutWorkersIsRejected)
+TEST_F(test_sync_thread_pool, pool_without_workers_is_rejected)
 {
 	ASSERT_THROW(sync_thread_pool pool(0), std::invalid_argument);
 }
 
-TEST_F(test_sync_thread_pool, SizeDoesNotConvertToPool)
+TEST_F(test_sync_thread_pool, size_does_not_convert_to_pool)
 {
 	const bool converts = std::is_convertible_v<size_t, sync_thread_pool>;
 	ASSERT_FALSE(converts);
 }
 
-TEST_F(test_sync_thread_pool, ClearDropsQueuedTasks)
+TEST_F(test_sync_thread_pool, clear_drops_queued_tasks)
 {
 	std::promise<void> started;
 	std::promise<void> release;
@@ -241,10 +240,11 @@ TEST_F(test_sync_thread_pool, ClearDropsQueuedTasks)
 	ASSERT_EQ(running.wait_for(10s), std::future_status::ready);
 }
 
-TEST_F(test_sync_thread_pool, AddWorkersMayThrow)
+TEST_F(test_sync_thread_pool, add_workers_may_throw)
 {
 	ASSERT_FALSE(noexcept(std::declval<exposed_pool&>()._add_workers(thread_size)));
 }
+} // namespace
 } // namespace framework_tests
 
 #endif // defined(JANECEKVIT_HAS_JTHREAD)

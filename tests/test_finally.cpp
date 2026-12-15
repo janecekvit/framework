@@ -9,11 +9,13 @@ using namespace janecekvit;
 
 namespace framework_tests
 {
+namespace
+{
 class test_finally : public ::testing::Test
 {
 };
 
-TEST_F(test_finally, TestFinallyAction)
+TEST_F(test_finally, finally_action)
 {
 	int result = 0;
 	{
@@ -28,7 +30,7 @@ TEST_F(test_finally, TestFinallyAction)
 	ASSERT_EQ(result, 5);
 }
 
-TEST_F(test_finally, TestFinallyActionWithException)
+TEST_F(test_finally, finally_action_with_exception)
 {
 	int result = 0;
 	bool exception_thrown = false;
@@ -55,7 +57,7 @@ TEST_F(test_finally, TestFinallyActionWithException)
 	ASSERT_TRUE(exception_thrown);
 }
 
-TEST_F(test_finally, TestFinallyMethod)
+TEST_F(test_finally, finally_method)
 {
 	int result = 0;
 	{
@@ -70,7 +72,7 @@ TEST_F(test_finally, TestFinallyMethod)
 	ASSERT_EQ(result, 5);
 }
 
-TEST_F(test_finally, TestFinallyMethodWithException)
+TEST_F(test_finally, finally_method_with_exception)
 {
 	int result = 0;
 	bool exception_thrown = false;
@@ -97,7 +99,7 @@ TEST_F(test_finally, TestFinallyMethodWithException)
 	ASSERT_TRUE(exception_thrown);
 }
 
-TEST_F(test_finally, TestFinallyNonStdException)
+TEST_F(test_finally, finally_non_std_exception)
 {
 	int result = 0;
 	{
@@ -111,7 +113,7 @@ TEST_F(test_finally, TestFinallyNonStdException)
 	ASSERT_EQ(result, 5);
 }
 
-TEST_F(test_finally, TestFinalActionNamedCallbacks)
+TEST_F(test_finally, final_action_named_callbacks)
 {
 	int result = 0;
 	bool exception_handled = false;
@@ -133,7 +135,7 @@ TEST_F(test_finally, TestFinalActionNamedCallbacks)
 	ASSERT_TRUE(exception_handled);
 }
 
-TEST_F(test_finally, TestFinalActionCannotBeDuplicated)
+TEST_F(test_finally, final_action_cannot_be_duplicated)
 {
 	using action_type = utility::final_action<void (*)()>;
 
@@ -143,4 +145,5 @@ TEST_F(test_finally, TestFinalActionCannotBeDuplicated)
 	ASSERT_FALSE(std::is_move_assignable_v<action_type>);
 }
 
+} // namespace
 } // namespace framework_tests

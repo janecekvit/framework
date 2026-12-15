@@ -81,16 +81,16 @@ No explanatory comments in code or tests. A comment earns its place only with a 
 GoogleTest only; GMock is disabled and the configure fails if it gets built.
 
 - One file per component: `tests/test_<component>.cpp`, fixture `class test_<component> : public ::testing::Test`, tests as `TEST_F`. Register the file in `TEST_SOURCES` in `CMakeLists.txt`.
-- File layout: includes, then `using namespace` lines, then `namespace framework_tests`. Test helpers go in one anonymous namespace at the top of `framework_tests`, before the fixture.
+- File layout: includes, then `using namespace` lines, then `namespace framework_tests` with one anonymous namespace that holds the whole file: helpers, then the fixture, then the tests.
 - Assertions: `ASSERT_*` (the family this repo uses), one family per test. Comparisons with `ASSERT_EQ` / `ASSERT_NE`, never `ASSERT_TRUE(a == b)`; `ASSERT_TRUE` / `ASSERT_FALSE` only for predicates.
-- New test names: PascalCase without `_` (GoogleTest reserves it), saying what is proven, not narrating.
+- Test names: `snake_case`, saying what is proven, not narrating; no `_` at either end and no `__`. GoogleTest joins the fixture and the test name into a class name (`test_trace` and `syslog_level` give the same one as `test_trace_syslog` and `level`). The anonymous namespace keeps such a pair in two files apart, and in one file the compiler rejects it.
 - Every test names the defect it catches: if the code under test were wrong, an assertion fails. Every bug fix gets a regression test that fails on the old code - run it against the old code to prove it.
 - One behavior per test. Cases that differ only by input and expectation become one `TEST_P` table.
 - Not worth a test: the standard library, a trivial mapping, pure forwarding, a duplicate of a test through the public API.
 - No empty `SetUp()` / `TearDown()` overrides. State a test installs process-wide (a logging callback, a tracking switch) is restored by an RAII guard or the fixture's `TearDown`, so a failed assertion cannot leak it into later tests. Declare the locals a callback captures before any object whose destructor can call it.
 - Deterministic: wait on a primitive with a 10 s timeout (`std::latch`, `std::promise` / `std::future::wait_for`, condition variable) and assert that it did not time out; never sleep to order threads. No `DISABLED_` or commented-out tests, no machine-dependent `GTEST_SKIP`, no `assert` (the Release run checks nothing).
 - A helper that can fail returns `::testing::AssertionResult`; a helper that asserts itself is called through `ASSERT_NO_FATAL_FAILURE`.
-- A diagnostic the compiler or the linker must give is tested from the component's own test file: code that has to fail to compile sits there under `#if defined(JANECEKVIT_TEST_<CASE>)`, a target excluded from `all` builds the file with that macro, and an `add_test` named `test_<component>.<Case>` builds the target and matches the message with `PASS_REGULAR_EXPRESSION`. Each runs only with the toolchain that gives the diagnostic.
+- A diagnostic the compiler or the linker must give is tested from the component's own test file: code that has to fail to compile sits there under `#if defined(JANECEKVIT_TEST_<CASE>)`, a target excluded from `all` builds the file with that macro, and an `add_test` named `test_<component>.<case>` builds the target and matches the message with `PASS_REGULAR_EXPRESSION`. Each runs only with the toolchain that gives the diagnostic.
 
 ## Public API
 
@@ -123,6 +123,15 @@ out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1
 
   Repeat with `-std=c++23`.
 - CI runs the tests with GCC 14 (C++23 Debug) under AddressSanitizer with UndefinedBehaviorSanitizer (`-DENABLE_SANITIZERS=ON`) and under ThreadSanitizer (`-DENABLE_THREAD_SANITIZER=ON`); both options are for Linux and macOS. A report fails the test. Under WSL build and run the ThreadSanitizer variant through `setarch -R`, or it stops with `unexpected memory mapping`.
+- Mutation testing runs on Linux with Clang and the [Mull](https://github.com/mull-project/mull) package for the same LLVM version. `-DENABLE_MUTATION_TESTING=ON` builds the tests with the Mull plugin, and `mull.yml` limits the mutants to `include/janecekvit`. Each mutant is one run of the whole test program, about 15 minutes in all on 20 workers:
+
+  ```bash
+  cmake -S . -B out/build/mutation -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_STANDARD=23 -DCMAKE_CXX_COMPILER=clang++-18 -DENABLE_MUTATION_TESTING=ON
+  cmake --build out/build/mutation --target framework_tests
+  mull-runner --allow-surviving --timeout 60000 --reporters IDE out/build/mutation/bin/framework_tests
+  ```
+
+  A surviving mutant is a missing assertion, a missing scenario or a change no test can observe. The build has no coverage instrumentation on purpose: with it Mull skips mutants on lines it takes for not executed, and it takes inline functions of a header for that although the tests run them.
 - Format only changed lines. `git-clang-format` is a Python script; on Windows its `python3` shebang hits the Microsoft Store alias, so call it through Python:
 
   ```bash

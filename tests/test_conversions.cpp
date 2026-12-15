@@ -51,7 +51,6 @@ const text_case malformed_utf8_cases[] = {
 	{ L"\ufffd",				   "\xFF"				},
 	{ L"p\ufffd\ufffdli\ufffd",	"p\xF8\xEDli\x9A"  },
 };
-} // namespace
 
 class test_conversions : public ::testing::Test
 {
@@ -69,54 +68,54 @@ class test_conversions_malformed_utf8 : public ::testing::TestWithParam<text_cas
 {
 };
 
-TEST_P(test_conversions_valid_text, ToStringEncodesUtf8)
+TEST_P(test_conversions_valid_text, to_string_encodes_utf8)
 {
 	ASSERT_EQ(GetParam().utf8, utility::conversions::to_string(GetParam().wide));
 }
 
-TEST_P(test_conversions_valid_text, ToWstringDecodesUtf8)
+TEST_P(test_conversions_valid_text, to_wstring_decodes_utf8)
 {
 	ASSERT_EQ(GetParam().wide, utility::conversions::to_wstring(GetParam().utf8));
 }
 
-TEST_P(test_conversions_malformed_wide, ToStringReplacesUnpairedSurrogate)
+TEST_P(test_conversions_malformed_wide, to_string_replaces_unpaired_surrogate)
 {
 	ASSERT_EQ(GetParam().utf8, utility::conversions::to_string(GetParam().wide));
 }
 
-TEST_P(test_conversions_malformed_utf8, ToWstringReplacesMalformedSequence)
+TEST_P(test_conversions_malformed_utf8, to_wstring_replaces_malformed_sequence)
 {
 	ASSERT_EQ(GetParam().wide, utility::conversions::to_wstring(GetParam().utf8));
 }
 
-INSTANTIATE_TEST_SUITE_P(CodePoints, test_conversions_valid_text, ::testing::ValuesIn(valid_text_cases));
-INSTANTIATE_TEST_SUITE_P(Surrogates, test_conversions_malformed_wide, ::testing::ValuesIn(malformed_wide_cases));
-INSTANTIATE_TEST_SUITE_P(Sequences, test_conversions_malformed_utf8, ::testing::ValuesIn(malformed_utf8_cases));
+INSTANTIATE_TEST_SUITE_P(code_points, test_conversions_valid_text, ::testing::ValuesIn(valid_text_cases));
+INSTANTIATE_TEST_SUITE_P(surrogates, test_conversions_malformed_wide, ::testing::ValuesIn(malformed_wide_cases));
+INSTANTIATE_TEST_SUITE_P(sequences, test_conversions_malformed_utf8, ::testing::ValuesIn(malformed_utf8_cases));
 
-TEST_F(test_conversions, TestContainerToString)
+TEST_F(test_conversions, container_to_string)
 {
 	ASSERT_EQ("a, b, c", utility::conversions::to_string<std::string>(std::vector<std::string>{ "a", "b", "c" }));
 	ASSERT_EQ("a", utility::conversions::to_string<std::string>(std::list<std::string>{ "a" }));
 	ASSERT_EQ("", utility::conversions::to_string<std::string>(std::vector<std::string>{}));
 }
 
-TEST_F(test_conversions, TestUnconvertibleWideStringReturnsEmpty)
+TEST_F(test_conversions, unconvertible_wide_string_returns_empty)
 {
 	ASSERT_EQ("", utility::conversions::to_locale_string(std::wstring(L"\u4e2d")));
 }
 
-TEST_F(test_conversions, LocaleConversionsKeepAscii)
+TEST_F(test_conversions, locale_conversions_keep_ascii)
 {
 	ASSERT_EQ("plain", utility::conversions::to_locale_string(L"plain"));
 	ASSERT_EQ(L"plain", utility::conversions::to_locale_wstring("plain"));
 }
 
-TEST_F(test_conversions, TestWideContainerToString)
+TEST_F(test_conversions, wide_container_to_string)
 {
 	ASSERT_EQ(L"a, b", utility::conversions::to_string<std::wstring>(std::vector<std::wstring>{ L"a", L"b" }));
 }
 
-TEST_F(test_conversions, TestConcurrentContainerToString)
+TEST_F(test_conversions, concurrent_container_to_string)
 {
 	auto container = synchronization::concurrent::vector<std::string>();
 	container.exclusive()->emplace_back("a");
@@ -125,4 +124,5 @@ TEST_F(test_conversions, TestConcurrentContainerToString)
 	ASSERT_EQ("a, b", utility::conversions::to_string<std::string>(container));
 }
 
+} // namespace
 } // namespace framework_tests
