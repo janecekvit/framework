@@ -227,22 +227,22 @@ TEST_F(test_concurrent, TestConcurrentAccessMultipleThreads)
 TEST_F(test_concurrent, TestIterators)
 {
 	auto container = prepare_testing_data();
-	auto begin = container.exclusive()->begin();
-	auto end = container.exclusive()->end();
-	auto size = container.exclusive()->size();
-
-	ASSERT_EQ(size, 3);
-	ASSERT_NE(begin, end);
-	container.exclusive()->emplace(20, 20);
-
-	auto const_begin = container.concurrent()->begin();
-	auto const_end = container.concurrent()->end();
-	size = container.concurrent()->size();
-	ASSERT_NE(const_begin, const_end);
-	ASSERT_EQ(size, 4);
+	{
+		auto writer = container.exclusive();
+		ASSERT_EQ(writer->size(), size_t{ 3 });
+		ASSERT_NE(writer->begin(), writer->end());
+		writer->emplace(20, 20);
+	}
 
 	{
-		auto scope_begin = container.exclusive()->begin();
+		auto reader = container.concurrent();
+		ASSERT_NE(reader->begin(), reader->end());
+		ASSERT_EQ(reader->size(), size_t{ 4 });
+	}
+
+	{
+		auto writer = container.exclusive();
+		auto scope_begin = writer->begin();
 		scope_begin->second++;
 		ASSERT_EQ(scope_begin->second, 6);
 	}
