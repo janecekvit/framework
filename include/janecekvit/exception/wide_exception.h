@@ -1,7 +1,7 @@
 #pragma once
 #include "janecekvit/compatibility/compiler_support.h"
 #include "janecekvit/constraints/constraints.h"
-#include "janecekvit/exception/narrow_exception.h"
+#include "janecekvit/exception/exception.h"
 #include "janecekvit/utility/conversions.h"
 
 #include <exception>
@@ -21,13 +21,13 @@ namespace janecekvit::exception
 /// <summary>
 /// Exception thrown with a wide format: wide_error() keeps the text exactly as given, what() holds it encoded as UTF-8.
 /// </summary>
-class wide_exception : public narrow_exception
+class wide_exception : public exception
 {
 public:
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 	template <janecekvit::constraints::format_wstring_view _Fmt, class... _Args>
 	explicit wide_exception(_Fmt&& format, std::tuple<_Args...> arguments = {}, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
-		: narrow_exception(std::move(location), std::move(thread))
+		: exception(std::move(location), std::move(thread))
 	{
 		_inner_processing(_format(std::forward<_Fmt>(format), std::move(arguments)));
 	}
@@ -41,7 +41,7 @@ public:
 #else
 	template <janecekvit::constraints::format_wstring_view _Fmt>
 	explicit wide_exception(_Fmt&& message, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
-		: narrow_exception(std::move(location), std::move(thread))
+		: exception(std::move(location), std::move(thread))
 	{
 		_inner_processing(std::wstring(std::wstring_view(message)));
 	}
@@ -91,5 +91,8 @@ private:
 
 	std::wstring _wide_error;
 };
+
+template <janecekvit::constraints::format_wstring_view _Fmt, class... _Args>
+throw_exception(_Fmt&&, _Args&&...) -> throw_exception<wide_exception, _Fmt, _Args...>;
 
 } // namespace janecekvit::exception

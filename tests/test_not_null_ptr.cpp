@@ -232,7 +232,7 @@ TEST_F(test_not_null_ptr, null_pointer_message_names_not_null_ptr)
 		memory::not_null_ptr<int*> rejected(null_pointer, memory::non_owning);
 		FAIL();
 	}
-	catch (const exception::narrow_exception& thrown)
+	catch (const exception::exception& thrown)
 	{
 		ASSERT_TRUE(std::string_view(thrown.what()).ends_with("Null pointer assignment to not_null_ptr"));
 	}

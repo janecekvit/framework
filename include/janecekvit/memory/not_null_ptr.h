@@ -53,7 +53,7 @@ public:
 		: _pointer(std::forward<_Fwd>(ptr))
 	{
 		if (!_pointer)
-			throw exception::narrow_exception("Null pointer assignment to not_null_ptr");
+			throw exception::exception("Null pointer assignment to not_null_ptr");
 	}
 
 	template <typename _Fwd>
@@ -76,7 +76,7 @@ public:
 		: _pointer(std::forward<_Fwd>(ptr))
 	{
 		if (!_pointer)
-			throw exception::narrow_exception("Null pointer assignment to not_null_ptr");
+			throw exception::exception("Null pointer assignment to not_null_ptr");
 
 		_deleter = deleter_type(_pointer, std::move(deleter));
 	}
@@ -94,7 +94,7 @@ public:
 		: _pointer(std::forward<_Fwd>(ptr))
 	{
 		if (!_pointer)
-			throw exception::narrow_exception("Null pointer assignment to not_null_ptr");
+			throw exception::exception("Null pointer assignment to not_null_ptr");
 	}
 
 	constexpr not_null_ptr(const not_null_ptr&) = default;
