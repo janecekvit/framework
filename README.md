@@ -159,6 +159,7 @@ The `throw_exception` template class simplifies throwing exceptions with formatt
 - **Custom exception class**: Extends std::exception for more informative error handling.
 - **Formatted error messages**: Supports formatting error messages using std::format and std::vformat. The text is a format string only when arguments follow it; a text without arguments is kept as written, braces included.
 - **Wide text**: `exception` takes narrow formats only. `wide_exception` derives from it, takes a wide format and keeps the wide text in `wide_error()`.
+- **Location in the text**: `what()` starts with the name of the source file without its directory, the line and column, the function and the thread. `source_location()` returns the location as the compiler recorded it, the whole path included.
 
 ```cpp
 #include "janecekvit/exception/exception.h"
@@ -367,6 +368,7 @@ It includes optimizations to ensure minimal performance impact and supports all 
 - **In-Place Allocation**: Supports in-place memory allocation using `make_not_null_ptr`.
 - **Explicit raw pointer ownership**: A raw pointer is wrapped either as owning, `not_null_ptr<T*>(ptr, memory::owning)` or with a custom deleter, or as non-owning, `not_null_ptr<T*>(ptr, memory::non_owning)` (equivalent to passing `nullptr`). Copies of an owning `not_null_ptr` share the ownership, the deleter is called once by the last copy.
 - **Deprecated single-argument raw constructor**: `not_null_ptr<T*>(ptr)` takes ownership and deletes `ptr` with `std::default_delete`, so wrapping the address of a stack object or of an object owned elsewhere is undefined behavior. It still compiles, with a deprecation warning; state the ownership explicitly instead.
+- **`make_required`**: `make_required<T*>(ptr, memory::owning)`, `make_required<T*>(ptr, memory::non_owning)` and `make_required<T*>(ptr, deleter)` state the ownership like the constructors. `make_required<T*>(ptr)` takes ownership and is deprecated for the same reason.
 - **Move semantics**: A moved-from raw or `std::shared_ptr` based `not_null_ptr` keeps its pointer. `not_null_ptr<std::unique_ptr<T>>` is neither copyable nor movable, because a moved-from `std::unique_ptr` would be null.
 - **`get()` is for reading**: `get()` returns a reference to the stored pointer. Assigning or resetting through it (`ptr.get() = nullptr`, `ptr.get().reset()`) is not checked and breaks the non-null guarantee; an owning raw pointer changed this way keeps its deleter bound to the original pointer.
 
@@ -419,10 +421,10 @@ std::unique_ptr<Derived> derivedPtr = memory::recast<Base, Derived>(std::move(ba
 #### Helpers
 Small helpers over STL containers, tuples, hashes and strings, one header each:
 
-- **`janecekvit/utility/container.h`**: `utility::execute_on_container` finds a key in a container and calls a callback with the found value.
+- **`janecekvit/utility/container.h`**: `utility::execute_on_container` finds a key in a container and calls a callback with the found value; for a missing key it returns a value-initialized result, which looks like a result of the callback. `utility::try_execute_on_container` tells the two apart: it returns a `std::optional` of the result, empty for a missing key, and `bool` for a callback that returns nothing.
 - **`janecekvit/utility/tuple.h`**: `utility::tuple::generate`, `utility::tuple::print` and `operator <<` for `std::tuple`. They stay in the nested `utility::tuple` namespace, so they do not meet `std::generate` and `std::print`, and the stream operator is opt-in.
 - **`janecekvit/utility/hash.h`**: `utility::hash_combine` combines hashes of multiple values.
-- **`janecekvit/utility/numeric.h`**: `utility::factorial` computes a factorial at compile time.
+- **`janecekvit/utility/numeric.h`**: `utility::factorial` computes a factorial at compile time. An argument whose factorial does not fit `std::size_t` (above 20 with a 64-bit `std::size_t`) does not compile.
 - **`janecekvit/utility/conversions.h`**: `utility::conversions::to_string` and `utility::conversions::to_wstring` convert between wide text and UTF-8, whatever the locale, and join containers; text that is not valid becomes U+FFFD. `utility::conversions::to_locale_string` and `utility::conversions::to_locale_wstring` convert by the current C locale and return an empty string for text that locale cannot convert. The nested namespace keeps them apart from `std::to_string` and `std::to_wstring`.
 
 ```cpp
@@ -555,6 +557,9 @@ The visibility of the getter and setter methods can be modified using access con
 - **Access Control**: Allows modifying the visibility of getter and setter methods using access control types by set visibility to parent class `property<T, public_access, public_access>`.
 - **Type Safety**: Ensures that the getter and setter functions are invocable with the provided arguments.
 - **Flexible Initialization**: Supports various ways to initialize the property, including direct value assignment and lambda functions for custom getter and setter logic.
+- **Assignment from another property**: `a.value = b.value` copies the value together with the getter and setter of `b.value`. It follows the setter access: with a private setter only the owner can do it.
+- **References write past the setter**: A reference or pointer taken from a property with a public setter (`int& r = prop`, `prop->member`, `&prop`) writes the value directly; only assignment and `set()` call the setter.
+- **Exceptions**: An exception thrown by a getter or setter reaches the caller of the property.
 
 ```cpp
 #include "janecekvit/utility/property.h"
@@ -629,6 +634,9 @@ The container supports type-safe access to the stored objects and provides vario
 - **Known types**: Known types are optimized for performance and they are stored in `std::variant`
 - **Unknown types**: Unknown types rest of types and there are internally stored in std::any.
 - **User defined types**: Extended known types e.g. `storage::heterogeneous_container<my_custom_type>` to improve performance impact.
+- **Iteration**: The container is a forward range of its `item`s, so range-based `for` and `std::ranges` algorithms work on it; `item::is_type<T>()` and `item::get<T>()` read one item.
+- **Construction**: A single value does not convert to a container implicitly: write `heterogeneous_container<>(5)`. Several values still do, as in `heterogeneous_container<> values = { 1, 2.5 };`.
+- **Missing types**: `size<T>()`, `empty<T>()`, `contains<T>()` and `clear<T>()` accept a type the container does not hold; `get<T>()`, `first<T>()`, `visit<T>()` and the `call` functions throw `bad_access` for a type that was never stored.
 - **Arrays and pointers**: A string literal is stored as `const char*` and a pointer as the pointer it is; the container does not copy what they point to. An array with writable elements, such as a local `char buffer[16]`, does not compile, because it would be stored as a pointer into that buffer. Pass a `std::string`, or pass the pointer explicitly.
 
 ```cpp
@@ -862,10 +870,10 @@ lock_tracking_runtime::clear_logging_callback();
 The callback runs on the locking thread, under the lock it reports, so it must not lock the same owner. Locks that the callback takes on other tracked owners are not reported, so it may write into a `concurrent::` container or a `tracing::trace`. `set_logging_callback` and `clear_logging_callback` wait for a running callback to return; a lock acquired meanwhile does not wait for them and is not reported.
 
 #### Mirrored Resource Owner
-The header `janecekvit/synchronization/mirrored.h` provides `mirrored::resource_owner<T>`, an owner for read-mostly data that keeps two mirrored instances of `T` (the left-right algorithm of Ramalhete and Correia). Readers never wait and write no shared memory; a writer applies every change to both instances, so a write neither copies `T` nor allocates.
+The header `janecekvit/synchronization/mirrored.h` provides `mirrored::resource_owner<T>`, an owner for read-mostly data that keeps two mirrored instances of `T` (the left-right algorithm of Ramalhete and Correia). Readers never wait for a writer's work; a writer applies every change to both instances, so a write neither copies `T` nor allocates.
 
-- **`read(callable)`** calls the callable with the instance readers currently see and returns its result by value (a reference result is copied before the read ends). A read only counts itself in on a cache line of its own thread, so reads scale with the number of threads. A long read delays every writer until it returns, and `update()` from inside the callable deadlocks.
-- **`update(callable)`**: writers are serialized by a mutex. The callable is applied to the instance readers do not see, readers are switched over to it, the writer waits until running reads have left the other instance, and the callable is applied there too. It runs twice, so it must be deterministic: no random numbers, clocks, generated ids or moving out of captured state. A throw from the first run publishes nothing; a throw from the second keeps the change published; either way both instances end equal.
+- **`read(callable)`** calls the callable with the instance readers currently see and returns its result by value (a reference result is copied before the read ends). A read only counts itself in on a cache line of its own thread, so reads scale with the number of threads. A long read delays every writer until it returns, and `update()` from inside the callable deadlocks. So does a read that waits for something only the waiting writer can provide.
+- **`update(callable)`**: writers are serialized by a mutex. The callable is applied to the instance readers do not see, readers are switched over to it, the writer waits until running reads have left the other instance, and the callable is applied there too. A writer that waits longer than a short spin sleeps, and the last reader it waits for wakes it on its way out; no other read pays more than one load of an atomic for that. It runs twice, so it must be deterministic: no random numbers, clocks, generated ids or moving out of captured state. A throw from the first run publishes nothing; a throw from the second keeps the change published; either way both instances end equal.
 - `T` must be copy-constructible and copy-assignable, and the owner holds two instances of it for its whole lifetime. Aliases name the owner of a standard container: `mirrored::vector<int>`, `mirrored::unordered_map<std::string, int>`, `mirrored::array<int, 4>` and the like.
 - Without `NDEBUG`, `update()` called from inside `read()` or `update()` of the same owner on the same thread throws `std::logic_error` instead of deadlocking; with `NDEBUG` the check costs nothing and the call deadlocks. Build every translation unit that shares an owner with the same `NDEBUG` setting.
 - **When to use it.** It fits read-mostly data next to reads that must scale or keep a low latency, also a large `T` written often, such as a map with thousands of nodes: a write costs two applications of the change, never a copy of the whole `T`. A reader that needs a consistent snapshot beyond one call can keep a `std::shared_ptr<const X>` inside `T` and copy it out. A change that cannot run twice, writes running back to back, or a `T` that must not exist twice in memory stay with `std::mutex` or `concurrent::resource_owner`.
@@ -1055,13 +1063,15 @@ t.join();
 #### Wait for Multiple Signals
 This header file, `janecekvit/synchronization/wait_for_multiple_signals.h` provides a mechanism for waiting on multiple signals in C++. 
 
-It supports various synchronization primitives and allows threads to wait for multiple signals and retrieve the state of the signal that was triggered.
+Each value of the enum is an auto-reset signal of its own and one wait covers all of them, like `WaitForMultipleObjects` on Windows.
 It supported synchronization primitives are, `std::condition_variable_any`, `std::condition_variable` and `std::binary_semaphore`.
 
-- **Multiple Signal Waiting**: Allows threads to wait for multiple signals and retrieve the state of the signal that was triggered.
+- **Multiple Signal Waiting**: A wait returns one signaled state and resets it. The other signaled states stay signaled and are returned by the next waits, so no state is lost when several are signalized before a waiter runs.
+- **Order**: When several states are signaled, a wait returns the one with the lowest value first, as `WaitForMultipleObjects` returns the lowest index. Put the state that must win, such as a stop request, first in the enum.
+- **Auto-Reset**: Signalizing a state that is already signaled changes nothing; it releases one wait, not two.
 - **Flexible Synchronization Primitives**: Can be used with std::condition_variable_any, std::condition_variable, and std::binary_semaphore.
-- **Predicate Support**: Allows waiting with a predicate to customize the wake-up condition.
-- **Timeout Support**: Supports waiting with timeouts using wait_for and wait_until methods.
+- **Predicate Support**: Allows waiting with a predicate to customize the wake-up condition. A wait that its predicate ends while no state is signaled returns the state that was signalized last.
+- **Timeout Support**: Supports waiting with timeouts using wait_for and wait_until methods; they return an empty `std::optional` when the time runs out.
 
 Using `std::condition_variable_any` and `std::condition_variable`
 ```cpp
@@ -1155,7 +1165,8 @@ This header file, `janecekvit/thread/sync_thread_pool.h` provides a fixed-size t
 It supports adding tasks and waitable tasks, ensuring efficient task execution and synchronization.
 The class uses various synchronization primitives to manage the task queue and worker threads.
 
-- **Fixed-Size Thread Pool**: Manages a fixed number of worker threads to execute tasks.
+- **Fixed-Size Thread Pool**: Manages a fixed number of worker threads to execute tasks. The size is given explicitly, `sync_thread_pool pool(4)`; a size of zero throws `std::invalid_argument`, because such a pool would never run a task.
+- **Destruction**: The destructor runs every queued task before it returns. `clear()` drops the tasks no worker has taken yet; the future of a dropped waitable task throws `std::future_error`.
 - **Task Queue**: Supports adding tasks to a queue for execution by worker threads. An exception thrown by a task added with `add_task` is caught and discarded; use `add_waitable_task` to observe it.
 - **Waitable Tasks**: Allows adding tasks that return a future, enabling synchronization with task completion. An exception thrown by the task is rethrown by `future.get()`.
 - **Exceptions when queuing**: `add_task` and `add_waitable_task` propagate exceptions thrown while copying the task or allocating the queue entry; nothing is queued then.
@@ -1199,7 +1210,8 @@ This header file, `janecekvit/tracing/trace.h`, provides level-filtered tracing 
 - **Compile-time format check**: the format string of both `log` members is checked like `std::format`'s, against what the lazy arguments return; a wrong placeholder count or specification does not compile.
 - **Events**: each event carries its level, thread, `std::source_location` of the `log` call, `std::chrono::system_clock` time of the write, `duration()` (the time since its scope was started for a line of a scope, zero for a line of `trace.log`) and text, formatted on the calling thread. An exception thrown by a lazy argument or a formatter becomes the text of the line.
 - **Text type**: a trace takes format strings and text arguments of its own character type only. `tracing::trace<>` is the wide `tracing::trace<std::wstring>`, `tracing::trace<std::string>` the narrow one; text of the other width does not compile, so the caller converts it, in a lambda when the line may be off. The one text a trace converts itself is the `what()` of an exception caught in a wide trace: it goes through `utility::conversions::to_wstring`, which reads it as UTF-8 and puts U+FFFD in place of bytes that are not valid UTF-8.
-- **Consumers**: `get_next_trace`, `get_next_trace_wait` and `get_next_trace_wait_for` take the events in order; a derived class can override `_process` to handle them synchronously.
+- **Consumers**: `get_next_trace`, `get_next_trace_wait` and `get_next_trace_wait_for` take the events in order; a derived class can override `_process` to handle them synchronously. `get_next_trace_wait(stop_token)` ends an endless wait: it returns an empty `std::optional` once a stop is requested and the queue is empty, so a `std::jthread` consumer stops with its thread.
+- **Queue limit**: The queue grows without a limit while nobody consumes it. `set_queue_limit(n)` keeps at most `n` events: a line written to a full queue drops the oldest event, and `dropped_events()` counts them.
 
 ```cpp
 #include "janecekvit/tracing/trace.h"
