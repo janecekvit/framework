@@ -100,7 +100,7 @@ Every public header lives under `include/janecekvit/<area>/<name>.h` and declare
 | --- | --- | --- |
 | `janecekvit/compatibility/` | macros only | `compiler_support.h` |
 | `janecekvit/constraints/` | `janecekvit::constraints` | `constraints.h` |
-| `janecekvit/exception/` | `janecekvit::exception` | `exception.h` |
+| `janecekvit/exception/` | `janecekvit::exception` | `exception.h`, `narrow_exception.h`, `wide_exception.h` |
 | `janecekvit/extensions/` | `janecekvit::extensions` | `extension_method.h` |
 | `janecekvit/memory/` | `janecekvit::memory` | `cloneable.h`, `not_null_ptr.h`, `recast.h` |
 | `janecekvit/storage/` | `janecekvit::storage` | `heterogeneous_container.h`, `parameter_pack.h`, `resource_wrapper.h` |
@@ -118,7 +118,7 @@ Version 2.0.0 moves every header and some names, with no forwarding headers. Rep
 | 1.x include | 1.x name | 2.0 include | 2.0 name |
 | --- | --- | --- | --- |
 | `compatibility/compiler_support.h` | macros | `janecekvit/compatibility/compiler_support.h` | unchanged |
-| `exception/exception.h` | `janecekvit::exception::*` | `janecekvit/exception/exception.h` | unchanged |
+| `exception/exception.h` | `janecekvit::exception::*` | `janecekvit/exception/exception.h` | unchanged, except `exception`: it is `narrow_exception` now and the old name is a deprecated alias |
 | `extensions/constraints.h` | `janecekvit::constraints::*` | `janecekvit/constraints/constraints.h` | unchanged |
 | `extensions/extension_method.h` | `janecekvit::extensions::extension_method`, `extension_method_with_arguments` | `janecekvit/extensions/extension_method.h` | unchanged |
 | `extensions/cloneable.h` | `janecekvit::extensions::cloneable` | `janecekvit/memory/cloneable.h` | `janecekvit::memory::cloneable` |
@@ -151,14 +151,14 @@ The installed package moves from `<prefix>/include/framework/` to `<prefix>/incl
 
 ### Exception Handling
 
-This header file, `janecekvit/exception/exception.h` and provides a custom exception handling mechanism in C++. 
+The header `janecekvit/exception/exception.h` provides a custom exception handling mechanism in C++. It includes `narrow_exception.h` and `wide_exception.h`, one header for each of the two exception classes, and adds `throw_exception`. 
 
 It extends the standard std::exception to include detailed error messages with `std::source_location` and `std::thread::id` information.
 The `throw_exception` template class simplifies throwing exceptions with formatted messages.
 
-- **Custom exception class**: Extends std::exception for more informative error handling.
+- **Custom exception class**: `narrow_exception` extends std::exception for more informative error handling. The name `exception::exception` is a deprecated alias of it.
 - **Formatted error messages**: Supports formatting error messages using std::format and std::vformat. The text is a format string only when arguments follow it; a text without arguments is kept as written, braces included.
-- **Wide text**: `exception` takes narrow formats only. `wide_exception` derives from it, takes a wide format and keeps the wide text in `wide_error()`.
+- **Wide text**: `narrow_exception` takes narrow formats only. `wide_exception` derives from it, takes a wide format and keeps the wide text in `wide_error()`.
 
 ```cpp
 #include "janecekvit/exception/exception.h"
@@ -170,8 +170,8 @@ using namespace janecekvit;
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 try
 {
-	throw exception::exception("Error code {}: {}", std::make_tuple(404, "Not Found"));
-	throw exception::exception(std::source_location::current(), std::this_thread::get_id(), "Error code {}: {}", 404, "Not Found");
+	throw exception::narrow_exception("Error code {}: {}", std::make_tuple(404, "Not Found"));
+	throw exception::narrow_exception(std::source_location::current(), std::this_thread::get_id(), "Error code {}: {}", 404, "Not Found");
 }
 catch (const std::exception& ex)
 {
@@ -181,8 +181,8 @@ catch (const std::exception& ex)
 // Without std::format support (macOS < 13.3) - use pre-formatted messages
 try
 {
-	throw exception::exception("Error code 404: Not Found");
-	throw exception::exception("Error code 404: Not Found", std::source_location::current(), std::this_thread::get_id());
+	throw exception::narrow_exception("Error code 404: Not Found");
+	throw exception::narrow_exception("Error code 404: Not Found", std::source_location::current(), std::this_thread::get_id());
 }
 catch (const std::exception& ex)
 {
@@ -208,7 +208,7 @@ catch (const exception::wide_exception& ex)
 }
 ```
 
-`wide_error()` holds the same location and thread as `what()`, followed by the text exactly as it was thrown. A `wide_exception` is an `exception`, so `catch (const exception::exception&)` and `what()` work for it as well: `what()` holds the text encoded as UTF-8, whatever the locale. `throw_exception` with a wide format throws a `wide_exception`.
+`wide_error()` holds the same location and thread as `what()`, followed by the text exactly as it was thrown. A `wide_exception` is a `narrow_exception`, so `catch (const exception::narrow_exception&)` and `what()` work for it as well: `what()` holds the text encoded as UTF-8, whatever the locale. `throw_exception` with a wide format throws a `wide_exception`.
 
 \
 Using `throw_exception` helper

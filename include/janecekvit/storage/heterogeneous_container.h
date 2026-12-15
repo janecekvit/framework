@@ -45,14 +45,14 @@ public:
 	static constexpr bool is_known_type = constraints::is_type_in_variant_v<_T, known_types>;
 
 public:
-	class bad_access : public exception::exception
+	class bad_access : public exception::narrow_exception
 	{
 	public:
 		bad_access(const std::type_info& type_info, const std::string& error, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
-			: exception::exception(std::move(location), std::move(thread), "heterogeneous_container: {} with type: {}", error, type_info.name())
+			: narrow_exception(std::move(location), std::move(thread), "heterogeneous_container: {} with type: {}", error, type_info.name())
 #else
-			: exception::exception("heterogeneous_container: " + error + " with type: " + type_info.name(), std::move(location), std::move(thread))
+			: narrow_exception("heterogeneous_container: " + error + " with type: " + type_info.name(), std::move(location), std::move(thread))
 #endif
 			, _type_info(type_info)
 		{
