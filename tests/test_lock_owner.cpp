@@ -783,12 +783,12 @@ TEST_F(test_lock_owner, TestLockOwnerAliasTypeTraits)
 	using default_owner = synchronization::lock_owner<>;
 	using mutex_owner = synchronization::lock_owner<std::mutex>;
 
-#if defined(NDEBUG) || defined(SYNCHRONIZATION_NO_TRACKING)
-	static_assert(std::is_same_v<default_owner, synchronization::lock_owner_release<>>);
-	static_assert(std::is_same_v<mutex_owner, synchronization::lock_owner_release<std::mutex>>);
-#elif defined(SYNCHRONIZATION_RUNTIME_TRACKING)
+#if defined(SYNCHRONIZATION_RUNTIME_TRACKING)
 	static_assert(std::is_same_v<default_owner, synchronization::lock_owner_runtime<>>);
 	static_assert(std::is_same_v<mutex_owner, synchronization::lock_owner_runtime<std::mutex>>);
+#elif defined(NDEBUG) || defined(SYNCHRONIZATION_NO_TRACKING)
+	static_assert(std::is_same_v<default_owner, synchronization::lock_owner_release<>>);
+	static_assert(std::is_same_v<mutex_owner, synchronization::lock_owner_release<std::mutex>>);
 #else
 	static_assert(std::is_same_v<default_owner, synchronization::lock_owner_debug<>>);
 	static_assert(std::is_same_v<mutex_owner, synchronization::lock_owner_debug<std::mutex>>);

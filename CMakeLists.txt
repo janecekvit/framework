@@ -293,6 +293,26 @@ if(PROJECT_IS_TOP_LEVEL)
                 TIMEOUT 300)
         endif()
 
+        if(MSVC)
+            add_library(lock_tracking_default OBJECT EXCLUDE_FROM_ALL tests/test_lock_owner.cpp)
+            target_link_libraries(lock_tracking_default PRIVATE framework gtest)
+
+            add_library(lock_tracking_runtime OBJECT EXCLUDE_FROM_ALL tests/test_lock_owner.cpp)
+            target_link_libraries(lock_tracking_runtime PRIVATE framework gtest)
+            target_compile_definitions(lock_tracking_runtime PRIVATE SYNCHRONIZATION_RUNTIME_TRACKING)
+
+            add_executable(lock_tracking_mismatch EXCLUDE_FROM_ALL
+                $<TARGET_OBJECTS:lock_tracking_default>
+                $<TARGET_OBJECTS:lock_tracking_runtime>)
+            target_link_libraries(lock_tracking_mismatch PRIVATE gtest gtest_main)
+
+            add_test(NAME test_lock_owner.MixedLockTrackingIsRejectedByLinker
+                COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target lock_tracking_mismatch --config $<CONFIG>)
+            set_tests_properties(test_lock_owner.MixedLockTrackingIsRejectedByLinker PROPERTIES
+                PASS_REGULAR_EXPRESSION "mismatch detected for 'janecekvit_lock_tracking'"
+                TIMEOUT 300)
+        endif()
+
         message(STATUS "Testing enabled with strict warnings")
     endif()
 
