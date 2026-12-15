@@ -629,6 +629,7 @@ The container supports type-safe access to the stored objects and provides vario
 - **Known types**: Known types are optimized for performance and they are stored in `std::variant`
 - **Unknown types**: Unknown types rest of types and there are internally stored in std::any.
 - **User defined types**: Extended known types e.g. `storage::heterogeneous_container<my_custom_type>` to improve performance impact.
+- **Arrays and pointers**: A string literal is stored as `const char*` and a pointer as the pointer it is; the container does not copy what they point to. An array with writable elements, such as a local `char buffer[16]`, does not compile, because it would be stored as a pointer into that buffer. Pass a `std::string`, or pass the pointer explicitly.
 
 ```cpp
 #include "janecekvit/storage/heterogeneous_container.h"
@@ -669,6 +670,7 @@ It could be used in virtual interface functions or in functions that require a v
 - **Variadic Argument Handling**: Supports forwarding and storing variadic arguments.
 - **Type-Safe Retrieval**: Allows retrieving packed parameters by type.
 - **Exception Handling**: Throws `std::invalid_argument` when the number of arguments received in `get` methods is incorrect.
+- **Arrays and pointers**: As in `heterogeneous_container`, a string literal is packed as `const char*`, and an array with writable elements does not compile.
 
 ```cpp
 #include "janecekvit/storage/parameter_pack.h"

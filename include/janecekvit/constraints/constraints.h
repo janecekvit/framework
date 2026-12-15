@@ -381,6 +381,9 @@ concept pointer_type = is_any_pointer_v<_Type> ||
 					   };
 
 template <typename _Type>
+concept mutable_array = std::is_array_v<std::remove_reference_t<_Type>> && !std::is_const_v<std::remove_all_extents_t<std::remove_reference_t<_Type>>>;
+
+template <typename _Type>
 concept smart_pointer_type = is_weak_ptr_v<_Type> || is_shared_ptr_v<_Type> || is_unique_ptr_v<_Type>;
 
 template <typename _Type>

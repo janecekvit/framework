@@ -36,6 +36,7 @@ public:
 	parameter_pack& operator=(parameter_pack&&) = default;
 
 	template <class... _Args>
+		requires(!constraints::mutable_array<_Args> && ...)
 	constexpr parameter_pack(_Args&&... args)
 	{
 		_insert(std::forward<_Args>(args)...);

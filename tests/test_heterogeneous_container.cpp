@@ -7,6 +7,8 @@
 #include <memory>
 #include <string>
 #include <tuple>
+#include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -22,6 +24,9 @@ constexpr size_t iterations = 1'000'000;
 #else
 constexpr size_t iterations = 100'000'000;
 #endif
+
+template <class _Container, class _Value>
+concept emplaceable = requires(_Container container, _Value value) { container.emplace(std::forward<_Value>(value)); };
 
 struct unknown_type_test
 {
@@ -688,6 +693,38 @@ TEST_F(test_heterogeneous_container, TestCallAllForwardsRvalueToEveryCallback)
 
 	ASSERT_EQ(size_t{ 2 }, received.size());
 	ASSERT_EQ(received[0], received[1]);
+}
+
+TEST_F(test_heterogeneous_container, MutableArrayIsRejected)
+{
+	using container_type = storage::heterogeneous_container<>;
+	using character_buffer = char[16];
+	using wide_buffer = wchar_t[16];
+	using number_buffer = int[4];
+
+	const bool constructs_from_buffer = std::is_constructible_v<container_type, character_buffer&>;
+	const bool constructs_from_later_buffer = std::is_constructible_v<container_type, int, wide_buffer&>;
+	const bool item_constructs_from_buffer = std::is_constructible_v<container_type::item, character_buffer&>;
+	const bool emplaces_buffer = emplaceable<container_type, number_buffer&>;
+
+	ASSERT_FALSE(constructs_from_buffer);
+	ASSERT_FALSE(constructs_from_later_buffer);
+	ASSERT_FALSE(item_constructs_from_buffer);
+	ASSERT_FALSE(emplaces_buffer);
+}
+
+TEST_F(test_heterogeneous_container, ConstArrayAndPointerAreAccepted)
+{
+	using container_type = storage::heterogeneous_container<>;
+	using literal = const char[5];
+
+	const bool constructs_from_literal = std::is_constructible_v<container_type, literal&>;
+	const bool constructs_from_pointer = std::is_constructible_v<container_type, char*>;
+	const bool emplaces_literal = emplaceable<container_type, literal&>;
+
+	ASSERT_TRUE(constructs_from_literal);
+	ASSERT_TRUE(constructs_from_pointer);
+	ASSERT_TRUE(emplaces_literal);
 }
 
 } // namespace framework_tests
