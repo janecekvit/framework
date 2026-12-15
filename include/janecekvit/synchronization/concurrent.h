@@ -14,6 +14,7 @@ Purpose:	header file contains set of thread-safe concurrent containers,
 */
 
 #pragma once
+#include "janecekvit/compatibility/compiler_support.h"
 #include "janecekvit/constraints/constraints.h"
 #include "janecekvit/synchronization/lock_owner.h"
 #include "janecekvit/synchronization/signal.h"
@@ -83,18 +84,18 @@ public:
 		return *this;
 	}
 
-	[[nodiscard]] constexpr operator _Type&() const
+	[[nodiscard]] constexpr operator _Type&() const JANECEKVIT_LIFETIMEBOUND
 	{
 		return get();
 	}
 
-	[[nodiscard]] constexpr _Type* operator->() const
+	[[nodiscard]] constexpr _Type* operator->() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
 		return std::addressof(_owner->_get_resource());
 	}
 
-	[[nodiscard]] constexpr _Type& get() const
+	[[nodiscard]] constexpr _Type& get() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
 		return _owner->_get_resource();
@@ -120,20 +121,20 @@ public:
 		return _owner->_move_resource();
 	}
 
-	[[nodiscard]] constexpr _Type& operator()() const
+	[[nodiscard]] constexpr _Type& operator()() const JANECEKVIT_LIFETIMEBOUND
 	{
 		return get();
 	}
 
 	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) begin() const
+	[[nodiscard]] constexpr decltype(auto) begin() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
 		return _owner->_get_resource().begin();
 	}
 
 	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) end() const
+	[[nodiscard]] constexpr decltype(auto) end() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
 		return _owner->_get_resource().end();
@@ -147,14 +148,14 @@ public:
 	}
 
 	template <class _Key>
-	[[nodiscard]] constexpr auto& operator[](const _Key& key)
+	[[nodiscard]] constexpr auto& operator[](const _Key& key) JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
 		return _owner->_get_resource()[key];
 	}
 
 	template <class _Key>
-	[[nodiscard]] constexpr const auto& operator[](const _Key& key) const
+	[[nodiscard]] constexpr const auto& operator[](const _Key& key) const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
 		return _owner->_get_resource()[key];
@@ -204,37 +205,37 @@ public:
 		return *this;
 	}
 
-	[[nodiscard]] constexpr operator const _Type&() const
+	[[nodiscard]] constexpr operator const _Type&() const JANECEKVIT_LIFETIMEBOUND
 	{
 		return get();
 	}
 
-	[[nodiscard]] constexpr const _Type* operator->() const
+	[[nodiscard]] constexpr const _Type* operator->() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
 		return std::addressof(_owner->_get_resource());
 	}
 
-	[[nodiscard]] constexpr const _Type& get() const
+	[[nodiscard]] constexpr const _Type& get() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
 		return _owner->_get_resource();
 	}
 
-	[[nodiscard]] constexpr const _Type& operator()() const
+	[[nodiscard]] constexpr const _Type& operator()() const JANECEKVIT_LIFETIMEBOUND
 	{
 		return get();
 	}
 
 	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) begin() const
+	[[nodiscard]] constexpr decltype(auto) begin() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
 		return _owner->_get_resource().begin();
 	}
 
 	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) end() const
+	[[nodiscard]] constexpr decltype(auto) end() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
 		return _owner->_get_resource().end();
@@ -248,7 +249,7 @@ public:
 	}
 
 	template <class _Key>
-	[[nodiscard]] constexpr const auto& operator[](const _Key& key) const
+	[[nodiscard]] constexpr const auto& operator[](const _Key& key) const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
 		return _owner->_get_resource()[key];

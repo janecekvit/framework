@@ -368,6 +368,7 @@ It includes optimizations to ensure minimal performance impact and supports all 
 - **Explicit raw pointer ownership**: A raw pointer is wrapped either as owning, `not_null_ptr<T*>(ptr, memory::owning)` or with a custom deleter, or as non-owning, `not_null_ptr<T*>(ptr, memory::non_owning)` (equivalent to passing `nullptr`). Copies of an owning `not_null_ptr` share the ownership, the deleter is called once by the last copy.
 - **Deprecated single-argument raw constructor**: `not_null_ptr<T*>(ptr)` takes ownership and deletes `ptr` with `std::default_delete`, so wrapping the address of a stack object or of an object owned elsewhere is undefined behavior. It still compiles, with a deprecation warning; state the ownership explicitly instead.
 - **Move semantics**: A moved-from raw or `std::shared_ptr` based `not_null_ptr` keeps its pointer. `not_null_ptr<std::unique_ptr<T>>` is neither copyable nor movable, because a moved-from `std::unique_ptr` would be null.
+- **`get()` is for reading**: `get()` returns a reference to the stored pointer. Assigning or resetting through it (`ptr.get() = nullptr`, `ptr.get().reset()`) is not checked and breaks the non-null guarantee; an owning raw pointer changed this way keeps its deleter bound to the original pointer.
 
 ```cpp
 #include "janecekvit/memory/not_null_ptr.h"
@@ -628,6 +629,7 @@ The container supports type-safe access to the stored objects and provides vario
 - **Known types**: Known types are optimized for performance and they are stored in `std::variant`
 - **Unknown types**: Unknown types rest of types and there are internally stored in std::any.
 - **User defined types**: Extended known types e.g. `storage::heterogeneous_container<my_custom_type>` to improve performance impact.
+- **Arrays and pointers**: A string literal is stored as `const char*` and a pointer as the pointer it is; the container does not copy what they point to. An array with writable elements, such as a local `char buffer[16]`, does not compile, because it would be stored as a pointer into that buffer. Pass a `std::string`, or pass the pointer explicitly.
 
 ```cpp
 #include "janecekvit/storage/heterogeneous_container.h"
@@ -668,6 +670,7 @@ It could be used in virtual interface functions or in functions that require a v
 - **Variadic Argument Handling**: Supports forwarding and storing variadic arguments.
 - **Type-Safe Retrieval**: Allows retrieving packed parameters by type.
 - **Exception Handling**: Throws `std::invalid_argument` when the number of arguments received in `get` methods is incorrect.
+- **Arrays and pointers**: As in `heterogeneous_container`, a string literal is packed as `const char*`, and an array with writable elements does not compile.
 
 ```cpp
 #include "janecekvit/storage/parameter_pack.h"
@@ -767,7 +770,8 @@ It provides the following key components:
 - **Shallow copy**: A copy of a `resource_owner` shares the resource and its mutex with the original, like a copy of a `std::shared_ptr`. `set()` assigns into the shared resource, so every copy sees the new value. Assigning one owner to another is not synchronized: do not assign to an owner while one of its holders lives.
 - **`exclusive_resource_holder`**: Grants exclusive (write) access to the resource, ensuring no other threads can access it concurrently.
 - **`concurrent_resource_holder`**: Grants concurrent (read) access to the resource, allowing multiple threads to read the resource simultaneously. The access is read-only: it exposes const references and const iterators only, so use `at()` or `find()` instead of `operator[]` on maps.
-- **Debugging Support**: The build-dependent aliases track lock details (thread, time, `std::source_location`) unless `NDEBUG` or `SYNCHRONIZATION_NO_TRACKING` is defined, and switch to runtime-configurable tracking when `SYNCHRONIZATION_RUNTIME_TRACKING` is defined. These macros change the alias type, so every translation unit and library linked together must be built with the same setting; use the explicit `_debug` / `_release` / `_runtime` types to avoid the dependency.
+- **Holder lifetime**: A reference, pointer or iterator taken from a holder is valid only while that holder lives. Taken from a temporary holder, as in `const auto& values = owner.concurrent().get();`, it outlives the lock. Clang reports this as `-Wdangling`; other compilers accept it silently. Keep the holder in a variable, or copy the value.
+- **Debugging Support**: The build-dependent aliases track lock details (thread, time, `std::source_location`) unless `NDEBUG` or `SYNCHRONIZATION_NO_TRACKING` is defined, and switch to runtime-configurable tracking when `SYNCHRONIZATION_RUNTIME_TRACKING` is defined. These macros change the alias type, so every translation unit and library linked together must be built with the same setting; use the explicit `_debug` / `_release` / `_runtime` types to avoid the dependency. With MSVC the linker enforces it: objects built with different settings fail to link with `LNK2038` for `janecekvit_lock_tracking`.
 
 ```cpp
 #include "janecekvit/synchronization/concurrent.h"
@@ -898,7 +902,7 @@ It provides the following key components:
 - **`lock_owner`**: Provides a mechanism to manage the ownership of locks, including exclusive and concurrent locks.
 - **`exclusive_lock_owner`**: A class that provides exclusive ownership of a lock, allowing only one thread to hold the lock at a time.
 - **`concurrent_lock_owner`**: A class that provides concurrent ownership of a lock, allowing multiple threads to hold the lock simultaneously.
-- **Debugging Support**: The build-dependent aliases track lock details (thread, time, `std::source_location`) unless `NDEBUG` or `SYNCHRONIZATION_NO_TRACKING` is defined, and switch to runtime-configurable tracking when `SYNCHRONIZATION_RUNTIME_TRACKING` is defined. These macros change the alias type, so every translation unit and library linked together must be built with the same setting; use the explicit `_debug` / `_release` / `_runtime` types to avoid the dependency.
+- **Debugging Support**: The build-dependent aliases track lock details (thread, time, `std::source_location`) unless `NDEBUG` or `SYNCHRONIZATION_NO_TRACKING` is defined, and switch to runtime-configurable tracking when `SYNCHRONIZATION_RUNTIME_TRACKING` is defined. These macros change the alias type, so every translation unit and library linked together must be built with the same setting; use the explicit `_debug` / `_release` / `_runtime` types to avoid the dependency. With MSVC the linker enforces it: objects built with different settings fail to link with `LNK2038` for `janecekvit_lock_tracking`.
 
 ```cpp
 #include "janecekvit/synchronization/lock_owner.h"
@@ -994,6 +998,7 @@ Manual reset works only with `std::condition_variable_any` and `std::condition_v
 - **Thread Synchronization**: Provides a mechanism for synchronizing threads using signals.
 - **Auto-Reset**: `signalize()` releases one waiter and the signal is consumed. `signalize_all()` releases all current waiters; when nobody waits, the signal stays set for the next waiter.
 - **Manual-Reset**: Behaves like a Windows manual-reset event. The signal stays set and releases every waiter until `reset()` is called. `reset()` does not release blocked waiters; waiters blocked at the time of `signalize()` are released even when `reset()` follows immediately.
+- **Lifetime**: A waiter may destroy the signal as soon as its wait has returned with the signal; the `signalize()` that released it no longer touches the signal by then.
 - **Flexible Synchronization Primitives**: Can be used with std::condition_variable_any, std::condition_variable, and std::binary_semaphore.
 - **Predicate Support**: Allows waiting with a predicate to customize the wake-up condition.
 

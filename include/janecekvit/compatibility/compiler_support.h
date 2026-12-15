@@ -34,3 +34,11 @@ Purpose:	header for compiler support
 #else
 #define JANECEKVIT_NO_UNIQUE_ADDRESS
 #endif
+
+#if defined(__clang__) && __has_cpp_attribute(clang::lifetimebound)
+#define JANECEKVIT_LIFETIMEBOUND [[clang::lifetimebound]]
+#elif defined(_MSC_VER) && __has_cpp_attribute(msvc::lifetimebound)
+#define JANECEKVIT_LIFETIMEBOUND [[msvc::lifetimebound]]
+#else
+#define JANECEKVIT_LIFETIMEBOUND
+#endif

@@ -748,4 +748,14 @@ template <class _Type = std::shared_mutex>
 using lock_owner = lock_owner_debug<_Type>;
 #endif // SYNCHRONIZATION_RUNTIME_TRACKING
 
+#if defined(_MSC_VER)
+#if defined(SYNCHRONIZATION_RUNTIME_TRACKING)
+#pragma detect_mismatch("janecekvit_lock_tracking", "runtime")
+#elif defined(NDEBUG) || defined(SYNCHRONIZATION_NO_TRACKING)
+#pragma detect_mismatch("janecekvit_lock_tracking", "disabled")
+#else
+#pragma detect_mismatch("janecekvit_lock_tracking", "enabled")
+#endif
+#endif
+
 } // namespace janecekvit::synchronization

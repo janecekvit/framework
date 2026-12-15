@@ -45,6 +45,7 @@ Follow the [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppC
 - Locks only through RAII (`std::lock_guard`, `std::scoped_lock`, `std::unique_lock`); `std::scoped_lock` for several mutexes. Never plain `lock()` / `unlock()`.
 - Do not call unknown code (callbacks, virtuals, user functors) under a lock unless running it under the lock is the documented contract (`concurrent` accessors).
 - Never hand out a reference into guarded data that outlives the lock; return values.
+- An accessor of a lock holder that returns a reference, pointer or iterator into the guarded data is marked `JANECEKVIT_LIFETIMEBOUND` (`compatibility/compiler_support.h`), so Clang reports a result that outlives a temporary holder.
 - `std::condition_variable::wait` always with a predicate. A `std::future` from `std::async` blocks in its destructor.
 - `std::atomic` for a single flag or counter, or for values written under a mutex and read lock-free one at a time; any other shared invariant takes a mutex. Prefer `a = x` / `if (a)` over `store` / `load` unless the memory order is a deliberate choice.
 - No `detach()`. A thread owner joins (or stops a `std::jthread`) before the members the thread uses are destroyed; keep the thread as the last member.
@@ -89,6 +90,7 @@ GoogleTest only; GMock is disabled and the configure fails if it gets built.
 - No empty `SetUp()` / `TearDown()` overrides. State a test installs process-wide (a logging callback, a tracking switch) is restored by an RAII guard or the fixture's `TearDown`, so a failed assertion cannot leak it into later tests. Declare the locals a callback captures before any object whose destructor can call it.
 - Deterministic: wait on a primitive with a 10 s timeout (`std::latch`, `std::promise` / `std::future::wait_for`, condition variable) and assert that it did not time out; never sleep to order threads. No `DISABLED_` or commented-out tests, no machine-dependent `GTEST_SKIP`, no `assert` (the Release run checks nothing).
 - A helper that can fail returns `::testing::AssertionResult`; a helper that asserts itself is called through `ASSERT_NO_FATAL_FAILURE`.
+- A diagnostic the compiler or the linker must give is tested from the component's own test file: code that has to fail to compile sits there under `#if defined(JANECEKVIT_TEST_<CASE>)`, a target excluded from `all` builds the file with that macro, and an `add_test` named `test_<component>.<Case>` builds the target and matches the message with `PASS_REGULAR_EXPRESSION`. Each runs only with the toolchain that gives the diagnostic.
 
 ## Public API
 

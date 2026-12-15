@@ -89,7 +89,7 @@ public:
 		}
 
 		template <typename _T>
-			requires is_known_type<std::decay_t<_T>>
+			requires is_known_type<std::decay_t<_T>> && (!constraints::mutable_array<_T>)
 		item(_T&& value)
 			: _key(_type_key<std::decay_t<_T>>())
 			, _value(std::in_place_type<known_types>, std::in_place_type<std::decay_t<_T>>, std::forward<_T>(value))
@@ -97,7 +97,7 @@ public:
 		}
 
 		template <typename _T>
-			requires(!is_known_type<std::decay_t<_T>>)
+			requires(!is_known_type<std::decay_t<_T>> && !constraints::mutable_array<_T>)
 		item(_T&& value)
 			: _key(_type_key<std::decay_t<_T>>())
 			, _value(std::in_place_type<std::any>, std::in_place_type<std::decay_t<_T>>, std::forward<_T>(value))
@@ -234,12 +234,14 @@ public:
 	heterogeneous_container& operator=(heterogeneous_container&&) noexcept = default;
 
 	template <class... _Args>
+		requires(!constraints::mutable_array<_Args> && ...)
 	constexpr heterogeneous_container(_Args&&... args)
 	{
 		_insert(std::forward<_Args>(args)...);
 	}
 
 	template <class... _Args>
+		requires(!constraints::mutable_array<_Args> && ...)
 	constexpr void emplace(_Args&&... args)
 	{
 		_insert(std::forward<_Args>(args)...);

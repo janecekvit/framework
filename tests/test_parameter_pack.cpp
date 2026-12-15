@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
+#include <type_traits>
 
 using namespace janecekvit;
 using namespace std::string_literals;
@@ -126,6 +127,27 @@ TEST_F(test_parameter_pack, TestParameterPackCopyMoveSemantics)
 	auto&& [text, number] = pack4.get_pack<std::string, int>();
 	ASSERT_EQ(text, "test"s);
 	ASSERT_EQ(number, 99);
+}
+
+TEST_F(test_parameter_pack, MutableArrayIsRejected)
+{
+	using character_buffer = char[16];
+	using number_buffer = int[4];
+
+	const bool constructs_from_buffer = std::is_constructible_v<storage::parameter_pack, character_buffer&>;
+	const bool constructs_from_later_buffer = std::is_constructible_v<storage::parameter_pack, int, number_buffer&>;
+
+	ASSERT_FALSE(constructs_from_buffer);
+	ASSERT_FALSE(constructs_from_later_buffer);
+}
+
+TEST_F(test_parameter_pack, ConstArrayIsAccepted)
+{
+	using literal = const char[5];
+
+	const bool constructs_from_literal = std::is_constructible_v<storage::parameter_pack, literal&>;
+
+	ASSERT_TRUE(constructs_from_literal);
 }
 
 } // namespace framework_tests
