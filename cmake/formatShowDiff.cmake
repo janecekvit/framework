@@ -1,19 +1,14 @@
 # formatShowDiff.cmake - Show formatting diff in console AND save to file
 
-file(GLOB_RECURSE ALL_SOURCE_FILES 
-    ${SOURCE_DIR}/*.cpp
-    ${SOURCE_DIR}/*.h
-    ${SOURCE_DIR}/*.hpp
-    ${SOURCE_DIR}/*.inl
+file(GLOB_RECURSE ALL_SOURCE_FILES
+    ${SOURCE_DIR}/include/*.h
+    ${SOURCE_DIR}/tests/*.cpp
+    ${SOURCE_DIR}/tests/*.h
 )
-
-# Exclude build directories and external dependencies
-list(FILTER ALL_SOURCE_FILES EXCLUDE REGEX "${SOURCE_DIR}/build/.*")
-list(FILTER ALL_SOURCE_FILES EXCLUDE REGEX "${SOURCE_DIR}/_deps/.*")
 
 set(DIFF_FOUND FALSE)
 set(FILES_WITH_ISSUES 0)
-set(DIFF_FILE "${CMAKE_BINARY_DIR}/formatting.diff")
+set(DIFF_FILE "${OUTPUT_DIR}/formatting.diff")
 
 # Clear the diff file
 file(WRITE ${DIFF_FILE} "")
@@ -44,16 +39,16 @@ foreach(SOURCE_FILE ${ALL_SOURCE_FILES})
             message("   Formatting differences detected")
             
             # Generate detailed diff for file
-            file(WRITE ${CMAKE_BINARY_DIR}/temp_original.tmp "${ORIGINAL_CONTENT}")
-            file(WRITE ${CMAKE_BINARY_DIR}/temp_formatted.tmp "${FORMATTED_CONTENT}")
+            file(WRITE ${OUTPUT_DIR}/temp_original.tmp "${ORIGINAL_CONTENT}")
+            file(WRITE ${OUTPUT_DIR}/temp_formatted.tmp "${FORMATTED_CONTENT}")
             
             # Try git diff first, then fallback
             find_program(GIT_TOOL NAMES "git")
             if(GIT_TOOL)
                 execute_process(
                     COMMAND git diff --no-index --no-prefix 
-                        ${CMAKE_BINARY_DIR}/temp_original.tmp 
-                        ${CMAKE_BINARY_DIR}/temp_formatted.tmp
+                        ${OUTPUT_DIR}/temp_original.tmp 
+                        ${OUTPUT_DIR}/temp_formatted.tmp
                     OUTPUT_VARIABLE DETAILED_DIFF
                     ERROR_QUIET
                 )
@@ -102,8 +97,8 @@ foreach(SOURCE_FILE ${ALL_SOURCE_FILES})
             message("   📊 Formatted size: ${FORM_LEN} chars")
             
             # Clean temp files
-            file(REMOVE ${CMAKE_BINARY_DIR}/temp_original.tmp)
-            file(REMOVE ${CMAKE_BINARY_DIR}/temp_formatted.tmp)
+            file(REMOVE ${OUTPUT_DIR}/temp_original.tmp)
+            file(REMOVE ${OUTPUT_DIR}/temp_formatted.tmp)
         endif()
     else()
         message("❌ Error formatting: ${SOURCE_FILE}")
@@ -118,7 +113,7 @@ if(DIFF_FOUND)
     message("📄 Detailed diff saved to: ${DIFF_FILE}")
     
     # Show diff file size
-    get_filename_component(DIFF_SIZE ${DIFF_FILE} SIZE)
+    file(SIZE ${DIFF_FILE} DIFF_SIZE)
     message("📊 Diff file size: ${DIFF_SIZE} bytes")
     
     # Quick stats about changes
