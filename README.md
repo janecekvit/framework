@@ -140,7 +140,7 @@ Version 2.0.0 moves every header and some names, with no forwarding headers. Rep
 | `synchronization/lock_owner.h` | `janecekvit::synchronization::*` | `janecekvit/synchronization/lock_owner.h` | unchanged |
 | `synchronization/signal.h` | `janecekvit::synchronization::*` | `janecekvit/synchronization/signal.h` | unchanged |
 | `synchronization/wait_for_multiple_signals.h` | `janecekvit::synchronization::*` | `janecekvit/synchronization/wait_for_multiple_signals.h` | unchanged |
-| `thread/async.h` | `janecekvit::thread::async::create` | `janecekvit/thread/async.h` | unchanged |
+| `thread/async.h` | `janecekvit::thread::async::create` | `janecekvit/thread/async.h` | removed; call `std::async(std::launch::async, ...)`, or use the coroutine tasks that replace it (see [Async](#async)) |
 | `thread/sync_thread_pool.h` | `janecekvit::thread::sync_thread_pool` | `janecekvit/thread/sync_thread_pool.h` | unchanged |
 | `tracing/trace.h` | `janecekvit::tracing::*` | `janecekvit/tracing/trace.h` | unchanged |
 | none | none | `janecekvit/framework.h` | includes every header above |
@@ -1180,8 +1180,6 @@ Rules that the compiler does not check:
 - **`sync_wait` on a pool thread**: It blocks that worker. When every worker waits for tasks queued on the same pool, none of them can run.
 - **A task is awaited once**: As an rvalue, `co_await std::move(pending)`.
 - **GCC below `-O2`**: GCC 14 does not turn the hand-over between a task and its awaiter into a tail call there, so a loop that awaits a long run of tasks which finish without suspending grows the stack with every iteration. MSVC and Clang keep the stack flat without optimization too.
-
-`async::create` is deprecated; it only forwards to `std::async(std::launch::async, ...)`.
 
 
 #### Sync Thread Pool
