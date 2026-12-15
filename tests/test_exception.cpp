@@ -21,9 +21,15 @@ namespace framework_tests
 {
 namespace
 {
+std::string_view file_name_without_directory(const std::source_location& location)
+{
+	const std::string_view path = location.file_name();
+	return path.substr(path.find_last_of("/\\") + 1);
+}
+
 std::string format_location(const std::source_location& location, const std::thread::id& thread, const std::string& suffix)
 {
-	const auto file_name = location.file_name();
+	const auto file_name = file_name_without_directory(location);
 	const auto function_name = location.function_name();
 	const auto line = location.line();
 	const auto column = location.column();
@@ -48,7 +54,7 @@ std::string format_location(const std::source_location& location, const std::thr
 std::wstring wide_text_after_file_name(const exception::exception& thrown)
 {
 	const std::string_view whole = thrown.what();
-	const std::string_view after_file_name = whole.substr(std::string_view("File: ").size() + std::string_view(thrown.source_location().file_name()).size());
+	const std::string_view after_file_name = whole.substr(std::string_view("File: ").size() + file_name_without_directory(thrown.source_location()).size());
 	return std::wstring(after_file_name.begin(), after_file_name.end());
 }
 } // namespace
@@ -304,6 +310,13 @@ TEST_F(test_exception, WideTextIsUtf8InWhat)
 
 	const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "P\xC5\x99\xC3\xADli\xC5\xA1 dlouh\xC3\xA1 cesta \xE4\xB8\xAD");
 	ASSERT_STREQ(thrown.what(), expected.c_str());
+}
+
+TEST_F(test_exception, WhatNamesSourceFileWithoutDirectory)
+{
+	const exception::exception thrown("Ano");
+
+	ASSERT_TRUE(std::string_view(thrown.what()).starts_with("File: test_exception.cpp("));
 }
 
 TEST_F(test_exception, ThrowExceptionWithWideFormatThrowsWideException)

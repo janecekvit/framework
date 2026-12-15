@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <list>
 #include <memory>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -224,4 +225,48 @@ TEST_F(test_not_null_ptr, TestRawPtrOwningDeletesOnce)
 	ASSERT_EQ(destroyed, 1);
 }
 
+TEST_F(test_not_null_ptr, NullPointerMessageNamesNotNullPtr)
+{
+	constexpr int* null_pointer = nullptr;
+	try
+	{
+		memory::not_null_ptr<int*> rejected(null_pointer, memory::non_owning);
+		FAIL();
+	}
+	catch (const exception::exception& thrown)
+	{
+		ASSERT_TRUE(std::string_view(thrown.what()).ends_with("Null pointer assignment to not_null_ptr"));
+	}
+}
+
+TEST_F(test_not_null_ptr, MakeRequiredNonOwningKeepsStackObject)
+{
+	int destroyed = 0;
+	destruction_counter counter{ destroyed };
+	{
+		const auto ptr = memory::make_required<destruction_counter*>(&counter, memory::non_owning);
+		ASSERT_EQ(ptr.get(), &counter);
+	}
+
+	ASSERT_EQ(destroyed, 0);
+}
+
+TEST_F(test_not_null_ptr, MakeRequiredOwningDeletesOnce)
+{
+	int destroyed = 0;
+	{
+		const auto ptr = memory::make_required<destruction_counter*>(new destruction_counter{ destroyed }, memory::owning);
+		ASSERT_EQ(destroyed, 0);
+	}
+
+	ASSERT_EQ(destroyed, 1);
+}
+
+#if defined(JANECEKVIT_TEST_RAW_POINTER_MAKE_REQUIRED_IS_DEPRECATED)
+TEST_F(test_not_null_ptr, RawPointerMakeRequiredIsDeprecated)
+{
+	const auto ptr = memory::make_required<int*>(new int(5));
+	ASSERT_EQ(*ptr, 5);
+}
+#endif
 } // namespace framework_tests

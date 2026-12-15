@@ -53,7 +53,7 @@ public:
 		: _pointer(std::forward<_Fwd>(ptr))
 	{
 		if (!_pointer)
-			throw exception::exception("Null pointer assignment to required_ptr");
+			throw exception::exception("Null pointer assignment to not_null_ptr");
 	}
 
 	template <typename _Fwd>
@@ -76,7 +76,7 @@ public:
 		: _pointer(std::forward<_Fwd>(ptr))
 	{
 		if (!_pointer)
-			throw exception::exception("Null pointer assignment to required_ptr");
+			throw exception::exception("Null pointer assignment to not_null_ptr");
 
 		_deleter = deleter_type(_pointer, std::move(deleter));
 	}
@@ -94,7 +94,7 @@ public:
 		: _pointer(std::forward<_Fwd>(ptr))
 	{
 		if (!_pointer)
-			throw exception::exception("Null pointer assignment to required_ptr");
+			throw exception::exception("Null pointer assignment to not_null_ptr");
 	}
 
 	constexpr not_null_ptr(const not_null_ptr&) = default;
@@ -183,9 +183,24 @@ template <typename _Type, typename _Ownership>
 not_null_ptr(_Type, _Ownership) -> not_null_ptr<_Type>;
 
 template <constraints::pointer_type _Type, typename _Fwd>
+	requires(!std::is_pointer_v<_Type>)
 inline constexpr not_null_ptr<_Type> make_required(_Fwd&& ptr)
 {
 	return not_null_ptr<_Type>(std::forward<_Fwd>(ptr));
+}
+
+template <constraints::pointer_type _Type, typename _Fwd>
+	requires std::is_pointer_v<_Type>
+[[deprecated("make_required(raw) deletes the pointer; pass memory::owning, memory::non_owning or a deleter")]] inline constexpr not_null_ptr<_Type> make_required(_Fwd&& ptr)
+{
+	return not_null_ptr<_Type>(std::forward<_Fwd>(ptr), owning);
+}
+
+template <constraints::pointer_type _Type, typename _Fwd, typename _Ownership>
+	requires std::is_pointer_v<_Type> && std::constructible_from<not_null_ptr<_Type>, _Fwd, _Ownership>
+inline constexpr not_null_ptr<_Type> make_required(_Fwd&& ptr, _Ownership&& ownership)
+{
+	return not_null_ptr<_Type>(std::forward<_Fwd>(ptr), std::forward<_Ownership>(ownership));
 }
 
 template <typename _PointerType, typename... _Args>

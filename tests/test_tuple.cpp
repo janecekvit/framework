@@ -23,6 +23,17 @@ TEST_F(test_tuple, TestTupleGenerate)
 	ASSERT_EQ(generated, std::make_tuple(0, 1, 2, 3, 4, 5, 6, 7, 8, 9));
 }
 
+TEST_F(test_tuple, GenerateTakesMoreElementsThanCharCounts)
+{
+	auto generated = utility::tuple::generate<128>([](std::size_t index)
+		{
+			return index;
+		});
+
+	ASSERT_EQ(std::tuple_size_v<decltype(generated)>, std::size_t{ 128 });
+	ASSERT_EQ(std::get<127>(generated), std::size_t{ 127 });
+}
+
 TEST_F(test_tuple, TestTuplePrint)
 {
 	auto stream = utility::tuple::print(std::make_tuple(1, 2, 3, "1", "10"), std::string(", "));

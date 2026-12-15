@@ -14,11 +14,36 @@ Purpose:	header file contains algorithms implemented over stl containers
 #include "janecekvit/constraints/constraints.h"
 
 #include <algorithm>
+#include <functional>
 #include <iterator>
+#include <optional>
+#include <ranges>
 #include <type_traits>
+#include <utility>
 
 namespace janecekvit::utility
 {
+namespace details
+{
+template <class _Container, class _Key>
+[[nodiscard]] constexpr auto find_in_container(_Container& container, const _Key& key)
+{
+	if constexpr (constraints::is_foundable_v<_Container, _Key>)
+		return container.find(key);
+	else
+		return std::find(container.begin(), container.end(), key);
+}
+
+template <class _Container, class _Key, class _Position>
+[[nodiscard]] constexpr decltype(auto) found_value(const _Position& position)
+{
+	if constexpr (constraints::is_foundable_v<_Container, _Key> && constraints::is_pair_v<std::iter_value_t<_Position>>)
+		return (position->second);
+	else
+		return *position;
+}
+} // namespace details
+
 /// <summary>
 /// Finds key in container and calls callback with the found value.
 /// A container with a member find() uses it, others use std::find; a map passes the mapped value, which callback may modify.
@@ -30,29 +55,45 @@ constexpr decltype(auto) execute_on_container(
 	const _Key& key,
 	_Func&& callback)
 {
-	auto&& position = [&]()
-	{
-		if constexpr (constraints::is_foundable_v<_Container, _Key>)
-			return container.find(key);
-		else
-			return std::find(container.begin(), container.end(), key);
-	}();
+	auto&& position = details::find_in_container(container, key);
+	if (position != container.end())
+		return callback(details::found_value<_Container, _Key>(position));
 
-	if constexpr (constraints::is_foundable_v<_Container, _Key> && constraints::is_pair_v<std::iter_value_t<decltype(position)>>)
-	{
-		if (position != container.end())
-			return callback(position->second);
+	if constexpr (!std::is_void_v<decltype(callback(details::found_value<_Container, _Key>(position)))>)
+		return decltype(callback(details::found_value<_Container, _Key>(position))){};
+}
 
-		if constexpr (!std::is_void_v<decltype(callback(position->second))>)
-			return decltype(callback(position->second)){};
+/// <summary>
+/// Finds key in container like execute_on_container and calls callback with the found value.
+/// </summary>
+/// <returns>
+/// An optional with the result of callback, empty when key is not found; for a callback that returns void, whether key was found.
+/// </returns>
+template <std::ranges::range _Container, class _Key, class _Func>
+	requires std::invocable<_Func, decltype(details::found_value<_Container, _Key>(std::declval<_Container&>().end()))>
+[[nodiscard]] constexpr auto try_execute_on_container(
+	_Container& container,
+	const _Key& key,
+	_Func&& callback)
+{
+	using result_type = std::invoke_result_t<_Func, decltype(details::found_value<_Container, _Key>(container.end()))>;
+	const auto position = details::find_in_container(container, key);
+
+	if constexpr (std::is_void_v<result_type>)
+	{
+		if (position == container.end())
+			return false;
+
+		std::invoke(std::forward<_Func>(callback), details::found_value<_Container, _Key>(position));
+		return true;
 	}
 	else
 	{
+		std::optional<std::remove_cvref_t<result_type>> result;
 		if (position != container.end())
-			return callback(*position);
+			result.emplace(std::invoke(std::forward<_Func>(callback), details::found_value<_Container, _Key>(position)));
 
-		if constexpr (!std::is_void_v<decltype(callback(*position))>)
-			return decltype(callback(*position)){};
+		return result;
 	}
 }
 

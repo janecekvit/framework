@@ -1,14 +1,17 @@
 #include "janecekvit/thread/sync_thread_pool.h"
 
 #include <atomic>
+#include <chrono>
 #include <exception>
 #include <future>
 #include <gtest/gtest.h>
 #include <list>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 using namespace janecekvit::thread;
+using namespace std::chrono_literals;
 
 #if defined(JANECEKVIT_HAS_JTHREAD)
 
@@ -197,6 +200,45 @@ TEST_F(test_sync_thread_pool, AddWaitableTaskPropagatesExceptionFromTaskCopy)
 	sync_thread_pool pool(thread_size);
 	throwing_copy_task task;
 	ASSERT_THROW(static_cast<void>(pool.add_waitable_task(task)), std::runtime_error);
+}
+
+TEST_F(test_sync_thread_pool, PoolWithoutWorkersIsRejected)
+{
+	ASSERT_THROW(sync_thread_pool pool(0), std::invalid_argument);
+}
+
+TEST_F(test_sync_thread_pool, SizeDoesNotConvertToPool)
+{
+	const bool converts = std::is_convertible_v<size_t, sync_thread_pool>;
+	ASSERT_FALSE(converts);
+}
+
+TEST_F(test_sync_thread_pool, ClearDropsQueuedTasks)
+{
+	std::promise<void> started;
+	std::promise<void> release;
+	auto released = release.get_future().share();
+
+	sync_thread_pool pool(1);
+	auto running = pool.add_waitable_task([&started, released]
+		{
+			started.set_value();
+			released.wait();
+		});
+	const auto started_status = started.get_future().wait_for(10s);
+
+	auto dropped = pool.add_waitable_task([]
+		{
+			return 5;
+		});
+	pool.clear();
+	const auto queued = pool.size();
+	release.set_value();
+
+	ASSERT_EQ(started_status, std::future_status::ready);
+	ASSERT_EQ(queued, size_t{ 0 });
+	ASSERT_THROW(dropped.get(), std::future_error);
+	ASSERT_EQ(running.wait_for(10s), std::future_status::ready);
 }
 
 TEST_F(test_sync_thread_pool, AddWorkersMayThrow)
