@@ -11,11 +11,13 @@
 #include <chrono>
 #include <concepts>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <exception>
 #include <format>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <source_location>
@@ -371,6 +373,20 @@ public:
 		return trace_scope<_Data>(*this, line_level, std::chrono::steady_clock::now());
 	}
 
+	/// <summary>
+	/// Keeps at most limit events in the queue from now on: a line written to a full queue drops the oldest event.
+	/// </summary>
+	void set_queue_limit(std::size_t limit) noexcept
+	{
+		_queue_limit = limit;
+	}
+
+	/// <returns>The number of events dropped so far because the queue was full.</returns>
+	[[nodiscard]] std::uint64_t dropped_events() const noexcept
+	{
+		return _dropped_events;
+	}
+
 	[[nodiscard]] virtual std::optional<event> get_next_trace()
 	{
 		auto&& scope = _traceQueue.exclusive();
@@ -390,6 +406,21 @@ public:
 
 		return _pop_front(scope);
 	}
+
+#if defined(JANECEKVIT_HAS_JTHREAD)
+	/// <returns>The next event, or std::nullopt when a stop is requested while the queue is empty.</returns>
+	[[nodiscard]] std::optional<event> get_next_trace_wait(std::stop_token stop)
+	{
+		auto&& scope = _traceQueue.exclusive();
+		if (!scope.wait(_event, std::move(stop), [&]
+				{
+					return !scope->empty();
+				}))
+			return std::nullopt;
+
+		return _pop_front(scope);
+	}
+#endif
 
 	template <class _Rep, class _Period>
 	[[nodiscard]] std::optional<event> get_next_trace_wait_for(const std::chrono::duration<_Rep, _Period>& timeout)
@@ -418,7 +449,21 @@ public:
 protected:
 	virtual void _process(event&& new_event)
 	{
-		_traceQueue.exclusive()->emplace_back(std::move(new_event));
+		const std::size_t limit = _queue_limit;
+		if (limit == 0)
+		{
+			_dropped_events++;
+			return;
+		}
+
+		{
+			auto&& scope = _traceQueue.exclusive();
+			for (; scope->size() >= limit; _dropped_events++)
+				scope->pop_front();
+
+			scope->emplace_back(std::move(new_event));
+		}
+
 		_event.notify_one();
 	}
 
@@ -444,6 +489,8 @@ private:
 
 	static constexpr std::int16_t _disabled_threshold = -1;
 	std::atomic<std::int16_t> _threshold{ static_cast<std::int16_t>(level::debug) };
+	std::atomic<std::size_t> _queue_limit{ std::numeric_limits<std::size_t>::max() };
+	std::atomic<std::uint64_t> _dropped_events{ 0 };
 };
 
 } // namespace janecekvit::tracing

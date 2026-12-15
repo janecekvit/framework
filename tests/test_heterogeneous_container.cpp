@@ -1,10 +1,13 @@
 #include "janecekvit/storage/heterogeneous_container.h"
 
+#include <algorithm>
 #include <any>
 #include <functional>
 #include <gtest/gtest.h>
+#include <iterator>
 #include <list>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -727,4 +730,51 @@ TEST_F(test_heterogeneous_container, ConstArrayAndPointerAreAccepted)
 	ASSERT_TRUE(emplaces_literal);
 }
 
+TEST_F(test_heterogeneous_container, IteratorIsForwardIterator)
+{
+	using container_type = storage::heterogeneous_container<>;
+	const bool iterates_forward = std::forward_iterator<container_type::iterator>;
+	const bool iterates_forward_over_const = std::forward_iterator<container_type::const_iterator>;
+	const bool is_range = std::ranges::forward_range<container_type>;
+	const bool is_const_range = std::ranges::forward_range<const container_type>;
+
+	ASSERT_TRUE(iterates_forward);
+	ASSERT_TRUE(iterates_forward_over_const);
+	ASSERT_TRUE(is_range);
+	ASSERT_TRUE(is_const_range);
+}
+
+TEST_F(test_heterogeneous_container, RangeAlgorithmVisitsEveryItem)
+{
+	using item_type = storage::heterogeneous_container<>::item;
+	const storage::heterogeneous_container<> container(1, 2, "text"s);
+
+	const auto numbers = std::ranges::count_if(container, [](const item_type& element)
+		{
+			return element.is_type<int>();
+		});
+
+	ASSERT_EQ(std::ranges::distance(container), 3);
+	ASSERT_EQ(numbers, 2);
+}
+
+TEST_F(test_heterogeneous_container, SingleValueDoesNotConvertToContainer)
+{
+	using container_type = storage::heterogeneous_container<>;
+	const bool converts = std::is_convertible_v<int, container_type>;
+	const bool constructs = std::is_constructible_v<container_type, int>;
+	const container_type listed = { 1, 2.5 };
+
+	ASSERT_FALSE(converts);
+	ASSERT_TRUE(constructs);
+	ASSERT_EQ(listed.size(), size_t{ 2 });
+}
+
+TEST_F(test_heterogeneous_container, ClearOfMissingTypeDoesNothing)
+{
+	storage::heterogeneous_container<> container(1);
+
+	ASSERT_NO_THROW(container.clear<std::string>());
+	ASSERT_EQ(container.size(), size_t{ 1 });
+}
 } // namespace framework_tests

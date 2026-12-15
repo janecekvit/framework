@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <format>
+#include <future>
 #include <optional>
 #include <source_location>
 #include <stdexcept>
@@ -805,6 +806,63 @@ TEST_F(test_trace, ConsumerReceivesLinesFromSeveralProducers)
 
 	ASSERT_EQ(received, producer_count * lines_per_producer);
 }
+
+TEST_F(test_trace, FullQueueDropsOldestEvent)
+{
+	narrow_trace trace;
+	trace.set_queue_limit(2);
+
+	trace.log(tracing::level::info, "first");
+	trace.log(tracing::level::info, "second");
+	trace.log(tracing::level::info, "third");
+	const auto oldest = trace.get_next_trace();
+
+	ASSERT_EQ(trace.dropped_events(), 1u);
+	ASSERT_TRUE(oldest.has_value());
+	ASSERT_EQ(oldest->data(), "second");
+	ASSERT_EQ(trace.size(), size_t{ 1 });
+}
+
+TEST_F(test_trace, QueueWithoutRoomDropsEveryEvent)
+{
+	narrow_trace trace;
+	trace.set_queue_limit(0);
+
+	trace.log(tracing::level::info, "first");
+
+	ASSERT_EQ(trace.dropped_events(), 1u);
+	ASSERT_EQ(trace.size(), size_t{ 0 });
+}
+
+#if defined(JANECEKVIT_HAS_JTHREAD)
+TEST_F(test_trace, RequestedStopEndsWaitForNextTrace)
+{
+	narrow_trace trace;
+	std::stop_source stop;
+	auto waiting = std::async(std::launch::async, [&trace, token = stop.get_token()]
+		{
+			return trace.get_next_trace_wait(token).has_value();
+		});
+
+	stop.request_stop();
+
+	ASSERT_EQ(waiting.wait_for(10s), std::future_status::ready);
+	ASSERT_FALSE(waiting.get());
+}
+
+TEST_F(test_trace, WaitWithStopTokenReturnsQueuedEvent)
+{
+	narrow_trace trace;
+	std::stop_source stop;
+	trace.log(tracing::level::info, "queued");
+	stop.request_stop();
+
+	const auto event = trace.get_next_trace_wait(stop.get_token());
+
+	ASSERT_TRUE(event.has_value());
+	ASSERT_EQ(event->data(), "queued");
+}
+#endif
 
 } // namespace framework_tests
 

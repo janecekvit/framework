@@ -4,6 +4,8 @@
 #include <gtest/gtest.h>
 #include <iterator>
 #include <memory>
+#include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -444,6 +446,40 @@ TEST_F(test_property, TestPropertySetLvalueAndSetter)
 		}));
 	value = 9;
 	ASSERT_EQ(9, captured);
+}
+
+TEST_F(test_property, CopyAssignmentFollowsSetterAccess)
+{
+	const bool assigns_with_public_setter = std::is_copy_assignable_v<utility::property<int>>;
+	const bool assigns_with_private_setter = std::is_copy_assignable_v<utility::property<int, property_holder>>;
+
+	ASSERT_TRUE(assigns_with_public_setter);
+	ASSERT_FALSE(assigns_with_private_setter);
+}
+
+TEST_F(test_property, OwnerAssignsPropertyWithPrivateSetter)
+{
+	const property_holder source(simple_value(5));
+	property_holder target;
+
+	target = source;
+
+	ASSERT_TRUE(target.holds(simple_value(5)));
+}
+
+TEST_F(test_property, ThrowFromGetterReachesCaller)
+{
+	const utility::property<int> value([]() -> const int&
+		{
+			throw std::runtime_error("getter");
+		},
+		[](const int&)
+		{
+		});
+
+	ASSERT_THROW(static_cast<void>(static_cast<int>(value)), std::runtime_error);
+	ASSERT_THROW(static_cast<void>(static_cast<bool>(value)), std::runtime_error);
+	ASSERT_THROW(static_cast<void>(&value), std::runtime_error);
 }
 
 } // namespace framework_tests
