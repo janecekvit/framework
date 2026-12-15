@@ -123,7 +123,7 @@ out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1
 
   Repeat with `-std=c++23`.
 - CI runs the tests with GCC 14 (C++23 Debug) under AddressSanitizer with UndefinedBehaviorSanitizer (`-DENABLE_SANITIZERS=ON`) and under ThreadSanitizer (`-DENABLE_THREAD_SANITIZER=ON`); both options are for Linux and macOS. A report fails the test. Under WSL build and run the ThreadSanitizer variant through `setarch -R`, or it stops with `unexpected memory mapping`.
-- Mutation testing runs on Linux with Clang and the [Mull](https://github.com/mull-project/mull) package for the same LLVM version. `-DENABLE_MUTATION_TESTING=ON` builds the tests with the Mull plugin and coverage, and `mull.yml` limits the mutants to `include/janecekvit`. Each mutant is one run of the whole test program:
+- Mutation testing runs on Linux with Clang and the [Mull](https://github.com/mull-project/mull) package for the same LLVM version. `-DENABLE_MUTATION_TESTING=ON` builds the tests with the Mull plugin, and `mull.yml` limits the mutants to `include/janecekvit`. Each mutant is one run of the whole test program, about 15 minutes in all on 20 workers:
 
   ```bash
   cmake -S . -B out/build/mutation -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_STANDARD=23 -DCMAKE_CXX_COMPILER=clang++-18 -DENABLE_MUTATION_TESTING=ON
@@ -131,7 +131,7 @@ out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1
   mull-runner --allow-surviving --timeout 60000 --reporters IDE out/build/mutation/bin/framework_tests
   ```
 
-  A surviving mutant is a missing assertion, a missing scenario or a change no test can observe. A mutant on a line that no test runs is not executed; `--include-not-covered` adds those.
+  A surviving mutant is a missing assertion, a missing scenario or a change no test can observe. The build has no coverage instrumentation on purpose: with it Mull skips mutants on lines it takes for not executed, and it takes inline functions of a header for that although the tests run them.
 - Format only changed lines. `git-clang-format` is a Python script; on Windows its `python3` shebang hits the Microsoft Store alias, so call it through Python:
 
   ```bash
