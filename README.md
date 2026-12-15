@@ -318,14 +318,10 @@ Three rules to keep in mind:
 ### Memory
 
 #### Cloneable
-This header file, `janecekvit/memory/cloneable.h` provides an interface for implementing the clone pattern in C++. 
+This header file, `janecekvit/memory/cloneable.h` provides the clone pattern: a copy of an object made through its base class and owned by a `std::unique_ptr`.
 
-It allows objects to be cloned, creating a deep copy wrapped in a smart pointer.
-
-- **Clone Pattern**: Provides a standard interface for cloning objects.
-- **Type Safety**: Ensures that the cloned object is of the same type as the original.
-- **Smart Pointers**: Uses `std::unique_ptr` to manage the lifetime of the cloned objects, ensuring proper resource management.
-
+- **`memory::cloneable<T>`**: the interface. It declares `std::unique_ptr<T> clone() const` and a virtual destructor.
+- **`memory::cloneable_as<Derived, Base>`**: implements `clone()` of `Base` for `Derived` with its copy constructor, so the copy has the type and the state of `Derived`. It inherits the constructors of `Base`. A class derived further derives through `cloneable_as` again; a class that does not gets the clone of its base.
 
 ```cpp
 #include "janecekvit/memory/cloneable.h"
@@ -334,26 +330,28 @@ It allows objects to be cloned, creating a deep copy wrapped in a smart pointer.
 
 using namespace janecekvit;
 
-struct test_class : public memory::cloneable<test_class>
+struct shape : memory::cloneable<shape>
 {
-	int value;
+	virtual double area() const = 0;
+};
 
-	test_class(int val)
-		: value(val)
-	{
-	}
+struct circle : memory::cloneable_as<circle, shape>
+{
+	double radius = 1.0;
 
-	std::unique_ptr<test_class> clone() const override
+	double area() const override
 	{
-		return std::make_unique<test_class>(*this);
+		return 3.14159 * radius * radius;
 	}
 };
 
-test_class original(42);
-std::unique_ptr<test_class> copy = original.clone();
+circle original;
+original.radius = 2.0;
 
-std::cout << "Original value: " << original.value << std::endl;
-std::cout << "Cloned value: " << copy->value << std::endl;
+const shape& base = original;
+std::unique_ptr<shape> copy = base.clone();
+
+std::cout << "Area of the copy: " << copy->area() << std::endl;
 ```
 
 #### Not Null Pointer

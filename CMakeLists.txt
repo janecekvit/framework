@@ -224,6 +224,7 @@ if(PROJECT_IS_TOP_LEVEL)
 
         set(TEST_SOURCES
             tests/test_async.cpp
+            tests/test_cloneable.cpp
             tests/test_compiler_support.cpp
             tests/test_constraints.cpp
             tests/test_conversions.cpp

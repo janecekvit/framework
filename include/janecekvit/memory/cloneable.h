@@ -11,6 +11,7 @@ Purpose:	header file contains clone pattern mechanism
 */
 
 #include <memory>
+#include <utility>
 
 namespace janecekvit::memory
 {
@@ -29,7 +30,24 @@ public:
 	cloneable& operator=(cloneable&&) noexcept = default;
 	virtual ~cloneable() = default;
 
-	virtual std::unique_ptr<_T> clone() const = 0;
+	[[nodiscard]] virtual std::unique_ptr<_T> clone() const = 0;
+};
+
+/// <summary>
+/// Implements clone() of _Base for _Derived with its copy constructor: struct circle : cloneable_as<circle, shape>.
+/// A class derived from _Derived derives through cloneable_as again, or its clone is only a _Derived.
+/// </summary>
+template <class _Derived, class _Base>
+	requires requires(const _Base& base) { base.clone(); }
+class cloneable_as : public _Base
+{
+public:
+	using _Base::_Base;
+
+	[[nodiscard]] decltype(std::declval<const _Base&>().clone()) clone() const override
+	{
+		return std::make_unique<_Derived>(static_cast<const _Derived&>(*this));
+	}
 };
 
 } // namespace janecekvit::memory
