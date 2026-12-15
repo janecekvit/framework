@@ -1016,4 +1016,14 @@ TEST_F(test_concurrent, TestSetLvalue)
 	ASSERT_EQ(size_t{ 3 }, container.concurrent().size());
 }
 
+#if defined(JANECEKVIT_TEST_HOLDER_REFERENCE_OUTLIVES_LOCK)
+TEST_F(test_concurrent, HolderReferenceOutlivingLockIsReported)
+{
+	concurrent::vector<int> container;
+	const std::vector<int>& unlocked = container.concurrent();
+
+	ASSERT_TRUE(unlocked.empty());
+}
+#endif
+
 } // namespace framework_tests

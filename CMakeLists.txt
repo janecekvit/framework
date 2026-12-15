@@ -279,17 +279,18 @@ if(PROJECT_IS_TOP_LEVEL)
         include(GoogleTest)
         gtest_discover_tests(framework_tests)
 
-        # Sources under tests/diagnostics must fail to compile with the stated diagnostic
+        # Targets that must fail to build with the stated diagnostic
         if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
-            add_library(holder_reference_outlives_lock OBJECT EXCLUDE_FROM_ALL
-                tests/diagnostics/holder_reference_outlives_lock.cpp)
-            target_link_libraries(holder_reference_outlives_lock PRIVATE framework)
+            add_library(holder_reference_outlives_lock OBJECT EXCLUDE_FROM_ALL tests/test_concurrent.cpp)
+            target_link_libraries(holder_reference_outlives_lock PRIVATE framework gtest)
+            target_compile_definitions(holder_reference_outlives_lock PRIVATE JANECEKVIT_TEST_HOLDER_REFERENCE_OUTLIVES_LOCK)
             target_compile_options(holder_reference_outlives_lock PRIVATE -Werror=dangling)
 
-            add_test(NAME diagnostics.HolderReferenceOutlivingLockIsReported
+            add_test(NAME test_concurrent.HolderReferenceOutlivingLockIsReported
                 COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target holder_reference_outlives_lock --config $<CONFIG>)
-            set_tests_properties(diagnostics.HolderReferenceOutlivingLockIsReported PROPERTIES
-                PASS_REGULAR_EXPRESSION "will be destroyed at the end of the full-expression")
+            set_tests_properties(test_concurrent.HolderReferenceOutlivingLockIsReported PROPERTIES
+                PASS_REGULAR_EXPRESSION "will be destroyed at the end of the full-expression"
+                TIMEOUT 300)
         endif()
 
         message(STATUS "Testing enabled with strict warnings")
