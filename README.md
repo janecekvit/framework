@@ -994,6 +994,7 @@ Manual reset works only with `std::condition_variable_any` and `std::condition_v
 - **Thread Synchronization**: Provides a mechanism for synchronizing threads using signals.
 - **Auto-Reset**: `signalize()` releases one waiter and the signal is consumed. `signalize_all()` releases all current waiters; when nobody waits, the signal stays set for the next waiter.
 - **Manual-Reset**: Behaves like a Windows manual-reset event. The signal stays set and releases every waiter until `reset()` is called. `reset()` does not release blocked waiters; waiters blocked at the time of `signalize()` are released even when `reset()` follows immediately.
+- **Lifetime**: A waiter may destroy the signal as soon as its wait has returned with the signal; the `signalize()` that released it no longer touches the signal by then.
 - **Flexible Synchronization Primitives**: Can be used with std::condition_variable_any, std::condition_variable, and std::binary_semaphore.
 - **Predicate Support**: Allows waiting with a predicate to customize the wake-up condition.
 

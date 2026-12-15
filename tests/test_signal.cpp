@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 #include <latch>
 #include <list>
+#include <memory>
 #include <mutex>
 #include <semaphore>
 #include <string>
@@ -563,6 +564,40 @@ TEST_F(test_signal, LvaluePredicateIsNotMovedConditionVariable)
 
 	signal.wait(lock, predicate);
 	ASSERT_TRUE(predicate());
+}
+
+TEST_F(test_signal, WaiterDestroysSignalRightAfterWaitSemaphore)
+{
+	for (int round = 0; round < 20000; round++)
+	{
+		auto signal = std::make_unique<synchronization::signal<>>();
+		auto signaler = std::async(std::launch::async, [signaled = signal.get()]()
+			{
+				signaled->signalize();
+			});
+
+		signal->wait();
+		signal.reset();
+		signaler.get();
+	}
+}
+
+TEST_F(test_signal, WaiterDestroysSignalRightAfterWaitConditionVariable)
+{
+	for (int round = 0; round < 20000; round++)
+	{
+		auto signal = std::make_unique<synchronization::signal<std::condition_variable>>();
+		auto signaler = std::async(std::launch::async, [signaled = signal.get()]()
+			{
+				signaled->signalize();
+			});
+
+		std::unique_lock lock(_condition_mutex);
+		signal->wait(lock);
+		signal.reset();
+		lock.unlock();
+		signaler.get();
+	}
 }
 
 } // namespace framework_tests

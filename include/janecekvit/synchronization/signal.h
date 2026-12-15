@@ -74,6 +74,8 @@ public:
 
 		while (!(predicate() || _check_signal(initial_version)))
 			_primitive.acquire();
+
+		_let_signalize_finish();
 	}
 
 	template <class _Lock, class _Rep, class _Period>
@@ -137,22 +139,26 @@ public:
 		auto user_predicate = std::forward<_Predicate>(predicate);
 		const auto initial_version = _get_initial_version();
 
+		bool released = true;
 		while (!(user_predicate() || _check_signal(initial_version)))
 		{
 			if (!_primitive.try_acquire_until(abs_time))
-				return user_predicate() || _check_signal(initial_version);
+			{
+				released = user_predicate() || _check_signal(initial_version);
+				break;
+			}
 		}
-		return true;
+
+		_let_signalize_finish();
+		return released;
 	}
 
 	void signalize() noexcept
 		requires constraints::condition_variable_type<_SyncPrimitive>
 	{
-		{
-			std::lock_guard lock(_state.state_mutex);
-			_state.signalized.store(true, std::memory_order_release);
-			_state.signal_version.fetch_add(1, std::memory_order_acq_rel);
-		}
+		std::lock_guard lock(_state.state_mutex);
+		_state.signalized.store(true, std::memory_order_release);
+		_state.signal_version.fetch_add(1, std::memory_order_acq_rel);
 
 		if constexpr (_ManualReset)
 			_primitive.notify_all();
@@ -163,22 +169,21 @@ public:
 	void signalize_all() noexcept
 		requires constraints::condition_variable_type<_SyncPrimitive>
 	{
-		{
-			std::lock_guard lock(_state.state_mutex);
-			_state.signal_version.fetch_add(1, std::memory_order_acq_rel);
+		std::lock_guard lock(_state.state_mutex);
+		_state.signal_version.fetch_add(1, std::memory_order_acq_rel);
 
-			// Auto reset: current waiters are released by the version; the flag is kept for a next waiter only when nobody waits.
-			if constexpr (_ManualReset)
-			{
-				_state.signalized.store(true, std::memory_order_release);
-			}
-			else
-			{
-				_state.auto_reset_version.fetch_add(1, std::memory_order_acq_rel);
-				if (_state.waiters == 0)
-					_state.signalized.store(true, std::memory_order_release);
-			}
+		// Auto reset: current waiters are released by the version; the flag is kept for a next waiter only when nobody waits.
+		if constexpr (_ManualReset)
+		{
+			_state.signalized.store(true, std::memory_order_release);
 		}
+		else
+		{
+			_state.auto_reset_version.fetch_add(1, std::memory_order_acq_rel);
+			if (_state.waiters == 0)
+				_state.signalized.store(true, std::memory_order_release);
+		}
+
 		_primitive.notify_all();
 	}
 
@@ -241,9 +246,6 @@ private:
 	template <class _Lock, class _Predicate>
 	void _wait(_Lock& lock, _Predicate&& predicate) const
 	{
-		if (predicate())
-			return;
-
 		for (;;)
 		{
 			std::unique_lock state_lock(_state.state_mutex);
@@ -262,9 +264,6 @@ private:
 	template <class _Lock, class _Clock, class _Duration, class _Predicate>
 	bool _wait_until(_Lock& lock, const std::chrono::time_point<_Clock, _Duration>& abs_time, _Predicate&& predicate) const
 	{
-		if (predicate())
-			return true;
-
 		for (bool timed_out = false;;)
 		{
 			std::unique_lock state_lock(_state.state_mutex);
@@ -281,6 +280,11 @@ private:
 			state_lock.unlock();
 			lock.lock();
 		}
+	}
+
+	void _let_signalize_finish() const
+	{
+		std::lock_guard lock(_state.state_mutex);
 	}
 
 	std::uint64_t _get_initial_version() const noexcept
