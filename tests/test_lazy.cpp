@@ -21,13 +21,12 @@ public:
 private:
 	int _value = 0;
 };
-} // namespace
 
 class test_lazy : public ::testing::Test
 {
 };
 
-TEST_F(test_lazy, TestLazyMethod)
+TEST_F(test_lazy, lazy_method)
 {
 	int result = 0;
 	auto action = utility::make_lazy([&]()
@@ -40,7 +39,7 @@ TEST_F(test_lazy, TestLazyMethod)
 	ASSERT_EQ(result, 5);
 }
 
-TEST_F(test_lazy, TestLazyMethodReturnValue)
+TEST_F(test_lazy, lazy_method_return_value)
 {
 	int result = 0;
 	auto read_result = [&]()
@@ -53,7 +52,7 @@ TEST_F(test_lazy, TestLazyMethodReturnValue)
 	ASSERT_EQ(action(), 5);
 }
 
-TEST_F(test_lazy, TestLazyMethodParametersDefaultValues)
+TEST_F(test_lazy, lazy_method_parameters_default_values)
 {
 	auto add = [](int left, int right)
 	{
@@ -63,7 +62,7 @@ TEST_F(test_lazy, TestLazyMethodParametersDefaultValues)
 	ASSERT_EQ(action(), 11);
 }
 
-TEST_F(test_lazy, StoredArgumentsCannotBeReplacedAtTheCall)
+TEST_F(test_lazy, stored_arguments_cannot_be_replaced_at_the_call)
 {
 	auto add = [](int left, int right)
 	{
@@ -78,7 +77,7 @@ TEST_F(test_lazy, StoredArgumentsCannotBeReplacedAtTheCall)
 	ASSERT_FALSE(const_call_takes_arguments);
 }
 
-TEST_F(test_lazy, TestLazyLvalueArguments)
+TEST_F(test_lazy, lazy_lvalue_arguments)
 {
 	int first = 1;
 	int second = 2;
@@ -92,7 +91,7 @@ TEST_F(test_lazy, TestLazyLvalueArguments)
 	ASSERT_EQ(11, action());
 }
 
-TEST_F(test_lazy, ConstructorDeducesStoredTypesLikeMakeLazy)
+TEST_F(test_lazy, constructor_deduces_stored_types_like_make_lazy)
 {
 	int second = 6;
 	utility::lazy_action action([](int left, int right)
@@ -105,7 +104,7 @@ TEST_F(test_lazy, ConstructorDeducesStoredTypesLikeMakeLazy)
 	ASSERT_EQ(action(), 15);
 }
 
-TEST_F(test_lazy, MutableCallableKeepsItsStateBetweenCalls)
+TEST_F(test_lazy, mutable_callable_keeps_its_state_between_calls)
 {
 	auto action = utility::make_lazy([calls = 0]() mutable
 		{
@@ -116,7 +115,7 @@ TEST_F(test_lazy, MutableCallableKeepsItsStateBetweenCalls)
 	ASSERT_EQ(action(), 2);
 }
 
-TEST_F(test_lazy, MemberFunctionCallsTheStoredObject)
+TEST_F(test_lazy, member_function_calls_the_stored_object)
 {
 	counter calls;
 	auto action = utility::make_lazy(&counter::increment, calls);
@@ -125,7 +124,7 @@ TEST_F(test_lazy, MemberFunctionCallsTheStoredObject)
 	ASSERT_EQ(action(), 2);
 }
 
-TEST_F(test_lazy, StatelessActionHoldsNoTypeErasedCallable)
+TEST_F(test_lazy, stateless_action_holds_no_type_erased_callable)
 {
 	auto action = utility::make_lazy([]()
 		{
@@ -135,4 +134,5 @@ TEST_F(test_lazy, StatelessActionHoldsNoTypeErasedCallable)
 	ASSERT_TRUE(std::is_trivially_destructible_v<decltype(action)>);
 }
 
+} // namespace
 } // namespace framework_tests

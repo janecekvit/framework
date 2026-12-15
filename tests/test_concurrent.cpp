@@ -64,13 +64,12 @@ struct release_probe
 
 	std::promise<void>* released = nullptr;
 };
-} // namespace
 
 class test_concurrent : public ::testing::Test
 {
 };
 
-TEST_F(test_concurrent, TestContainerAliases)
+TEST_F(test_concurrent, container_aliases)
 {
 	auto uset = concurrent::unordered_set<int>();
 	auto umultiset = concurrent::unordered_multiset<int>();
@@ -91,14 +90,14 @@ TEST_F(test_concurrent, TestContainerAliases)
 	ASSERT_EQ(size, 4);
 }
 
-TEST_F(test_concurrent, TestExclusiveAccessDirect)
+TEST_F(test_concurrent, exclusive_access_direct)
 {
 	concurrent::unordered_map<int, int> container;
 	container.exclusive()->emplace(5, 5);
 	ASSERT_EQ(container.exclusive()->at(5), 5);
 }
 
-TEST_F(test_concurrent, TestExclusiveAccessScope)
+TEST_F(test_concurrent, exclusive_access_scope)
 {
 	auto container = prepare_testing_data();
 
@@ -113,7 +112,7 @@ TEST_F(test_concurrent, TestExclusiveAccessScope)
 		std::out_of_range);
 }
 
-TEST_F(test_concurrent, TestExclusiveAccessMultipleThreads)
+TEST_F(test_concurrent, exclusive_access_multiple_threads)
 {
 	auto&& container = prepare_counter();
 
@@ -141,7 +140,7 @@ TEST_F(test_concurrent, TestExclusiveAccessMultipleThreads)
 	ASSERT_EQ(static_cast<int>(container.exclusive()), static_cast<int>(iteration_count) * 2 + 1);
 }
 
-TEST_F(test_concurrent, TestConcurrentAccessDirect)
+TEST_F(test_concurrent, concurrent_access_direct)
 {
 	auto container = prepare_testing_data();
 
@@ -149,7 +148,7 @@ TEST_F(test_concurrent, TestConcurrentAccessDirect)
 	ASSERT_EQ(container.concurrent()->at(10), 10);
 }
 
-TEST_F(test_concurrent, TestConcurrentAccessScope)
+TEST_F(test_concurrent, concurrent_access_scope)
 {
 	auto container = prepare_testing_data();
 	{
@@ -198,7 +197,7 @@ TEST_F(test_concurrent, TestConcurrentAccessScope)
 	}
 }
 
-TEST_F(test_concurrent, TestConcurrentAccessMultipleThreads)
+TEST_F(test_concurrent, concurrent_access_multiple_threads)
 {
 	auto&& container = prepare_counter();
 	ASSERT_EQ(static_cast<int>(container.concurrent()), 1);
@@ -225,7 +224,7 @@ TEST_F(test_concurrent, TestConcurrentAccessMultipleThreads)
 	ASSERT_EQ(static_cast<int>(container.concurrent()), 1);
 }
 
-TEST_F(test_concurrent, TestIterators)
+TEST_F(test_concurrent, iterators)
 {
 	auto container = prepare_testing_data();
 	{
@@ -249,7 +248,7 @@ TEST_F(test_concurrent, TestIterators)
 	}
 }
 
-TEST_F(test_concurrent, TestRangeLoop)
+TEST_F(test_concurrent, range_loop)
 {
 	int result = 0;
 	auto container = prepare_testing_data();
@@ -268,7 +267,7 @@ TEST_F(test_concurrent, TestRangeLoop)
 	}
 }
 
-TEST_F(test_concurrent, TestExclusiveAccessSynchroAsync)
+TEST_F(test_concurrent, exclusive_access_synchro_async)
 {
 	auto container = prepare_testing_data();
 
@@ -300,7 +299,7 @@ TEST_F(test_concurrent, TestExclusiveAccessSynchroAsync)
 	async_task.get();
 }
 
-TEST_F(test_concurrent, TestIndexOperator)
+TEST_F(test_concurrent, index_operator)
 {
 	auto container = concurrent::vector<int>();
 
@@ -322,7 +321,7 @@ TEST_F(test_concurrent, TestIndexOperator)
 	}
 }
 
-TEST_F(test_concurrent, TestFunctionCallOperator)
+TEST_F(test_concurrent, function_call_operator)
 {
 	auto container = prepare_testing_data();
 	{
@@ -342,7 +341,7 @@ TEST_F(test_concurrent, TestFunctionCallOperator)
 	}
 }
 
-TEST_F(test_concurrent, TestSwapSemantics)
+TEST_F(test_concurrent, swap_semantics)
 {
 	auto container = prepare_testing_data();
 
@@ -386,7 +385,7 @@ TEST_F(test_concurrent, TestSwapSemantics)
 		std::out_of_range);
 }
 
-TEST_F(test_concurrent, SwapOnUnlockedHolderThrows)
+TEST_F(test_concurrent, swap_on_unlocked_holder_throws)
 {
 	auto container = prepare_testing_data();
 	std::map<int, int> other_container;
@@ -397,7 +396,7 @@ TEST_F(test_concurrent, SwapOnUnlockedHolderThrows)
 	ASSERT_THROW(scope.swap(other_container), std::system_error);
 }
 
-TEST_F(test_concurrent, TestMoveSemantics)
+TEST_F(test_concurrent, move_semantics)
 {
 	auto container = prepare_testing_data();
 	auto&& scope = container.exclusive();
@@ -409,7 +408,7 @@ TEST_F(test_concurrent, TestMoveSemantics)
 	ASSERT_EQ(other_container[15], 15);
 }
 
-TEST_F(test_concurrent, TestSetSemantics)
+TEST_F(test_concurrent, set_semantics)
 {
 	auto container = prepare_testing_data();
 
@@ -442,7 +441,7 @@ TEST_F(test_concurrent, TestSetSemantics)
 	ASSERT_EQ(other_container.size(), 0);
 }
 
-TEST_F(test_concurrent, TestGetSemantics)
+TEST_F(test_concurrent, get_semantics)
 {
 	auto container = prepare_testing_data();
 	{
@@ -462,7 +461,7 @@ TEST_F(test_concurrent, TestGetSemantics)
 	}
 }
 
-TEST_F(test_concurrent, TestUserDefinedConversion)
+TEST_F(test_concurrent, user_defined_conversion)
 {
 	int call_count = 0;
 	auto container = prepare_testing_data();
@@ -484,7 +483,7 @@ TEST_F(test_concurrent, TestUserDefinedConversion)
 	ASSERT_EQ(call_count, 3);
 }
 
-TEST_F(test_concurrent, TestSynchronisationSemantics)
+TEST_F(test_concurrent, synchronisation_semantics)
 {
 	size_t size = 0;
 	std::condition_variable_any condition;
@@ -511,7 +510,7 @@ TEST_F(test_concurrent, TestSynchronisationSemantics)
 	ASSERT_EQ(size, 4);
 }
 
-TEST_F(test_concurrent, TestUnlockSemantics)
+TEST_F(test_concurrent, unlock_semantics)
 {
 	auto container = prepare_testing_data();
 	{
@@ -541,7 +540,7 @@ TEST_F(test_concurrent, TestUnlockSemantics)
 		std::system_error);
 }
 
-TEST_F(test_concurrent, TestLockSemantics)
+TEST_F(test_concurrent, lock_semantics)
 {
 	auto container = prepare_testing_data();
 	{
@@ -589,7 +588,7 @@ TEST_F(test_concurrent, TestLockSemantics)
 	}
 }
 
-TEST_F(test_concurrent, TestReassign)
+TEST_F(test_concurrent, reassign)
 {
 	auto container = prepare_testing_data();
 	auto scope(container.exclusive());
@@ -651,7 +650,7 @@ TEST_F(test_concurrent, TestReassign)
 		std::system_error);
 }
 
-TEST_F(test_concurrent, TestContainerCopy)
+TEST_F(test_concurrent, container_copy)
 {
 	{
 		concurrent::map<int, int> copied_container;
@@ -697,7 +696,7 @@ TEST_F(test_concurrent, TestContainerCopy)
 	}
 }
 
-TEST_F(test_concurrent, CopySharesResourceAndMutex)
+TEST_F(test_concurrent, copy_shares_resource_and_mutex)
 {
 	auto original = concurrent::vector<int>();
 	auto copy = original;
@@ -707,7 +706,7 @@ TEST_F(test_concurrent, CopySharesResourceAndMutex)
 	ASSERT_EQ(original.get_mutex(), copy.get_mutex());
 }
 
-TEST_F(test_concurrent, SetReachesEveryCopy)
+TEST_F(test_concurrent, set_reaches_every_copy)
 {
 	auto original = concurrent::vector<int>();
 	auto copy = original;
@@ -716,7 +715,7 @@ TEST_F(test_concurrent, SetReachesEveryCopy)
 	ASSERT_EQ(copy.concurrent().size(), size_t{ 3 });
 }
 
-TEST_F(test_concurrent, DestroyingCopyDoesNotWaitForHolderOfOriginal)
+TEST_F(test_concurrent, destroying_copy_does_not_wait_for_holder_of_original)
 {
 	concurrent::resource_owner_debug<std::vector<int>> owner;
 	auto scope = owner.exclusive();
@@ -728,7 +727,7 @@ TEST_F(test_concurrent, DestroyingCopyDoesNotWaitForHolderOfOriginal)
 	ASSERT_EQ(scope.size(), size_t{ 1 });
 }
 
-TEST_F(test_concurrent, LastOwnerWaitsForHolderBeforeReleasingResource)
+TEST_F(test_concurrent, last_owner_waits_for_holder_before_releasing_resource)
 {
 	std::promise<void> released;
 	auto released_future = released.get_future();
@@ -747,7 +746,7 @@ TEST_F(test_concurrent, LastOwnerWaitsForHolderBeforeReleasingResource)
 	ASSERT_EQ(released_future.wait_for(std::chrono::seconds(10)), std::future_status::ready);
 }
 
-TEST_F(test_concurrent, TestDebugLocksInformation)
+TEST_F(test_concurrent, debug_locks_information)
 {
 	concurrent::resource_owner_debug<std::unordered_set<int>> container;
 	{
@@ -785,7 +784,7 @@ TEST_F(test_concurrent, TestDebugLocksInformation)
 	}
 }
 
-TEST_F(test_concurrent, TestDebugConcurrentLoggingCallback)
+TEST_F(test_concurrent, debug_concurrent_logging_callback)
 {
 	concurrent::resource_owner_debug<std::vector<int>> container;
 
@@ -813,7 +812,7 @@ TEST_F(test_concurrent, TestDebugConcurrentLoggingCallback)
 	ASSERT_EQ(1, logged_lines.size());
 }
 
-TEST_F(test_concurrent, TestDebugConcurrentLoggingCallbackConcurrentAccess)
+TEST_F(test_concurrent, debug_concurrent_logging_callback_concurrent_access)
 {
 	concurrent::resource_owner_debug<int> container;
 
@@ -838,7 +837,7 @@ TEST_F(test_concurrent, TestDebugConcurrentLoggingCallbackConcurrentAccess)
 	ASSERT_EQ(2, callback_count);
 }
 
-TEST_F(test_concurrent, TestDebugConcurrentLoggingCallbackWithConvenienceAlias)
+TEST_F(test_concurrent, debug_concurrent_logging_callback_with_convenience_alias)
 {
 #if !defined(NDEBUG) && !defined(SYNCHRONIZATION_NO_TRACKING)
 	concurrent::deque<int> container;
@@ -866,7 +865,7 @@ TEST_F(test_concurrent, TestDebugConcurrentLoggingCallbackWithConvenienceAlias)
 #endif
 }
 
-TEST_F(test_concurrent, TestConcurrentLoggingCallbackMixed)
+TEST_F(test_concurrent, concurrent_logging_callback_mixed)
 {
 	concurrent::resource_owner_debug<std::map<int, int>> container;
 
@@ -897,7 +896,7 @@ TEST_F(test_concurrent, TestConcurrentLoggingCallbackMixed)
 	ASSERT_EQ(2, count);
 }
 
-TEST_F(test_concurrent, TestResourceTypeTracking)
+TEST_F(test_concurrent, resource_type_tracking)
 {
 	concurrent::resource_owner_debug<std::unordered_map<int, std::string>> container;
 
@@ -952,7 +951,7 @@ TEST_F(test_concurrent, TestResourceTypeTracking)
 		typeid(std::shared_mutex).name());
 }
 
-TEST_F(test_concurrent, TestResourceTypeTrackingRuntime)
+TEST_F(test_concurrent, resource_type_tracking_runtime)
 {
 	lock_tracking_runtime::enable_tracking();
 	const auto restore_tracking = utility::make_finally([]()
@@ -986,7 +985,7 @@ TEST_F(test_concurrent, TestResourceTypeTrackingRuntime)
 		typeid(std::vector<int>).name());
 }
 
-TEST_F(test_concurrent, TestConcurrentReaderIsReadOnly)
+TEST_F(test_concurrent, concurrent_reader_is_read_only)
 {
 	auto map = concurrent::map<int, int>();
 	map.exclusive()->emplace(1, 10);
@@ -1008,7 +1007,7 @@ TEST_F(test_concurrent, TestConcurrentReaderIsReadOnly)
 	}
 }
 
-TEST_F(test_concurrent, TestSetLvalue)
+TEST_F(test_concurrent, set_lvalue)
 {
 	auto container = concurrent::vector<int>();
 	const std::vector<int> values{ 1, 2, 3 };
@@ -1017,7 +1016,7 @@ TEST_F(test_concurrent, TestSetLvalue)
 	ASSERT_EQ(size_t{ 3 }, container.concurrent().size());
 }
 
-TEST_F(test_concurrent, LockingMayThrow)
+TEST_F(test_concurrent, locking_may_throw)
 {
 	using owner_type = janecekvit::synchronization::concurrent::resource_owner_release<int>;
 	const bool exclusive_is_noexcept = noexcept(std::declval<owner_type&>().exclusive());
@@ -1030,7 +1029,7 @@ TEST_F(test_concurrent, LockingMayThrow)
 }
 
 #if defined(JANECEKVIT_TEST_HOLDER_REFERENCE_OUTLIVES_LOCK)
-TEST_F(test_concurrent, HolderReferenceOutlivingLockIsReported)
+TEST_F(test_concurrent, holder_reference_outliving_lock_is_reported)
 {
 	concurrent::vector<int> container;
 	const std::vector<int>& unlocked = container.concurrent();
@@ -1039,4 +1038,5 @@ TEST_F(test_concurrent, HolderReferenceOutlivingLockIsReported)
 }
 #endif
 
+} // namespace
 } // namespace framework_tests

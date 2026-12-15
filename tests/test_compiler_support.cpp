@@ -4,12 +4,14 @@
 
 namespace framework_tests
 {
+namespace
+{
 
 class test_compiler_support : public ::testing::Test
 {
 };
 
-TEST_F(test_compiler_support, TestPrefixedFeatureMacrosMatchLegacyNames)
+TEST_F(test_compiler_support, prefixed_feature_macros_match_legacy_names)
 {
 #if defined(JANECEKVIT_HAS_JTHREAD)
 	constexpr bool prefixed_jthread = true;
@@ -36,4 +38,5 @@ TEST_F(test_compiler_support, TestPrefixedFeatureMacrosMatchLegacyNames)
 	ASSERT_EQ(prefixed_format, legacy_format);
 }
 
+} // namespace
 } // namespace framework_tests

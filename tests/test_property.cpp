@@ -86,13 +86,12 @@ struct property_holder
 		return expected.values == value->values;
 	}
 };
-} // namespace
 
 class test_property : public ::testing::Test
 {
 };
 
-TEST_F(test_property, TestPropertyConstruction)
+TEST_F(test_property, property_construction)
 {
 	simple_value source(5);
 	const simple_value const_source(10);
@@ -117,7 +116,7 @@ TEST_F(test_property, TestPropertyConstruction)
 	ASSERT_EQ(moved_property->values.size(), std::size_t{ 15 });
 }
 
-TEST_F(test_property, TestPropertyConstructionPrivate)
+TEST_F(test_property, property_construction_private)
 {
 	simple_value source(5);
 	const simple_value const_source(10);
@@ -142,7 +141,7 @@ TEST_F(test_property, TestPropertyConstructionPrivate)
 	ASSERT_TRUE(moved_holder.holds(simple_value(15)));
 }
 
-TEST_F(test_property, TestPropertyAssign)
+TEST_F(test_property, property_assign)
 {
 	simple_value source(5);
 	const simple_value const_source(10);
@@ -163,7 +162,7 @@ TEST_F(test_property, TestPropertyAssign)
 	ASSERT_EQ(moved_value->values.size(), std::size_t{ 0 });
 }
 
-TEST_F(test_property, TestPropertyAssignPrivate)
+TEST_F(test_property, property_assign_private)
 {
 	simple_value source(5);
 	const simple_value const_source(10);
@@ -182,7 +181,7 @@ TEST_F(test_property, TestPropertyAssignPrivate)
 	ASSERT_TRUE(moved_value.holds(simple_value(15)));
 }
 
-TEST_F(test_property, TestPropertyUserDefinedConversions)
+TEST_F(test_property, property_user_defined_conversions)
 {
 	auto true_value = utility::property<int>(5);
 	ASSERT_TRUE(static_cast<bool>(true_value));
@@ -201,7 +200,7 @@ TEST_F(test_property, TestPropertyUserDefinedConversions)
 	ASSERT_EQ(moved, 10);
 }
 
-TEST_F(test_property, TestPropertyContainersMethods)
+TEST_F(test_property, property_containers_methods)
 {
 	auto value = utility::property<std::vector<int>>(5);
 	ASSERT_EQ(value.size(), std::size_t{ 5 });
@@ -209,7 +208,7 @@ TEST_F(test_property, TestPropertyContainersMethods)
 	ASSERT_EQ(*std::prev(value.end()), 0);
 }
 
-TEST_F(test_property, TestPropertyArrowOperator)
+TEST_F(test_property, property_arrow_operator)
 {
 	auto property = utility::property<std::vector<int>>(std::vector<int>(5));
 	property->emplace_back(10);
@@ -219,7 +218,7 @@ TEST_F(test_property, TestPropertyArrowOperator)
 	ASSERT_EQ(const_property->at(5), 10);
 }
 
-TEST_F(test_property, TestPropertyArrowOperatorPrivate)
+TEST_F(test_property, property_arrow_operator_private)
 {
 	simple_value source(5);
 	property_holder holder(source);
@@ -231,7 +230,7 @@ TEST_F(test_property, TestPropertyArrowOperatorPrivate)
 	ASSERT_EQ(const_holder->values.at(5), 10);
 }
 
-TEST_F(test_property, TestPropertyArrowOperatorOnPointer)
+TEST_F(test_property, property_arrow_operator_on_pointer)
 {
 	std::vector<int> items(5);
 
@@ -243,7 +242,7 @@ TEST_F(test_property, TestPropertyArrowOperatorOnPointer)
 	ASSERT_EQ(const_property->at(5), 10);
 }
 
-TEST_F(test_property, TestPropertyArrowOperatorOnPointerPrivate)
+TEST_F(test_property, property_arrow_operator_on_pointer_private)
 {
 	struct pointer_holder
 	{
@@ -275,7 +274,7 @@ TEST_F(test_property, TestPropertyArrowOperatorOnPointerPrivate)
 	ASSERT_EQ(const_holder->at(5), 10);
 }
 
-TEST_F(test_property, TestPropertyAddressMethods)
+TEST_F(test_property, property_address_methods)
 {
 	auto shared_value = std::make_shared<int>(5);
 	utility::property<std::shared_ptr<int>> property(shared_value);
@@ -285,7 +284,7 @@ TEST_F(test_property, TestPropertyAddressMethods)
 	ASSERT_EQ(*&const_property, shared_value);
 }
 
-TEST_F(test_property, TestPropertyAddressMethodsPrivate)
+TEST_F(test_property, property_address_methods_private)
 {
 	auto shared_value = std::make_shared<simple_value>(5);
 
@@ -311,7 +310,7 @@ TEST_F(test_property, TestPropertyAddressMethodsPrivate)
 	ASSERT_EQ(*&const_holder, shared_value);
 }
 
-TEST_F(test_property, TestPropertyWithLambda)
+TEST_F(test_property, property_with_lambda)
 {
 	struct lambda_holder
 	{
@@ -342,7 +341,7 @@ TEST_F(test_property, TestPropertyWithLambda)
 	ASSERT_EQ(holder.hidden_value, 100);
 }
 
-TEST_F(test_property, TestPropertyWithLambdaPrivate)
+TEST_F(test_property, property_with_lambda_private)
 {
 	struct lambda_holder
 	{
@@ -383,7 +382,7 @@ TEST_F(test_property, TestPropertyWithLambdaPrivate)
 	ASSERT_EQ(holder.hidden_value, 100);
 }
 
-TEST_F(test_property, TestPropertyWithLambdaUserDefinedConversions)
+TEST_F(test_property, property_with_lambda_user_defined_conversions)
 {
 	std::vector<int> hidden_items(10);
 	utility::property<std::vector<int>> property([&]() -> const std::vector<int>&
@@ -410,7 +409,7 @@ TEST_F(test_property, TestPropertyWithLambdaUserDefinedConversions)
 	ASSERT_EQ(hidden_items.size(), std::size_t{ 0 });
 }
 
-TEST_F(test_property, TestPropertyCopyKeepsAccessors)
+TEST_F(test_property, property_copy_keeps_accessors)
 {
 	int hidden_value = 1;
 	utility::property<int> source([&]() -> const int&
@@ -432,7 +431,7 @@ TEST_F(test_property, TestPropertyCopyKeepsAccessors)
 	ASSERT_EQ(7, static_cast<int>(assigned));
 }
 
-TEST_F(test_property, TestPropertySetLvalueAndSetter)
+TEST_F(test_property, property_set_lvalue_and_setter)
 {
 	utility::property<int> value(1);
 	int input = 5;
@@ -448,7 +447,7 @@ TEST_F(test_property, TestPropertySetLvalueAndSetter)
 	ASSERT_EQ(9, captured);
 }
 
-TEST_F(test_property, CopyAssignmentFollowsSetterAccess)
+TEST_F(test_property, copy_assignment_follows_setter_access)
 {
 	const bool assigns_with_public_setter = std::is_copy_assignable_v<utility::property<int>>;
 	const bool assigns_with_private_setter = std::is_copy_assignable_v<utility::property<int, property_holder>>;
@@ -457,7 +456,7 @@ TEST_F(test_property, CopyAssignmentFollowsSetterAccess)
 	ASSERT_FALSE(assigns_with_private_setter);
 }
 
-TEST_F(test_property, OwnerAssignsPropertyWithPrivateSetter)
+TEST_F(test_property, owner_assigns_property_with_private_setter)
 {
 	const property_holder source(simple_value(5));
 	property_holder target;
@@ -467,7 +466,7 @@ TEST_F(test_property, OwnerAssignsPropertyWithPrivateSetter)
 	ASSERT_TRUE(target.holds(simple_value(5)));
 }
 
-TEST_F(test_property, ThrowFromGetterReachesCaller)
+TEST_F(test_property, throw_from_getter_reaches_caller)
 {
 	const utility::property<int> value([]() -> const int&
 		{
@@ -482,4 +481,5 @@ TEST_F(test_property, ThrowFromGetterReachesCaller)
 	ASSERT_THROW(static_cast<void>(&value), std::runtime_error);
 }
 
+} // namespace
 } // namespace framework_tests

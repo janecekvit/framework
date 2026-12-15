@@ -11,11 +11,13 @@ using namespace janecekvit;
 
 namespace framework_tests
 {
+namespace
+{
 class test_container : public ::testing::Test
 {
 };
 
-TEST_F(test_container, TestExecuteOnContainerObject)
+TEST_F(test_container, execute_on_container_object)
 {
 	std::unordered_map<std::size_t, std::string> words = {
 		{ 5, "tezko" }
@@ -34,7 +36,7 @@ TEST_F(test_container, TestExecuteOnContainerObject)
 	ASSERT_EQ(missing_result, 0);
 }
 
-TEST_F(test_container, TestExecuteOnContainerObjectConst)
+TEST_F(test_container, execute_on_container_object_const)
 {
 	const std::unordered_map<std::size_t, std::string> words = {
 		{ 5, "tezko" }
@@ -53,7 +55,7 @@ TEST_F(test_container, TestExecuteOnContainerObjectConst)
 	ASSERT_EQ(missing_result, 0);
 }
 
-TEST_F(test_container, TestExecuteOnString)
+TEST_F(test_container, execute_on_string)
 {
 	std::string text = "abc";
 	const char found = utility::execute_on_container(text, 'b', [](char& character)
@@ -64,7 +66,7 @@ TEST_F(test_container, TestExecuteOnString)
 	ASSERT_EQ('b', found);
 }
 
-TEST_F(test_container, TryExecuteTellsMissingKeyFromDefaultResult)
+TEST_F(test_container, try_execute_tells_missing_key_from_default_result)
 {
 	std::unordered_map<std::size_t, int> values = {
 		{ 5, 0 }
@@ -81,7 +83,7 @@ TEST_F(test_container, TryExecuteTellsMissingKeyFromDefaultResult)
 	ASSERT_EQ(missing_result, std::optional<int>());
 }
 
-TEST_F(test_container, TryExecuteWithVoidCallbackTellsWhetherKeyWasFound)
+TEST_F(test_container, try_execute_with_void_callback_tells_whether_key_was_found)
 {
 	std::vector<int> values = { 1, 2, 3 };
 	int visited = 0;
@@ -98,4 +100,5 @@ TEST_F(test_container, TryExecuteWithVoidCallbackTellsWhetherKeyWasFound)
 	ASSERT_EQ(visited, 2);
 }
 
+} // namespace
 } // namespace framework_tests

@@ -59,13 +59,12 @@ public:
 private:
 	const bool* _assignment_fails = nullptr;
 };
-} // namespace
 
 class test_mirrored : public ::testing::Test
 {
 };
 
-TEST_F(test_mirrored, ReadReturnsCallableResult)
+TEST_F(test_mirrored, read_returns_callable_result)
 {
 	mirrored::resource_owner<std::vector<int>> owner(std::vector<int>{ 1, 2, 3 });
 
@@ -77,7 +76,7 @@ TEST_F(test_mirrored, ReadReturnsCallableResult)
 	ASSERT_EQ(size, 3u);
 }
 
-TEST_F(test_mirrored, ReadReturnsReferenceResultAsCopy)
+TEST_F(test_mirrored, read_returns_reference_result_as_copy)
 {
 	using owner_type = mirrored::resource_owner<std::vector<int>>;
 	using read_result = decltype(std::declval<const owner_type&>().read([](const std::vector<int>& numbers) -> const std::vector<int>&
@@ -89,7 +88,7 @@ TEST_F(test_mirrored, ReadReturnsReferenceResultAsCopy)
 	ASSERT_TRUE(returns_copy);
 }
 
-TEST_F(test_mirrored, UpdateRunsCallableTwice)
+TEST_F(test_mirrored, update_runs_callable_twice)
 {
 	mirrored::resource_owner<int> owner(0);
 	int invocations = 0;
@@ -103,7 +102,7 @@ TEST_F(test_mirrored, UpdateRunsCallableTwice)
 	ASSERT_EQ(invocations, 2);
 }
 
-TEST_F(test_mirrored, UpdateKeepsBothInstancesEqual)
+TEST_F(test_mirrored, update_keeps_both_instances_equal)
 {
 	mirrored::resource_owner<std::vector<int>> owner;
 
@@ -123,7 +122,7 @@ TEST_F(test_mirrored, UpdateKeepsBothInstancesEqual)
 	ASSERT_EQ(copy_numbers(owner), (std::vector<int>{ 1, 2, 3 }));
 }
 
-TEST_F(test_mirrored, ThrowingFirstRunPublishesNothing)
+TEST_F(test_mirrored, throwing_first_run_publishes_nothing)
 {
 	mirrored::resource_owner<std::vector<int>> owner(std::vector<int>{ 1, 2 });
 
@@ -142,7 +141,7 @@ TEST_F(test_mirrored, ThrowingFirstRunPublishesNothing)
 	ASSERT_EQ(copy_numbers(owner), (std::vector<int>{ 1, 2, 4 }));
 }
 
-TEST_F(test_mirrored, ThrowingSecondRunKeepsChangePublished)
+TEST_F(test_mirrored, throwing_second_run_keeps_change_published)
 {
 	mirrored::resource_owner<std::vector<int>> owner(std::vector<int>{ 1, 2 });
 	int invocations = 0;
@@ -163,7 +162,7 @@ TEST_F(test_mirrored, ThrowingSecondRunKeepsChangePublished)
 	ASSERT_EQ(copy_numbers(owner), (std::vector<int>{ 1, 2, 3, 4 }));
 }
 
-TEST_F(test_mirrored, FailedResynchronizationIsRepairedByNextUpdate)
+TEST_F(test_mirrored, failed_resynchronization_is_repaired_by_next_update)
 {
 	bool assignment_fails = false;
 	mirrored::resource_owner<assignment_switch_value> owner(assignment_switch_value(1, assignment_fails));
@@ -188,7 +187,7 @@ TEST_F(test_mirrored, FailedResynchronizationIsRepairedByNextUpdate)
 		11);
 }
 
-TEST_F(test_mirrored, ThrowingReadReleasesItsInstance)
+TEST_F(test_mirrored, throwing_read_releases_its_instance)
 {
 	mirrored::resource_owner<int> owner(1);
 
@@ -213,7 +212,7 @@ TEST_F(test_mirrored, ThrowingReadReleasesItsInstance)
 		2);
 }
 
-TEST_F(test_mirrored, ReaderProceedsWhileWriterIsInsideUpdate)
+TEST_F(test_mirrored, reader_proceeds_while_writer_is_inside_update)
 {
 	mirrored::resource_owner<int> owner(1);
 	std::promise<void> writer_entered;
@@ -251,7 +250,7 @@ TEST_F(test_mirrored, ReaderProceedsWhileWriterIsInsideUpdate)
 	ASSERT_EQ(reader_result.get(), 1);
 }
 
-TEST_F(test_mirrored, SecondRunWaitsForRunningRead)
+TEST_F(test_mirrored, second_run_waits_for_running_read)
 {
 	mirrored::resource_owner<int> owner(1);
 	std::atomic<bool> reader_inside = false;
@@ -300,7 +299,7 @@ TEST_F(test_mirrored, SecondRunWaitsForRunningRead)
 	ASSERT_FALSE(second_run_overlapped_read);
 }
 
-TEST_F(test_mirrored, ArrayAliasTakesElementTypeAndSize)
+TEST_F(test_mirrored, array_alias_takes_element_type_and_size)
 {
 	mirrored::array<int, 3> owner(std::array<int, 3>{ 1, 2, 3 });
 
@@ -316,7 +315,7 @@ TEST_F(test_mirrored, ArrayAliasTakesElementTypeAndSize)
 		24);
 }
 
-TEST_F(test_mirrored, UpdateOfAnotherOwnerInsideReadIsAllowed)
+TEST_F(test_mirrored, update_of_another_owner_inside_read_is_allowed)
 {
 	mirrored::resource_owner<int> source(5);
 	mirrored::resource_owner<int> target(0);
@@ -338,7 +337,7 @@ TEST_F(test_mirrored, UpdateOfAnotherOwnerInsideReadIsAllowed)
 }
 
 #if !defined(NDEBUG)
-TEST_F(test_mirrored, UpdateInsideReadOfSameOwnerThrowsInDebug)
+TEST_F(test_mirrored, update_inside_read_of_same_owner_throws_in_debug)
 {
 	mirrored::resource_owner<int> owner(1);
 
@@ -363,7 +362,7 @@ TEST_F(test_mirrored, UpdateInsideReadOfSameOwnerThrowsInDebug)
 		3);
 }
 
-TEST_F(test_mirrored, UpdateInsideUpdateOfSameOwnerThrowsInDebug)
+TEST_F(test_mirrored, update_inside_update_of_same_owner_throws_in_debug)
 {
 	mirrored::resource_owner<int> owner(1);
 
@@ -394,7 +393,7 @@ TEST_F(test_mirrored, UpdateInsideUpdateOfSameOwnerThrowsInDebug)
 }
 #endif
 
-TEST_F(test_mirrored, ConcurrentUpdatesKeepEveryIncrementAndReadsNeverTear)
+TEST_F(test_mirrored, concurrent_updates_keep_every_increment_and_reads_never_tear)
 {
 	constexpr int writer_count = 4;
 	constexpr int reader_count = 4;
@@ -454,7 +453,7 @@ TEST_F(test_mirrored, ConcurrentUpdatesKeepEveryIncrementAndReadsNeverTear)
 	ASSERT_EQ(totals.second, writer_count * increments_per_writer);
 }
 
-TEST_F(test_mirrored, SleepingWriterIsWokenByLeavingReader)
+TEST_F(test_mirrored, sleeping_writer_is_woken_by_leaving_reader)
 {
 	mirrored::resource_owner<int> owner(1);
 	std::promise<void> reader_entered;
@@ -493,4 +492,5 @@ TEST_F(test_mirrored, SleepingWriterIsWokenByLeavingReader)
 	ASSERT_EQ(writer_result.wait_for(wait_timeout), std::future_status::ready);
 }
 
+} // namespace
 } // namespace framework_tests

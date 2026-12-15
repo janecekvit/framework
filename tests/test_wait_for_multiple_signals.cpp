@@ -20,7 +20,6 @@ enum class test_state
 	exit,
 	ack
 };
-} // namespace
 
 class test_wait_for_multiple_signals : public ::testing::Test
 {
@@ -28,7 +27,7 @@ protected:
 	std::mutex _condition_mutex;
 };
 
-TEST_F(test_wait_for_multiple_signals, ConditionVariableSimpleWait)
+TEST_F(test_wait_for_multiple_signals, condition_variable_simple_wait)
 {
 	synchronization::wait_for_multiple_signals<test_state, std::condition_variable> signals;
 	signals.signalize(test_state::ack);
@@ -50,7 +49,7 @@ TEST_F(test_wait_for_multiple_signals, ConditionVariableSimpleWait)
 	}
 }
 
-TEST_F(test_wait_for_multiple_signals, SemaphoreSimpleWait)
+TEST_F(test_wait_for_multiple_signals, semaphore_simple_wait)
 {
 	synchronization::wait_for_multiple_signals<test_state> signals;
 	signals.signalize(test_state::ack);
@@ -66,7 +65,7 @@ TEST_F(test_wait_for_multiple_signals, SemaphoreSimpleWait)
 	ASSERT_EQ(test_state::exit, status);
 }
 
-TEST_F(test_wait_for_multiple_signals, ConditionVariableWaitFor)
+TEST_F(test_wait_for_multiple_signals, condition_variable_wait_for)
 {
 	synchronization::wait_for_multiple_signals<test_state, std::condition_variable> signals;
 	signals.signalize(test_state::ack);
@@ -90,7 +89,7 @@ TEST_F(test_wait_for_multiple_signals, ConditionVariableWaitFor)
 	}
 }
 
-TEST_F(test_wait_for_multiple_signals, SemaphoreWaitFor)
+TEST_F(test_wait_for_multiple_signals, semaphore_wait_for)
 {
 	synchronization::wait_for_multiple_signals<test_state> signals;
 	signals.signalize(test_state::ack);
@@ -112,7 +111,7 @@ TEST_F(test_wait_for_multiple_signals, SemaphoreWaitFor)
 	}
 }
 
-TEST_F(test_wait_for_multiple_signals, ConditionVariableWaitUntil)
+TEST_F(test_wait_for_multiple_signals, condition_variable_wait_until)
 {
 	synchronization::wait_for_multiple_signals<test_state, std::condition_variable> signals;
 	signals.signalize(test_state::ack);
@@ -136,7 +135,7 @@ TEST_F(test_wait_for_multiple_signals, ConditionVariableWaitUntil)
 	}
 }
 
-TEST_F(test_wait_for_multiple_signals, SemaphoreWaitUntil)
+TEST_F(test_wait_for_multiple_signals, semaphore_wait_until)
 {
 	synchronization::wait_for_multiple_signals<test_state> signals;
 	signals.signalize(test_state::ack);
@@ -158,7 +157,7 @@ TEST_F(test_wait_for_multiple_signals, SemaphoreWaitUntil)
 	}
 }
 
-TEST_F(test_wait_for_multiple_signals, EarlierStateStaysSignaledAfterAnother)
+TEST_F(test_wait_for_multiple_signals, earlier_state_stays_signaled_after_another)
 {
 	synchronization::wait_for_multiple_signals<test_state> signals;
 	signals.signalize(test_state::exit);
@@ -173,7 +172,7 @@ TEST_F(test_wait_for_multiple_signals, EarlierStateStaysSignaledAfterAnother)
 	ASSERT_EQ(third, std::optional<test_state>());
 }
 
-TEST_F(test_wait_for_multiple_signals, LowestSignaledStateIsReturnedFirst)
+TEST_F(test_wait_for_multiple_signals, lowest_signaled_state_is_returned_first)
 {
 	synchronization::wait_for_multiple_signals<test_state> signals;
 	signals.signalize(test_state::ack);
@@ -186,7 +185,7 @@ TEST_F(test_wait_for_multiple_signals, LowestSignaledStateIsReturnedFirst)
 	ASSERT_EQ(second, std::optional(test_state::ack));
 }
 
-TEST_F(test_wait_for_multiple_signals, ConditionVariableKeepsEverySignaledState)
+TEST_F(test_wait_for_multiple_signals, condition_variable_keeps_every_signaled_state)
 {
 	synchronization::wait_for_multiple_signals<test_state, std::condition_variable> signals;
 	signals.signalize(test_state::exit);
@@ -200,7 +199,7 @@ TEST_F(test_wait_for_multiple_signals, ConditionVariableKeepsEverySignaledState)
 	ASSERT_EQ(second, std::optional(test_state::ack));
 }
 
-TEST_F(test_wait_for_multiple_signals, RepeatedStateIsSignaledOnce)
+TEST_F(test_wait_for_multiple_signals, repeated_state_is_signaled_once)
 {
 	synchronization::wait_for_multiple_signals<test_state> signals;
 	signals.signalize(test_state::ack);
@@ -213,7 +212,7 @@ TEST_F(test_wait_for_multiple_signals, RepeatedStateIsSignaledOnce)
 	ASSERT_EQ(second, std::optional<test_state>());
 }
 
-TEST_F(test_wait_for_multiple_signals, PredicateEndsWaitWithLastSignalizedState)
+TEST_F(test_wait_for_multiple_signals, predicate_ends_wait_with_last_signalized_state)
 {
 	synchronization::wait_for_multiple_signals<test_state> signals;
 	signals.signalize(test_state::ack);
@@ -228,7 +227,7 @@ TEST_F(test_wait_for_multiple_signals, PredicateEndsWaitWithLastSignalizedState)
 	ASSERT_EQ(ended_by_predicate, test_state::ack);
 }
 
-TEST_F(test_wait_for_multiple_signals, SemaphoreReleasesWaiterForEachSignaledState)
+TEST_F(test_wait_for_multiple_signals, semaphore_releases_waiter_for_each_signaled_state)
 {
 	synchronization::wait_for_multiple_signals<test_state> signals;
 	auto wait_for_state = [&signals]
@@ -248,7 +247,7 @@ TEST_F(test_wait_for_multiple_signals, SemaphoreReleasesWaiterForEachSignaledSta
 	ASSERT_NE(first, second);
 }
 
-TEST_F(test_wait_for_multiple_signals, ConditionVariableReleasesWaiterForEachSignaledState)
+TEST_F(test_wait_for_multiple_signals, condition_variable_releases_waiter_for_each_signaled_state)
 {
 	synchronization::wait_for_multiple_signals<test_state, std::condition_variable> signals;
 	auto wait_for_state = [this, &signals]
@@ -268,4 +267,5 @@ TEST_F(test_wait_for_multiple_signals, ConditionVariableReleasesWaiterForEachSig
 	ASSERT_NE(second, std::optional<test_state>());
 	ASSERT_NE(first, second);
 }
+} // namespace
 } // namespace framework_tests

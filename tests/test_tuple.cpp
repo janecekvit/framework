@@ -9,11 +9,13 @@ using namespace janecekvit;
 
 namespace framework_tests
 {
+namespace
+{
 class test_tuple : public ::testing::Test
 {
 };
 
-TEST_F(test_tuple, TestTupleGenerate)
+TEST_F(test_tuple, tuple_generate)
 {
 	auto index_to_int = [](std::size_t index)
 	{
@@ -23,7 +25,7 @@ TEST_F(test_tuple, TestTupleGenerate)
 	ASSERT_EQ(generated, std::make_tuple(0, 1, 2, 3, 4, 5, 6, 7, 8, 9));
 }
 
-TEST_F(test_tuple, GenerateTakesMoreElementsThanCharCounts)
+TEST_F(test_tuple, generate_takes_more_elements_than_char_counts)
 {
 	auto generated = utility::tuple::generate<128>([](std::size_t index)
 		{
@@ -34,10 +36,11 @@ TEST_F(test_tuple, GenerateTakesMoreElementsThanCharCounts)
 	ASSERT_EQ(std::get<127>(generated), std::size_t{ 127 });
 }
 
-TEST_F(test_tuple, TestTuplePrint)
+TEST_F(test_tuple, tuple_print)
 {
 	auto stream = utility::tuple::print(std::make_tuple(1, 2, 3, "1", "10"), std::string(", "));
 	ASSERT_EQ(stream.str(), std::string("1, 2, 3, 1, 10, "));
 }
 
+} // namespace
 } // namespace framework_tests

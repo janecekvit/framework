@@ -279,9 +279,9 @@ if(PROJECT_IS_TOP_LEVEL)
             target_compile_definitions(holder_reference_outlives_lock PRIVATE JANECEKVIT_TEST_HOLDER_REFERENCE_OUTLIVES_LOCK)
             target_compile_options(holder_reference_outlives_lock PRIVATE -Werror=dangling)
 
-            add_test(NAME test_concurrent.HolderReferenceOutlivingLockIsReported
+            add_test(NAME test_concurrent.holder_reference_outliving_lock_is_reported
                 COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target holder_reference_outlives_lock --config $<CONFIG>)
-            set_tests_properties(test_concurrent.HolderReferenceOutlivingLockIsReported PROPERTIES
+            set_tests_properties(test_concurrent.holder_reference_outliving_lock_is_reported PROPERTIES
                 PASS_REGULAR_EXPRESSION "will be destroyed at the end of the full-expression"
                 TIMEOUT 300)
         endif()
@@ -291,9 +291,9 @@ if(PROJECT_IS_TOP_LEVEL)
         target_compile_definitions(raw_pointer_make_required_is_deprecated PRIVATE JANECEKVIT_TEST_RAW_POINTER_MAKE_REQUIRED_IS_DEPRECATED)
         target_compile_options(raw_pointer_make_required_is_deprecated PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/we4996,-Werror=deprecated-declarations>)
 
-        add_test(NAME test_not_null_ptr.RawPointerMakeRequiredIsDeprecated
+        add_test(NAME test_not_null_ptr.raw_pointer_make_required_is_deprecated
             COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target raw_pointer_make_required_is_deprecated --config $<CONFIG>)
-        set_tests_properties(test_not_null_ptr.RawPointerMakeRequiredIsDeprecated PROPERTIES
+        set_tests_properties(test_not_null_ptr.raw_pointer_make_required_is_deprecated PROPERTIES
             PASS_REGULAR_EXPRESSION "make_required\\(raw\\) deletes the pointer"
             TIMEOUT 300)
 
@@ -310,9 +310,9 @@ if(PROJECT_IS_TOP_LEVEL)
                 $<TARGET_OBJECTS:lock_tracking_runtime>)
             target_link_libraries(lock_tracking_mismatch PRIVATE gtest gtest_main)
 
-            add_test(NAME test_lock_owner.MixedLockTrackingIsRejectedByLinker
+            add_test(NAME test_lock_owner.mixed_lock_tracking_is_rejected_by_linker
                 COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target lock_tracking_mismatch --config $<CONFIG>)
-            set_tests_properties(test_lock_owner.MixedLockTrackingIsRejectedByLinker PROPERTIES
+            set_tests_properties(test_lock_owner.mixed_lock_tracking_is_rejected_by_linker PROPERTIES
                 PASS_REGULAR_EXPRESSION "mismatch detected for 'janecekvit_lock_tracking'"
                 TIMEOUT 300)
         endif()

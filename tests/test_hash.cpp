@@ -8,11 +8,13 @@ using namespace janecekvit;
 
 namespace framework_tests
 {
+namespace
+{
 class test_hash : public ::testing::Test
 {
 };
 
-TEST_F(test_hash, TestHashFunction)
+TEST_F(test_hash, hash_function)
 {
 	const std::string text("ano");
 	const std::string same_text("ano");
@@ -34,4 +36,5 @@ TEST_F(test_hash, TestHashFunction)
 	ASSERT_NE(other_hash, std::size_t{ 0 });
 }
 
+} // namespace
 } // namespace framework_tests

@@ -27,13 +27,12 @@ public:
 		return 1111;
 	}
 };
-} // namespace
 
 class test_parameter_pack : public ::testing::Test
 {
 };
 
-TEST_F(test_parameter_pack, TestParameterPackCxx17)
+TEST_F(test_parameter_pack, parameter_pack_cxx17)
 {
 	int raw_value = 666;
 	auto shared_value = std::make_shared<int>(777);
@@ -49,7 +48,7 @@ TEST_F(test_parameter_pack, TestParameterPackCxx17)
 	ASSERT_EQ(derived_pointer, &derived_object);
 }
 
-TEST_F(test_parameter_pack, TestNestedParameterPack)
+TEST_F(test_parameter_pack, nested_parameter_pack)
 {
 	auto pack1 = storage::parameter_pack(42, "hello"s, 3.14);
 	ASSERT_EQ(pack1.size(), 3);
@@ -67,21 +66,21 @@ TEST_F(test_parameter_pack, TestNestedParameterPack)
 	ASSERT_DOUBLE_EQ(real, 3.14);
 }
 
-TEST_F(test_parameter_pack, TestNestedParameterPackMove)
+TEST_F(test_parameter_pack, nested_parameter_pack_move)
 {
 	auto temp = storage::parameter_pack(1, 2, 3, 4, 5);
 	auto pack = std::move(temp);
 	ASSERT_EQ(pack.size(), 5);
 }
 
-TEST_F(test_parameter_pack, TestNestedParameterPackCopy)
+TEST_F(test_parameter_pack, nested_parameter_pack_copy)
 {
 	auto pack1 = storage::parameter_pack(42, "hello"s, 3.14);
 	auto pack2 = pack1;
 	ASSERT_EQ(pack2.size(), 3);
 }
 
-TEST_F(test_parameter_pack, TestParameterPackCopySemantics)
+TEST_F(test_parameter_pack, parameter_pack_copy_semantics)
 {
 	auto pack1 = storage::parameter_pack(10, 20, 30);
 	auto pack2 = storage::parameter_pack(40, 50);
@@ -94,7 +93,7 @@ TEST_F(test_parameter_pack, TestParameterPackCopySemantics)
 	ASSERT_EQ(third, 30);
 }
 
-TEST_F(test_parameter_pack, TestParameterPackCopyMoveSemantics)
+TEST_F(test_parameter_pack, parameter_pack_copy_move_semantics)
 {
 	auto pack3 = storage::parameter_pack("test"s, 99);
 	auto pack4 = storage::parameter_pack(1);
@@ -106,7 +105,7 @@ TEST_F(test_parameter_pack, TestParameterPackCopyMoveSemantics)
 	ASSERT_EQ(number, 99);
 }
 
-TEST_F(test_parameter_pack, MutableArrayIsRejected)
+TEST_F(test_parameter_pack, mutable_array_is_rejected)
 {
 	using character_buffer = char[16];
 	using number_buffer = int[4];
@@ -118,7 +117,7 @@ TEST_F(test_parameter_pack, MutableArrayIsRejected)
 	ASSERT_FALSE(constructs_from_later_buffer);
 }
 
-TEST_F(test_parameter_pack, ConstArrayIsAccepted)
+TEST_F(test_parameter_pack, const_array_is_accepted)
 {
 	using literal = const char[5];
 
@@ -127,4 +126,5 @@ TEST_F(test_parameter_pack, ConstArrayIsAccepted)
 	ASSERT_TRUE(constructs_from_literal);
 }
 
+} // namespace
 } // namespace framework_tests

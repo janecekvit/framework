@@ -97,44 +97,43 @@ template <class _Subject, class _First, class _Second>
 concept applicable_without_parentheses = requires(const _Subject& subject, const _First& first, const _Second& second) {
 	subject | first && second;
 };
-} // namespace
 
 class test_extension_method : public ::testing::Test
 {
 };
 
-TEST_F(test_extension_method, TestAppliesToOwnType)
+TEST_F(test_extension_method, applies_to_own_type)
 {
 	const rectangle shape{ .width = 3, .height = 4 };
 
 	ASSERT_EQ(shape | area, 12);
 }
 
-TEST_F(test_extension_method, TestAppliesToStdType)
+TEST_F(test_extension_method, applies_to_std_type)
 {
 	const std::string text = "  hello  ";
 
 	ASSERT_EQ(text | trim, "hello");
 }
 
-TEST_F(test_extension_method, TestCallsLikeFunctionObject)
+TEST_F(test_extension_method, calls_like_function_object)
 {
 	ASSERT_EQ(twice(21), 42);
 }
 
-TEST_F(test_extension_method, TestChainsApplications)
+TEST_F(test_extension_method, chains_applications)
 {
 	ASSERT_EQ("\t hello \n" | trim | to_upper, "HELLO");
 }
 
-TEST_F(test_extension_method, TestComposesExtensions)
+TEST_F(test_extension_method, composes_extensions)
 {
 	constexpr auto normalize = trim | to_upper;
 
 	ASSERT_EQ("\t hello \n" | normalize, "HELLO");
 }
 
-TEST_F(test_extension_method, TestBuildsPredicates)
+TEST_F(test_extension_method, builds_predicates)
 {
 	constexpr auto is_even_and_positive = is_even && is_positive;
 	constexpr auto is_odd_or_negative = !is_even || !is_positive;
@@ -147,7 +146,7 @@ TEST_F(test_extension_method, TestBuildsPredicates)
 	ASSERT_FALSE(4 | is_odd_or_negative);
 }
 
-TEST_F(test_extension_method, TestPredicatesShortCircuit)
+TEST_F(test_extension_method, predicates_short_circuit)
 {
 	int evaluated_count = 0;
 	const extensions::extension_method counted{ [&evaluated_count](int)
@@ -162,12 +161,12 @@ TEST_F(test_extension_method, TestPredicatesShortCircuit)
 	ASSERT_EQ(evaluated_count, 0);
 }
 
-TEST_F(test_extension_method, TestBindsArguments)
+TEST_F(test_extension_method, binds_arguments)
 {
 	ASSERT_EQ(40 | add(2), 42);
 }
 
-TEST_F(test_extension_method, TestBoundArgumentsAreCopied)
+TEST_F(test_extension_method, bound_arguments_are_copied)
 {
 	std::string prefix = "he";
 	const auto starts_with_he = starts_with(prefix);
@@ -177,7 +176,7 @@ TEST_F(test_extension_method, TestBoundArgumentsAreCopied)
 	ASSERT_TRUE(text | starts_with_he);
 }
 
-TEST_F(test_extension_method, TestBoundArgumentsCombineWithPredicates)
+TEST_F(test_extension_method, bound_arguments_combine_with_predicates)
 {
 	const std::vector<std::string> words{ "alpha", "beta", "alphabet", "gamma" };
 
@@ -186,7 +185,7 @@ TEST_F(test_extension_method, TestBoundArgumentsCombineWithPredicates)
 	ASSERT_EQ(count, 3);
 }
 
-TEST_F(test_extension_method, TestUsableAsRangesPredicate)
+TEST_F(test_extension_method, usable_as_ranges_predicate)
 {
 	const std::vector<int> values{ -4, -1, 2, 3, 4, 6 };
 
@@ -195,7 +194,7 @@ TEST_F(test_extension_method, TestUsableAsRangesPredicate)
 	ASSERT_EQ(count, 3);
 }
 
-TEST_F(test_extension_method, TestAppliesToRangesPipeline)
+TEST_F(test_extension_method, applies_to_ranges_pipeline)
 {
 	const std::vector<int> values{ 1, 2, 3, 4, 6 };
 
@@ -204,7 +203,7 @@ TEST_F(test_extension_method, TestAppliesToRangesPipeline)
 	ASSERT_EQ(total, 12);
 }
 
-TEST_F(test_extension_method, TestEvaluatesAtCompileTime)
+TEST_F(test_extension_method, evaluates_at_compile_time)
 {
 	static_assert((21 | twice) == 42);
 	static_assert((21 | (twice | twice)) == 84);
@@ -214,7 +213,7 @@ TEST_F(test_extension_method, TestEvaluatesAtCompileTime)
 	static_assert(("  abc  " | trim) == "abc");
 }
 
-TEST_F(test_extension_method, TestRejectsNonMatchingSubject)
+TEST_F(test_extension_method, rejects_non_matching_subject)
 {
 	static_assert(applicable_to<int, decltype(is_even)>);
 	static_assert(!applicable_to<std::string, decltype(is_even)>);
@@ -224,7 +223,7 @@ TEST_F(test_extension_method, TestRejectsNonMatchingSubject)
 	static_assert(!applicable_to<int, decltype(add)>);
 }
 
-TEST_F(test_extension_method, TestCombinesOnlyExtensions)
+TEST_F(test_extension_method, combines_only_extensions)
 {
 	static_assert(and_combinable<decltype(is_even), decltype(is_positive)>);
 	static_assert(!and_combinable<decltype(is_even), bool>);
@@ -232,7 +231,7 @@ TEST_F(test_extension_method, TestCombinesOnlyExtensions)
 	static_assert(!applicable_without_parentheses<int, decltype(is_even), decltype(is_positive)>);
 }
 
-TEST_F(test_extension_method, TestStatelessExtensionIsEmpty)
+TEST_F(test_extension_method, stateless_extension_is_empty)
 {
 	static_assert(std::is_empty_v<decltype(is_even)>);
 	static_assert(sizeof(is_even) == 1);
@@ -240,7 +239,7 @@ TEST_F(test_extension_method, TestStatelessExtensionIsEmpty)
 	static_assert(sizeof(add) == 1);
 }
 
-TEST_F(test_extension_method, TestPropagatesNoexcept)
+TEST_F(test_extension_method, propagates_noexcept)
 {
 	constexpr auto is_even_and_positive = is_even && is_positive;
 	constexpr auto is_odd_or_negative = !is_even || !is_positive;
@@ -257,4 +256,5 @@ TEST_F(test_extension_method, TestPropagatesNoexcept)
 	static_assert(!noexcept(std::declval<const std::string&>() | parse_twice));
 }
 
+} // namespace
 } // namespace framework_tests

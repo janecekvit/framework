@@ -16,11 +16,13 @@ using namespace janecekvit;
 
 namespace framework_tests
 {
+namespace
+{
 class test_constraints : public ::testing::Test
 {
 };
 
-TEST_F(test_constraints, TestContainerTraitsSTL)
+TEST_F(test_constraints, container_traits_stl)
 {
 	using int_string_map = std::map<int, std::string>;
 	using string_int_map = std::unordered_map<std::string, int>;
@@ -33,7 +35,7 @@ TEST_F(test_constraints, TestContainerTraitsSTL)
 	ASSERT_TRUE(constraints::is_container_v<string_int_map>);
 }
 
-TEST_F(test_constraints, TestContainerTraits)
+TEST_F(test_constraints, container_traits)
 {
 	struct without_end
 	{
@@ -100,7 +102,7 @@ TEST_F(test_constraints, TestContainerTraits)
 	ASSERT_TRUE(constraints::is_container_v<custom_container>);
 }
 
-TEST_F(test_constraints, TestTraitsEdgeCases)
+TEST_F(test_constraints, traits_edge_cases)
 {
 	struct int_deleter
 	{
@@ -119,7 +121,7 @@ TEST_F(test_constraints, TestTraitsEdgeCases)
 }
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
-TEST_F(test_constraints, HasFormatterTellsEnabledFormatterFromDisabledOne)
+TEST_F(test_constraints, has_formatter_tells_enabled_formatter_from_disabled_one)
 {
 	struct without_formatter
 	{
@@ -135,4 +137,5 @@ TEST_F(test_constraints, HasFormatterTellsEnabledFormatterFromDisabledOne)
 }
 #endif
 
+} // namespace
 } // namespace framework_tests

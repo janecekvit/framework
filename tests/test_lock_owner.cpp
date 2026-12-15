@@ -22,6 +22,8 @@ using namespace janecekvit;
 
 namespace framework_tests
 {
+namespace
+{
 
 class test_lock_owner : public ::testing::Test
 {
@@ -33,7 +35,7 @@ protected:
 	}
 };
 
-TEST_F(test_lock_owner, TestExclusiveAccess)
+TEST_F(test_lock_owner, exclusive_access)
 {
 	synchronization::lock_owner_debug<> owner;
 	auto lock = owner.exclusive();
@@ -53,7 +55,7 @@ TEST_F(test_lock_owner, TestExclusiveAccess)
 	ASSERT_TRUE(owner.get_exclusive_lock_details().has_value());
 }
 
-TEST_F(test_lock_owner, TestExclusiveAccessMutex)
+TEST_F(test_lock_owner, exclusive_access_mutex)
 {
 	synchronization::lock_owner_debug<std::mutex> owner;
 	auto lock = owner.exclusive();
@@ -68,7 +70,7 @@ TEST_F(test_lock_owner, TestExclusiveAccessMutex)
 	ASSERT_FALSE(owner.get_exclusive_lock_details().has_value());
 }
 
-TEST_F(test_lock_owner, TestExclusiveAccessScope)
+TEST_F(test_lock_owner, exclusive_access_scope)
 {
 	synchronization::lock_owner_debug<> owner;
 
@@ -82,7 +84,7 @@ TEST_F(test_lock_owner, TestExclusiveAccessScope)
 	ASSERT_FALSE(owner.get_exclusive_lock_details().has_value());
 }
 
-TEST_F(test_lock_owner, TestExclusiveAccessTryLock)
+TEST_F(test_lock_owner, exclusive_access_try_lock)
 {
 	synchronization::lock_owner_debug<> owner;
 
@@ -96,7 +98,7 @@ TEST_F(test_lock_owner, TestExclusiveAccessTryLock)
 	ASSERT_TRUE(lock);
 }
 
-TEST_F(test_lock_owner, TestExclusiveAccessMove)
+TEST_F(test_lock_owner, exclusive_access_move)
 {
 	synchronization::lock_owner_debug<> owner;
 
@@ -111,7 +113,7 @@ TEST_F(test_lock_owner, TestExclusiveAccessMove)
 	ASSERT_TRUE(owner.get_exclusive_lock_details().has_value());
 }
 
-TEST_F(test_lock_owner, TestExclusiveAccessWait)
+TEST_F(test_lock_owner, exclusive_access_wait)
 {
 	synchronization::lock_owner_debug<> owner;
 	std::condition_variable_any condition;
@@ -130,7 +132,7 @@ TEST_F(test_lock_owner, TestExclusiveAccessWait)
 	ASSERT_TRUE(lock);
 }
 
-TEST_F(test_lock_owner, TestExclusiveAccessWaitFor)
+TEST_F(test_lock_owner, exclusive_access_wait_for)
 {
 	synchronization::lock_owner_debug<> owner;
 	std::condition_variable_any condition;
@@ -143,7 +145,7 @@ TEST_F(test_lock_owner, TestExclusiveAccessWaitFor)
 	ASSERT_TRUE(lock);
 }
 
-TEST_F(test_lock_owner, TestExclusiveAccessDoubleLock)
+TEST_F(test_lock_owner, exclusive_access_double_lock)
 {
 	synchronization::lock_owner_debug<> owner;
 
@@ -157,7 +159,7 @@ TEST_F(test_lock_owner, TestExclusiveAccessDoubleLock)
 		std::system_error);
 }
 
-TEST_F(test_lock_owner, TestExclusiveAccessDoubleTryLock)
+TEST_F(test_lock_owner, exclusive_access_double_try_lock)
 {
 	synchronization::lock_owner_debug<> owner;
 
@@ -171,7 +173,7 @@ TEST_F(test_lock_owner, TestExclusiveAccessDoubleTryLock)
 		std::system_error);
 }
 
-TEST_F(test_lock_owner, TestExclusiveAccessDoubleUnlock)
+TEST_F(test_lock_owner, exclusive_access_double_unlock)
 {
 	synchronization::lock_owner_debug<> owner;
 
@@ -187,7 +189,7 @@ TEST_F(test_lock_owner, TestExclusiveAccessDoubleUnlock)
 		std::system_error);
 }
 
-TEST_F(test_lock_owner, DoubleLockReportsResourceDeadlock)
+TEST_F(test_lock_owner, double_lock_reports_resource_deadlock)
 {
 	synchronization::lock_owner_debug<> owner;
 	auto lock = owner.exclusive();
@@ -205,7 +207,7 @@ TEST_F(test_lock_owner, DoubleLockReportsResourceDeadlock)
 	ASSERT_EQ(reported, std::errc::resource_deadlock_would_occur);
 }
 
-TEST_F(test_lock_owner, UnlockWithoutOwnershipReportsOperationNotPermitted)
+TEST_F(test_lock_owner, unlock_without_ownership_reports_operation_not_permitted)
 {
 	synchronization::lock_owner_debug<> owner;
 	auto lock = owner.exclusive();
@@ -224,7 +226,7 @@ TEST_F(test_lock_owner, UnlockWithoutOwnershipReportsOperationNotPermitted)
 	ASSERT_EQ(reported, std::errc::operation_not_permitted);
 }
 
-TEST_F(test_lock_owner, TestConcurrentAccess)
+TEST_F(test_lock_owner, concurrent_access)
 {
 	synchronization::lock_owner_debug<> owner;
 	auto lock = owner.concurrent();
@@ -244,7 +246,7 @@ TEST_F(test_lock_owner, TestConcurrentAccess)
 	ASSERT_EQ(1, owner.get_concurrent_lock_details().size());
 }
 
-TEST_F(test_lock_owner, TestConcurrentAccessScope)
+TEST_F(test_lock_owner, concurrent_access_scope)
 {
 	synchronization::lock_owner_debug<> owner;
 	{
@@ -258,7 +260,7 @@ TEST_F(test_lock_owner, TestConcurrentAccessScope)
 	ASSERT_EQ(0, owner.get_concurrent_lock_details().size());
 }
 
-TEST_F(test_lock_owner, TestConcurrentAccessTryLock)
+TEST_F(test_lock_owner, concurrent_access_try_lock)
 {
 	synchronization::lock_owner_debug<> owner;
 
@@ -272,7 +274,7 @@ TEST_F(test_lock_owner, TestConcurrentAccessTryLock)
 	ASSERT_TRUE(lock);
 }
 
-TEST_F(test_lock_owner, TestConcurrentMultipleAccess)
+TEST_F(test_lock_owner, concurrent_multiple_access)
 {
 	synchronization::lock_owner_debug<> owner;
 	auto first_lock = owner.concurrent();
@@ -295,7 +297,7 @@ TEST_F(test_lock_owner, TestConcurrentMultipleAccess)
 	ASSERT_EQ(0, owner.get_concurrent_lock_details().size());
 }
 
-TEST_F(test_lock_owner, TestConcurrentAccessMove)
+TEST_F(test_lock_owner, concurrent_access_move)
 {
 	synchronization::lock_owner_debug<> owner;
 
@@ -310,7 +312,7 @@ TEST_F(test_lock_owner, TestConcurrentAccessMove)
 	ASSERT_EQ(1, owner.get_concurrent_lock_details().size());
 }
 
-TEST_F(test_lock_owner, TestConcurrentAccessWait)
+TEST_F(test_lock_owner, concurrent_access_wait)
 {
 	synchronization::lock_owner_debug<> owner;
 	std::condition_variable_any condition;
@@ -329,7 +331,7 @@ TEST_F(test_lock_owner, TestConcurrentAccessWait)
 	ASSERT_TRUE(lock);
 }
 
-TEST_F(test_lock_owner, TestConcurrentAccessWaitFor)
+TEST_F(test_lock_owner, concurrent_access_wait_for)
 {
 	synchronization::lock_owner_debug<> owner;
 	std::condition_variable_any condition;
@@ -342,7 +344,7 @@ TEST_F(test_lock_owner, TestConcurrentAccessWaitFor)
 	ASSERT_TRUE(lock);
 }
 
-TEST_F(test_lock_owner, TestConcurrentAccessDoubleLock)
+TEST_F(test_lock_owner, concurrent_access_double_lock)
 {
 	synchronization::lock_owner_debug<> owner;
 
@@ -356,7 +358,7 @@ TEST_F(test_lock_owner, TestConcurrentAccessDoubleLock)
 		std::system_error);
 }
 
-TEST_F(test_lock_owner, TestConcurrentAccessDoubleTryLock)
+TEST_F(test_lock_owner, concurrent_access_double_try_lock)
 {
 	synchronization::lock_owner_debug<> owner;
 
@@ -370,7 +372,7 @@ TEST_F(test_lock_owner, TestConcurrentAccessDoubleTryLock)
 		std::system_error);
 }
 
-TEST_F(test_lock_owner, TestConcurrentAccessDoubleUnlock)
+TEST_F(test_lock_owner, concurrent_access_double_unlock)
 {
 	synchronization::lock_owner_debug<> owner;
 
@@ -386,7 +388,7 @@ TEST_F(test_lock_owner, TestConcurrentAccessDoubleUnlock)
 		std::system_error);
 }
 
-TEST_F(test_lock_owner, TestRuntimePolicyEnableDisable)
+TEST_F(test_lock_owner, runtime_policy_enable_disable)
 {
 	synchronization::lock_owner_runtime<> owner;
 
@@ -415,7 +417,7 @@ TEST_F(test_lock_owner, TestRuntimePolicyEnableDisable)
 	}
 }
 
-TEST_F(test_lock_owner, TestPolicyMixing)
+TEST_F(test_lock_owner, policy_mixing)
 {
 	synchronization::lock_owner_debug<> debug_owner;
 	synchronization::lock_owner_release<> release_owner;
@@ -440,7 +442,7 @@ TEST_F(test_lock_owner, TestPolicyMixing)
 	}
 }
 
-TEST_F(test_lock_owner, TestRuntimePolicyDefault)
+TEST_F(test_lock_owner, runtime_policy_default)
 {
 	synchronization::lock_owner_runtime<> owner;
 
@@ -455,7 +457,7 @@ TEST_F(test_lock_owner, TestRuntimePolicyDefault)
 	}
 }
 
-TEST_F(test_lock_owner, TestLoggingCallback)
+TEST_F(test_lock_owner, logging_callback)
 {
 	synchronization::lock_tracking_runtime::enable_tracking();
 
@@ -477,7 +479,7 @@ TEST_F(test_lock_owner, TestLoggingCallback)
 	ASSERT_EQ(owner.get_mutex().get(), std::get<1>(logged_events[0]));
 }
 
-TEST_F(test_lock_owner, LockingAddsNoMutexReference)
+TEST_F(test_lock_owner, locking_adds_no_mutex_reference)
 {
 	synchronization::lock_tracking_runtime::enable_tracking();
 
@@ -498,7 +500,7 @@ TEST_F(test_lock_owner, LockingAddsNoMutexReference)
 	ASSERT_EQ(1, use_counts_during_lock[0]);
 }
 
-TEST_F(test_lock_owner, TestLoggingCallbackConcurrent)
+TEST_F(test_lock_owner, logging_callback_concurrent)
 {
 	synchronization::lock_tracking_runtime::enable_tracking();
 
@@ -519,7 +521,7 @@ TEST_F(test_lock_owner, TestLoggingCallbackConcurrent)
 	ASSERT_EQ(2, event_count);
 }
 
-TEST_F(test_lock_owner, TestLoggingCallbackTryLock)
+TEST_F(test_lock_owner, logging_callback_try_lock)
 {
 	synchronization::lock_tracking_runtime::enable_tracking();
 
@@ -548,7 +550,7 @@ TEST_F(test_lock_owner, TestLoggingCallbackTryLock)
 	ASSERT_EQ(3, event_count);
 }
 
-TEST_F(test_lock_owner, TestLoggingCallbackLockInformation)
+TEST_F(test_lock_owner, logging_callback_lock_information)
 {
 	synchronization::lock_tracking_runtime::enable_tracking();
 
@@ -579,7 +581,7 @@ TEST_F(test_lock_owner, TestLoggingCallbackLockInformation)
 	ASSERT_FALSE(captured_information->ResourceType.has_value());
 }
 
-TEST_F(test_lock_owner, TestLoggingCallbackMultipleMutexes)
+TEST_F(test_lock_owner, logging_callback_multiple_mutexes)
 {
 	synchronization::lock_tracking_runtime::enable_tracking();
 
@@ -605,7 +607,7 @@ TEST_F(test_lock_owner, TestLoggingCallbackMultipleMutexes)
 	ASSERT_NE(logged_mutexes[0], logged_mutexes[1]);
 }
 
-TEST_F(test_lock_owner, TestLoggingCallbackDisabledWhenNoTracking)
+TEST_F(test_lock_owner, logging_callback_disabled_when_no_tracking)
 {
 	synchronization::lock_tracking_runtime::disable_tracking();
 
@@ -626,7 +628,7 @@ TEST_F(test_lock_owner, TestLoggingCallbackDisabledWhenNoTracking)
 	ASSERT_EQ(0, callback_count);
 }
 
-TEST_F(test_lock_owner, TestLoggingCallbackExceptionSafety)
+TEST_F(test_lock_owner, logging_callback_exception_safety)
 {
 	synchronization::lock_tracking_runtime::enable_tracking();
 
@@ -648,7 +650,7 @@ TEST_F(test_lock_owner, TestLoggingCallbackExceptionSafety)
 	}
 }
 
-TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabled)
+TEST_F(test_lock_owner, logging_callback_compile_time_enabled)
 {
 	int callback_count = 0;
 	std::vector<std::uint_least32_t> logged_lines;
@@ -669,7 +671,7 @@ TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabled)
 	ASSERT_EQ(1, logged_lines.size());
 }
 
-TEST_F(test_lock_owner, TestLoggingCallbackSharedBetweenPolicies)
+TEST_F(test_lock_owner, logging_callback_shared_between_policies)
 {
 	int callback_count = 0;
 	synchronization::lock_owner_debug<> enabled_owner;
@@ -694,7 +696,7 @@ TEST_F(test_lock_owner, TestLoggingCallbackSharedBetweenPolicies)
 	ASSERT_EQ(2, callback_count);
 }
 
-TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabledConcurrent)
+TEST_F(test_lock_owner, logging_callback_compile_time_enabled_concurrent)
 {
 	int callback_count = 0;
 	synchronization::lock_owner_debug<> owner;
@@ -713,7 +715,7 @@ TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabledConcurrent)
 	ASSERT_EQ(2, callback_count);
 }
 
-TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabledDefaultLogging)
+TEST_F(test_lock_owner, logging_callback_compile_time_enabled_default_logging)
 {
 	synchronization::lock_owner_debug<> owner;
 	synchronization::lock_tracking_enabled::clear_logging_callback();
@@ -724,7 +726,7 @@ TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabledDefaultLogging)
 	});
 }
 
-TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabledTryLock)
+TEST_F(test_lock_owner, logging_callback_compile_time_enabled_try_lock)
 {
 	int callback_count = 0;
 	synchronization::lock_owner_debug<> owner;
@@ -751,7 +753,7 @@ TEST_F(test_lock_owner, TestLoggingCallbackCompileTimeEnabledTryLock)
 	ASSERT_EQ(3, callback_count);
 }
 
-TEST_F(test_lock_owner, TestDefaultLockOwnerAlias)
+TEST_F(test_lock_owner, default_lock_owner_alias)
 {
 	synchronization::lock_owner<> owner;
 
@@ -764,7 +766,7 @@ TEST_F(test_lock_owner, TestDefaultLockOwnerAlias)
 #endif
 }
 
-TEST_F(test_lock_owner, TestDefaultLockOwnerAliasWithMutex)
+TEST_F(test_lock_owner, default_lock_owner_alias_with_mutex)
 {
 	synchronization::lock_owner<std::mutex> owner;
 
@@ -778,7 +780,7 @@ TEST_F(test_lock_owner, TestDefaultLockOwnerAliasWithMutex)
 #endif
 }
 
-TEST_F(test_lock_owner, TestLockOwnerAliasTypeTraits)
+TEST_F(test_lock_owner, lock_owner_alias_type_traits)
 {
 	using default_owner = synchronization::lock_owner<>;
 	using mutex_owner = synchronization::lock_owner<std::mutex>;
@@ -797,7 +799,7 @@ TEST_F(test_lock_owner, TestLockOwnerAliasTypeTraits)
 	SUCCEED();
 }
 
-TEST_F(test_lock_owner, TestDefaultLockOwnerAliasConcurrent)
+TEST_F(test_lock_owner, default_lock_owner_alias_concurrent)
 {
 	synchronization::lock_owner<> owner;
 
@@ -814,7 +816,7 @@ TEST_F(test_lock_owner, TestDefaultLockOwnerAliasConcurrent)
 #endif
 }
 
-TEST_F(test_lock_owner, TestDefaultLockOwnerAliasDeduction)
+TEST_F(test_lock_owner, default_lock_owner_alias_deduction)
 {
 	synchronization::lock_owner<> shared_mutex_owner;
 	auto shared_mutex_lock = shared_mutex_owner.exclusive();
@@ -825,7 +827,7 @@ TEST_F(test_lock_owner, TestDefaultLockOwnerAliasDeduction)
 	ASSERT_TRUE(mutex_lock.owns_lock());
 }
 
-TEST_F(test_lock_owner, TestMoveAssignReleasesPreviousTracking)
+TEST_F(test_lock_owner, move_assign_releases_previous_tracking)
 {
 	synchronization::lock_owner_debug<> first;
 	synchronization::lock_owner_debug<> second;
@@ -844,7 +846,7 @@ TEST_F(test_lock_owner, TestMoveAssignReleasesPreviousTracking)
 	ASSERT_TRUE(fourth.get_exclusive_lock_details().has_value());
 }
 
-TEST_F(test_lock_owner, TestExclusiveWaitRestoresTracking)
+TEST_F(test_lock_owner, exclusive_wait_restores_tracking)
 {
 	synchronization::lock_owner_debug<> owner;
 	std::condition_variable_any condition;
@@ -869,7 +871,7 @@ TEST_F(test_lock_owner, TestExclusiveWaitRestoresTracking)
 	ASSERT_EQ(std::this_thread::get_id(), details->ThreadId);
 }
 
-TEST_F(test_lock_owner, TestLockDetailsReadWhileLocking)
+TEST_F(test_lock_owner, lock_details_read_while_locking)
 {
 	synchronization::lock_owner_debug<> owner;
 	std::atomic<bool> stop = false;
@@ -900,7 +902,7 @@ TEST_F(test_lock_owner, TestLockDetailsReadWhileLocking)
 	writer.get();
 }
 
-TEST_F(test_lock_owner, TestWaitDoesNotMoveLvaluePredicate)
+TEST_F(test_lock_owner, wait_does_not_move_lvalue_predicate)
 {
 	synchronization::lock_owner_debug<> owner;
 	std::condition_variable_any condition;
@@ -915,7 +917,7 @@ TEST_F(test_lock_owner, TestWaitDoesNotMoveLvaluePredicate)
 	ASSERT_TRUE(predicate());
 }
 
-TEST_F(test_lock_owner, TestLockHolderConvertsToBoolOnlyExplicitly)
+TEST_F(test_lock_owner, lock_holder_converts_to_bool_only_explicitly)
 {
 	using exclusive_holder_type = decltype(std::declval<synchronization::lock_owner_debug<>&>().exclusive());
 	using concurrent_holder_type = decltype(std::declval<synchronization::lock_owner_debug<>&>().concurrent());
@@ -927,7 +929,7 @@ TEST_F(test_lock_owner, TestLockHolderConvertsToBoolOnlyExplicitly)
 	ASSERT_FALSE(concurrent_converts_implicitly);
 }
 
-TEST_F(test_lock_owner, CallbackLockingTrackedOwnerIsNotReentered)
+TEST_F(test_lock_owner, callback_locking_tracked_owner_is_not_reentered)
 {
 	int callback_calls = 0;
 	synchronization::lock_owner_debug<> locked_by_callback;
@@ -950,7 +952,7 @@ TEST_F(test_lock_owner, CallbackLockingTrackedOwnerIsNotReentered)
 	ASSERT_EQ(1, callback_calls);
 }
 
-TEST_F(test_lock_owner, LockIsNotBlockedWhileCallbackIsBeingCleared)
+TEST_F(test_lock_owner, lock_is_not_blocked_while_callback_is_being_cleared)
 {
 	std::promise<void> callback_entered;
 	std::promise<void> callback_release;
@@ -992,7 +994,7 @@ TEST_F(test_lock_owner, LockIsNotBlockedWhileCallbackIsBeingCleared)
 	ASSERT_EQ(std::future_status::ready, locked);
 }
 
-TEST_F(test_lock_owner, LockingMayThrow)
+TEST_F(test_lock_owner, locking_may_throw)
 {
 	const bool exclusive_is_noexcept = noexcept(std::declval<janecekvit::synchronization::lock_owner_release<>&>().exclusive());
 	const bool concurrent_is_noexcept = noexcept(std::declval<const janecekvit::synchronization::lock_owner_release<>&>().concurrent());
@@ -1005,4 +1007,5 @@ TEST_F(test_lock_owner, LockingMayThrow)
 	ASSERT_FALSE(lock_details_are_noexcept);
 }
 
+} // namespace
 } // namespace framework_tests

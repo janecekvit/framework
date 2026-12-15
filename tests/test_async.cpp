@@ -25,13 +25,12 @@ struct throwing_copy_task
 	{
 	}
 };
-} // namespace
 
 class test_async : public ::testing::Test
 {
 };
 
-TEST_F(test_async, Create)
+TEST_F(test_async, create)
 {
 	std::atomic<int> counter = 0;
 	auto result = async::create([&counter]()
@@ -43,7 +42,7 @@ TEST_F(test_async, Create)
 	ASSERT_EQ(counter, 1);
 }
 
-TEST_F(test_async, CreateWithParameter)
+TEST_F(test_async, create_with_parameter)
 {
 	std::atomic<int> counter = 0;
 	auto result = async::create([&counter](int value)
@@ -56,7 +55,7 @@ TEST_F(test_async, CreateWithParameter)
 	ASSERT_EQ(counter, 5);
 }
 
-TEST_F(test_async, CreateWithResult)
+TEST_F(test_async, create_with_result)
 {
 	auto result = async::create([]()
 		{
@@ -65,7 +64,7 @@ TEST_F(test_async, CreateWithResult)
 	ASSERT_EQ(result.get(), 5);
 }
 
-TEST_F(test_async, CreateWithResultAndParam)
+TEST_F(test_async, create_with_result_and_param)
 {
 	auto result = async::create([](int value)
 		{
@@ -75,7 +74,7 @@ TEST_F(test_async, CreateWithResultAndParam)
 	ASSERT_EQ(result.get(), 10);
 }
 
-TEST_F(test_async, CreateWithResultAndTwoParams)
+TEST_F(test_async, create_with_result_and_two_params)
 {
 	auto result = async::create([](int first, int second)
 		{
@@ -85,7 +84,7 @@ TEST_F(test_async, CreateWithResultAndTwoParams)
 	ASSERT_EQ(result.get(), 25);
 }
 
-TEST_F(test_async, CreateWithException)
+TEST_F(test_async, create_with_exception)
 {
 	auto task([]()
 		{
@@ -96,10 +95,11 @@ TEST_F(test_async, CreateWithException)
 	ASSERT_THROW(result.get(), std::exception);
 }
 
-TEST_F(test_async, CreatePropagatesExceptionFromTaskCopy)
+TEST_F(test_async, create_propagates_exception_from_task_copy)
 {
 	throwing_copy_task task;
 	ASSERT_THROW(static_cast<void>(async::create(task)), std::runtime_error);
 }
 
+} // namespace
 } // namespace framework_tests
