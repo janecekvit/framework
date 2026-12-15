@@ -13,6 +13,7 @@ This project provides a set of modern C++ utilities, including custom exception 
   - [Exception Handling](#exception-handling)
   - [Extension Methods](#extension-methods)
   - [Memory](#memory)
+	- [Cloneable](#cloneable)
 	- [Not Null Pointer](#not-null-pointer)
 	- [Recast](#recast)
   - [Utility](#utility)
@@ -44,7 +45,7 @@ The library offers:
 
 - **Exception Handling**: A custom exception mechanism that extends `std::exception`, providing detailed error messages with source `std::source_location`.
 - **Extension methods**: C#-style extension methods for any type through `operator |`.
-- **Memory**: Smart pointer helpers, including a `not_null_ptr` and a `recast` for `std::unique_ptr`.
+- **Memory**: Smart pointer helpers, including a `not_null_ptr`, a `cloneable` interface and a `recast` for `std::unique_ptr`.
 - **Utility**: Deferred actions, lazy evaluation, properties and small helpers over containers, tuples, hashes and strings.
 - **Storages**: A collection of storage classes and utilities for managing resources, including a `heterogeneous_container`, `parameter_pack` and a `resource_wrapper`.
 - **Synchronization primitives**: A collection of thread-safe concurrent containers and synchronization primitives for efficient and safe multi-threaded programming.
@@ -101,7 +102,7 @@ Every public header lives under `include/janecekvit/<area>/<name>.h` and declare
 | `janecekvit/constraints/` | `janecekvit::constraints` | `constraints.h` |
 | `janecekvit/exception/` | `janecekvit::exception` | `exception.h` |
 | `janecekvit/extensions/` | `janecekvit::extensions` | `extension_method.h` |
-| `janecekvit/memory/` | `janecekvit::memory` | `not_null_ptr.h`, `recast.h` |
+| `janecekvit/memory/` | `janecekvit::memory` | `cloneable.h`, `not_null_ptr.h`, `recast.h` |
 | `janecekvit/storage/` | `janecekvit::storage` | `heterogeneous_container.h`, `parameter_pack.h`, `resource_wrapper.h` |
 | `janecekvit/synchronization/` | `janecekvit::synchronization` | `concurrent.h`, `lock_owner.h`, `mirrored.h`, `signal.h`, `wait_for_multiple_signals.h` |
 | `janecekvit/thread/` | `janecekvit::thread` | `async.h`, `sync_thread_pool.h` |
@@ -120,7 +121,7 @@ Version 2.0.0 moves every header and some names, with no forwarding headers. Rep
 | `exception/exception.h` | `janecekvit::exception::*` | `janecekvit/exception/exception.h` | unchanged |
 | `extensions/constraints.h` | `janecekvit::constraints::*` | `janecekvit/constraints/constraints.h` | unchanged |
 | `extensions/extension_method.h` | `janecekvit::extensions::extension_method`, `extension_method_with_arguments` | `janecekvit/extensions/extension_method.h` | unchanged |
-| `extensions/cloneable.h` | `janecekvit::extensions::cloneable` | removed | removed; declare `clone()` in the interface of the hierarchy |
+| `extensions/cloneable.h` | `janecekvit::extensions::cloneable` | `janecekvit/memory/cloneable.h` | `janecekvit::memory::cloneable` |
 | `extensions/not_null_ptr.h` | `janecekvit::extensions::not_null_ptr`, `make_not_null_ptr`, `make_required`, `owning`, `owning_t`, `non_owning`, `non_owning_t` | `janecekvit/memory/not_null_ptr.h` | `janecekvit::memory::` + same name |
 | `extensions/extensions.h` | `janecekvit::extensions::recast` | `janecekvit/memory/recast.h` | `janecekvit::memory::recast` |
 | `extensions/extensions.h` | `janecekvit::extensions::execute_on_container` | `janecekvit/utility/container.h` | `janecekvit::utility::execute_on_container` |
@@ -315,6 +316,43 @@ Three rules to keep in mind:
 - **Generic extensions**: Constrain the lambda parameter with a concept or a concrete type. An unconstrained `auto` parameter with a deduced return type is instantiated while `operator |` checks its constraint, so a mismatch becomes a hard error instead of "no match for operator|". Take ranges by forwarding reference (`_Range&&`), because views such as `std::views::filter` cannot be iterated as `const`.
 
 ### Memory
+
+#### Cloneable
+This header file, `janecekvit/memory/cloneable.h` provides the clone pattern: a copy of an object made through its base class and owned by a `std::unique_ptr`.
+
+- **`memory::cloneable<T>`**: the interface, the base of a hierarchy. It declares `std::unique_ptr<T> clone() const` and a virtual destructor.
+- **`memory::cloneable<T, Base>`**: a class of the hierarchy. It derives from `Base` and implements `clone()` with the copy constructor of `T`, so the copy has the type and the state of `T`. It inherits the constructors of `Base`. A class derived further derives through `cloneable` again; a class that does not gets the clone of its base.
+
+```cpp
+#include "janecekvit/memory/cloneable.h"
+#include <iostream>
+#include <memory>
+
+using namespace janecekvit;
+
+struct shape : memory::cloneable<shape>
+{
+	virtual double area() const = 0;
+};
+
+struct circle : memory::cloneable<circle, shape>
+{
+	double radius = 1.0;
+
+	double area() const override
+	{
+		return 3.14159 * radius * radius;
+	}
+};
+
+circle original;
+original.radius = 2.0;
+
+const shape& base = original;
+std::unique_ptr<shape> copy = base.clone();
+
+std::cout << "Area of the copy: " << copy->area() << std::endl;
+```
 
 #### Not Null Pointer
 This header file, `janecekvit/memory/not_null_ptr.h` provides simple wrapper around a pointer that ensures the contained pointer is never nullptr. 

@@ -4,6 +4,7 @@
 #include "janecekvit/constraints/constraints.h"
 #include "janecekvit/exception/exception.h"
 #include "janecekvit/extensions/extension_method.h"
+#include "janecekvit/memory/cloneable.h"
 #include "janecekvit/memory/not_null_ptr.h"
 #include "janecekvit/memory/recast.h"
 #include "janecekvit/storage/heterogeneous_container.h"
