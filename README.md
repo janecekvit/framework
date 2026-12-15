@@ -368,6 +368,7 @@ It includes optimizations to ensure minimal performance impact and supports all 
 - **Explicit raw pointer ownership**: A raw pointer is wrapped either as owning, `not_null_ptr<T*>(ptr, memory::owning)` or with a custom deleter, or as non-owning, `not_null_ptr<T*>(ptr, memory::non_owning)` (equivalent to passing `nullptr`). Copies of an owning `not_null_ptr` share the ownership, the deleter is called once by the last copy.
 - **Deprecated single-argument raw constructor**: `not_null_ptr<T*>(ptr)` takes ownership and deletes `ptr` with `std::default_delete`, so wrapping the address of a stack object or of an object owned elsewhere is undefined behavior. It still compiles, with a deprecation warning; state the ownership explicitly instead.
 - **Move semantics**: A moved-from raw or `std::shared_ptr` based `not_null_ptr` keeps its pointer. `not_null_ptr<std::unique_ptr<T>>` is neither copyable nor movable, because a moved-from `std::unique_ptr` would be null.
+- **`get()` is for reading**: `get()` returns a reference to the stored pointer. Assigning or resetting through it (`ptr.get() = nullptr`, `ptr.get().reset()`) is not checked and breaks the non-null guarantee; an owning raw pointer changed this way keeps its deleter bound to the original pointer.
 
 ```cpp
 #include "janecekvit/memory/not_null_ptr.h"
