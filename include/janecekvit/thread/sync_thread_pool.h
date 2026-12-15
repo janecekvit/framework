@@ -114,6 +114,38 @@ public:
 	using task = move_only_function;
 #endif // __cpp_lib_move_only_function
 
+	/// <summary>
+	/// Result of schedule(): co_await on it continues the awaiting coroutine on a thread of the pool.
+	/// </summary>
+	class schedule_awaiter
+	{
+	public:
+		explicit schedule_awaiter(sync_thread_pool& pool) noexcept
+			: _pool(pool)
+		{
+		}
+
+		bool await_ready() const noexcept
+		{
+			return false;
+		}
+
+		void await_suspend(std::coroutine_handle<> awaiting) const
+		{
+			_pool.add_task([awaiting]()
+				{
+					awaiting.resume();
+				});
+		}
+
+		void await_resume() const noexcept
+		{
+		}
+
+	private:
+		sync_thread_pool& _pool;
+	};
+
 public:
 	explicit sync_thread_pool(size_t size)
 		: _workers(_add_workers(_require_workers(size)))
@@ -178,38 +210,6 @@ public:
 		_condition.notify_one();
 		return future;
 	}
-
-	/// <summary>
-	/// Result of schedule(): co_await on it continues the awaiting coroutine on a thread of the pool.
-	/// </summary>
-	class schedule_awaiter
-	{
-	public:
-		explicit schedule_awaiter(sync_thread_pool& pool) noexcept
-			: _pool(pool)
-		{
-		}
-
-		bool await_ready() const noexcept
-		{
-			return false;
-		}
-
-		void await_suspend(std::coroutine_handle<> awaiting) const
-		{
-			_pool.add_task([awaiting]()
-				{
-					awaiting.resume();
-				});
-		}
-
-		void await_resume() const noexcept
-		{
-		}
-
-	private:
-		sync_thread_pool& _pool;
-	};
 
 	[[nodiscard]] schedule_awaiter schedule() noexcept
 	{
