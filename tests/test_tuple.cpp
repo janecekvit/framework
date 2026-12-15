@@ -15,7 +15,7 @@ class test_tuple : public ::testing::Test
 {
 };
 
-TEST_F(test_tuple, tuple_generate)
+TEST_F(test_tuple, generate_calls_callback_with_each_index_in_order)
 {
 	auto index_to_int = [](std::size_t index)
 	{
@@ -36,7 +36,7 @@ TEST_F(test_tuple, generate_takes_more_elements_than_char_counts)
 	ASSERT_EQ(std::get<127>(generated), std::size_t{ 127 });
 }
 
-TEST_F(test_tuple, tuple_print)
+TEST_F(test_tuple, print_writes_each_element_followed_by_delimiter)
 {
 	auto stream = utility::tuple::print(std::make_tuple(1, 2, 3, "1", "10"), std::string(", "));
 	ASSERT_EQ(stream.str(), std::string("1, 2, 3, 1, 10, "));

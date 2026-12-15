@@ -3,6 +3,7 @@
 #include <exception>
 #include <gtest/gtest.h>
 #include <stdexcept>
+#include <string>
 #include <type_traits>
 
 using namespace janecekvit;
@@ -15,49 +16,7 @@ class test_finally : public ::testing::Test
 {
 };
 
-TEST_F(test_finally, finally_action)
-{
-	int result = 0;
-	{
-		auto finally = utility::final_action([&]()
-			{
-				result = 5;
-			});
-
-		ASSERT_EQ(result, 0);
-	}
-
-	ASSERT_EQ(result, 5);
-}
-
-TEST_F(test_finally, finally_action_with_exception)
-{
-	int result = 0;
-	bool exception_thrown = false;
-	{
-		auto finally = utility::final_action([&]()
-			{
-				result = 5;
-				throw std::runtime_error("HH");
-			},
-			[&](const std::exception& error)
-			{
-				ASSERT_THROW(
-					{
-						exception_thrown = true;
-						throw error;
-					},
-					std::exception);
-			});
-
-		ASSERT_EQ(result, 0);
-	}
-
-	ASSERT_EQ(result, 5);
-	ASSERT_TRUE(exception_thrown);
-}
-
-TEST_F(test_finally, finally_method)
+TEST_F(test_finally, callback_runs_at_scope_exit_and_not_before)
 {
 	int result = 0;
 	{
@@ -72,34 +31,24 @@ TEST_F(test_finally, finally_method)
 	ASSERT_EQ(result, 5);
 }
 
-TEST_F(test_finally, finally_method_with_exception)
+TEST_F(test_finally, exception_from_callback_reaches_exception_callback)
 {
-	int result = 0;
-	bool exception_thrown = false;
+	std::string handled_message;
 	{
-		auto finally = utility::make_finally([&]()
+		auto finally = utility::make_finally([]()
 			{
-				result = 5;
 				throw std::runtime_error("HH");
 			},
 			[&](const std::exception& error)
 			{
-				ASSERT_THROW(
-					{
-						exception_thrown = true;
-						throw error;
-					},
-					std::exception);
+				handled_message = error.what();
 			});
-
-		ASSERT_EQ(result, 0);
 	}
 
-	ASSERT_EQ(result, 5);
-	ASSERT_TRUE(exception_thrown);
+	ASSERT_EQ(handled_message, "HH");
 }
 
-TEST_F(test_finally, finally_non_std_exception)
+TEST_F(test_finally, exception_that_is_not_std_exception_is_swallowed)
 {
 	int result = 0;
 	{
@@ -113,7 +62,7 @@ TEST_F(test_finally, finally_non_std_exception)
 	ASSERT_EQ(result, 5);
 }
 
-TEST_F(test_finally, final_action_named_callbacks)
+TEST_F(test_finally, final_action_takes_lvalue_callbacks)
 {
 	int result = 0;
 	bool exception_handled = false;
@@ -135,7 +84,7 @@ TEST_F(test_finally, final_action_named_callbacks)
 	ASSERT_TRUE(exception_handled);
 }
 
-TEST_F(test_finally, final_action_cannot_be_duplicated)
+TEST_F(test_finally, final_action_can_be_neither_copied_nor_moved)
 {
 	using action_type = utility::final_action<void (*)()>;
 

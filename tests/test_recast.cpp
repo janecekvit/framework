@@ -22,18 +22,18 @@ class test_recast : public ::testing::Test
 {
 };
 
-TEST_F(test_recast, recast)
+TEST_F(test_recast, recast_moves_same_object_to_other_pointer_type)
 {
 	auto derived_pointer = std::make_unique<derived>();
-	ASSERT_TRUE(static_cast<bool>(derived_pointer));
+	const base* const object = derived_pointer.get();
 
 	auto base_pointer = memory::recast<derived, base>(std::move(derived_pointer));
-	ASSERT_FALSE(static_cast<bool>(derived_pointer));
-	ASSERT_TRUE(static_cast<bool>(base_pointer));
+	ASSERT_EQ(derived_pointer.get(), nullptr);
+	ASSERT_EQ(base_pointer.get(), object);
 
 	auto recast_back = memory::recast<base, derived>(std::move(base_pointer));
-	ASSERT_FALSE(static_cast<bool>(base_pointer));
-	ASSERT_TRUE(static_cast<bool>(recast_back));
+	ASSERT_EQ(base_pointer.get(), nullptr);
+	ASSERT_EQ(recast_back.get(), object);
 }
 
 TEST_F(test_recast, recast_to_unrelated_derived_throws_and_keeps_ownership)

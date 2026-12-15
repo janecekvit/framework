@@ -16,7 +16,7 @@ class test_numeric : public ::testing::Test
 {
 };
 
-TEST_F(test_numeric, numeric)
+TEST_F(test_numeric, factorial_of_five_is_120)
 {
 	ASSERT_EQ(utility::factorial<5>::value, std::size_t{ 120 });
 }
