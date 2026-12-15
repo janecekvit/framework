@@ -4,11 +4,11 @@
 
 #include <any>
 #include <list>
-#include <memory>
 #include <stdexcept>
 #include <string>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 #if __cplusplus >= 202302L
 #define JANECEKVIT_CONSTEXPR_CPP23 constexpr
@@ -116,113 +116,6 @@ protected:
 private:
 	parameters _arguments;
 };
-
-#if defined(__legacy)
-
-class parameter_pack_legacy
-{
-private:
-	class parameter_base
-	{
-	public:
-		virtual ~parameter_base() = default;
-
-		template <class _T>
-		const _T& get() const;
-	};
-
-	template <class _T>
-	class parameter : public virtual parameter_base
-	{
-	public:
-		explicit parameter(const _T& value)
-			: _value(value)
-		{
-		}
-
-		const _T& get() const
-		{
-			return _value;
-		}
-
-	private:
-		_T _value = {};
-	};
-
-public:
-	using Parameters = std::list<std::shared_ptr<parameter_base>>;
-	parameter_pack_legacy() = default;
-	virtual ~parameter_pack_legacy() = default;
-
-	template <class... _Args>
-	parameter_pack_legacy(
-		const _Args&... args)
-	{
-		_serialize(args...);
-	}
-
-	template <class... _Args>
-	JANECEKVIT_CONSTEXPR_CPP23 void get_pack(
-		_Args&... args) const
-	{
-		if (_arguments.size() != sizeof...(_Args))
-			throw std::invalid_argument("Bad number of input arguments!");
-
-		auto remaining_arguments = _arguments;
-		_deserialize(remaining_arguments, args...);
-	}
-
-protected:
-	template <class _T>
-	JANECEKVIT_CONSTEXPR_CPP23 void _serialize(
-		const _T& first)
-	{
-		static_assert(std::is_copy_constructible_v<_T>, "Cannot assign <_T> type, because isn't CopyConstructible!");
-		_arguments.emplace_back(std::make_shared<parameter<_T>>(first));
-	}
-
-	template <class _T, class... _Rest>
-	JANECEKVIT_CONSTEXPR_CPP23 void _serialize(
-		const _T& first,
-		const _Rest&... rest)
-	{
-		_serialize(first);
-		_serialize(rest...);
-	}
-
-	template <class _T>
-	JANECEKVIT_CONSTEXPR_CPP23 void _deserialize(
-		Parameters& args,
-		_T& first) const
-	{
-		static_assert(std::is_copy_constructible_v<_T>, "Cannot assign <_T> type, because isn't CopyConstructible!");
-		first = args.front()->get<_T>();
-		args.pop_front();
-	}
-
-	template <class _T, class... _Rest>
-	JANECEKVIT_CONSTEXPR_CPP23 void _deserialize(
-		Parameters& args,
-		_T& first,
-		_Rest&... rest) const
-	{
-		_deserialize(args, first);
-		_deserialize(args, rest...);
-	}
-
-	Parameters _arguments;
-};
-
-template <class _T>
-const _T& parameter_pack_legacy::parameter_base::get() const
-{
-	using retrieved_type = std::remove_cvref_t<decltype(std::declval<parameter<_T>>().get())>;
-	static_assert(std::is_same_v<_T, retrieved_type>, "Cannot cast templated return type <_T> to the derived class \"parameter.<_T>Get()\" type!");
-
-	return dynamic_cast<const parameter<_T>&>(*this).get();
-}
-
-#endif
 
 #undef JANECEKVIT_CONSTEXPR_CPP23
 

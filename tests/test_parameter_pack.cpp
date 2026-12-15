@@ -1,4 +1,3 @@
-#define __legacy
 #include "janecekvit/storage/parameter_pack.h"
 
 #include <gtest/gtest.h>
@@ -42,28 +41,6 @@ TEST_F(test_parameter_pack, TestParameterPackCxx17)
 
 	auto&& pack = storage::parameter_pack(25, 333, &raw_value, shared_value, &derived_object);
 	auto&& [first_number, second_number, number_pointer, shared_number, derived_pointer] = pack.get_pack<int, int, int*, std::shared_ptr<int>, derived*>();
-
-	ASSERT_EQ(first_number, 25);
-	ASSERT_EQ(second_number, 333);
-	ASSERT_EQ(number_pointer, &raw_value);
-	ASSERT_EQ(777, *shared_number);
-	ASSERT_EQ(derived_pointer, &derived_object);
-}
-
-TEST_F(test_parameter_pack, TestParameterPackCxx11)
-{
-	int raw_value = 666;
-	auto shared_value = std::make_shared<int>(777);
-	derived derived_object;
-
-	auto&& pack = storage::parameter_pack_legacy(25, 333, &raw_value, shared_value, &derived_object);
-
-	int first_number = 0;
-	int second_number = 0;
-	int* number_pointer = nullptr;
-	std::shared_ptr<int> shared_number;
-	derived* derived_pointer = nullptr;
-	pack.get_pack(first_number, second_number, number_pointer, shared_number, derived_pointer);
 
 	ASSERT_EQ(first_number, 25);
 	ASSERT_EQ(second_number, 333);
