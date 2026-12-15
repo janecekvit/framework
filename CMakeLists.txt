@@ -13,7 +13,6 @@ set(FRAMEWORK_HEADERS
     include/janecekvit/constraints/constraints.h
     include/janecekvit/exception/exception.h
     include/janecekvit/extensions/extension_method.h
-    include/janecekvit/memory/cloneable.h
     include/janecekvit/memory/not_null_ptr.h
     include/janecekvit/memory/recast.h
     include/janecekvit/storage/heterogeneous_container.h
@@ -224,7 +223,6 @@ if(PROJECT_IS_TOP_LEVEL)
 
         set(TEST_SOURCES
             tests/test_async.cpp
-            tests/test_cloneable.cpp
             tests/test_compiler_support.cpp
             tests/test_constraints.cpp
             tests/test_conversions.cpp
