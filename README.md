@@ -118,7 +118,7 @@ Version 2.0.0 moves every header and some names, with no forwarding headers. Rep
 | 1.x include | 1.x name | 2.0 include | 2.0 name |
 | --- | --- | --- | --- |
 | `compatibility/compiler_support.h` | macros | `janecekvit/compatibility/compiler_support.h` | unchanged |
-| `exception/exception.h` | `janecekvit::exception::*` | `janecekvit/exception/exception.h` | unchanged, except `exception`: it is `narrow_exception` now and the old name is a deprecated alias |
+| `exception/exception.h` | `janecekvit::exception::*` | `janecekvit/exception/exception.h` | unchanged, except `exception`: the class is renamed to `narrow_exception` |
 | `extensions/constraints.h` | `janecekvit::constraints::*` | `janecekvit/constraints/constraints.h` | unchanged |
 | `extensions/extension_method.h` | `janecekvit::extensions::extension_method`, `extension_method_with_arguments` | `janecekvit/extensions/extension_method.h` | unchanged |
 | `extensions/cloneable.h` | `janecekvit::extensions::cloneable` | `janecekvit/memory/cloneable.h` | `janecekvit::memory::cloneable` |
@@ -156,7 +156,7 @@ The header `janecekvit/exception/exception.h` provides a custom exception handli
 It extends the standard std::exception to include detailed error messages with `std::source_location` and `std::thread::id` information.
 The `throw_exception` template class simplifies throwing exceptions with formatted messages.
 
-- **Custom exception class**: `narrow_exception` extends std::exception for more informative error handling. The name `exception::exception` is a deprecated alias of it.
+- **Custom exception class**: `narrow_exception` extends std::exception for more informative error handling.
 - **Formatted error messages**: Supports formatting error messages using std::format and std::vformat. The text is a format string only when arguments follow it; a text without arguments is kept as written, braces included.
 - **Wide text**: `narrow_exception` takes narrow formats only. `wide_exception` derives from it, takes a wide format and keeps the wide text in `wide_error()`.
 

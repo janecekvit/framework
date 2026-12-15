@@ -22,8 +22,6 @@
 
 namespace janecekvit::exception
 {
-using exception [[deprecated("use narrow_exception")]] = narrow_exception;
-
 /// <summary>
 /// Throws _Exception from its constructor, built from the format, the arguments and the call site.
 /// Without _Exception given, a narrow format throws narrow_exception and a wide format wide_exception.
