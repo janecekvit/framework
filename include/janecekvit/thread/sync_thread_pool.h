@@ -120,12 +120,12 @@ public:
 	class schedule_awaiter
 	{
 	public:
-		explicit schedule_awaiter(sync_thread_pool& pool) noexcept
+		constexpr explicit schedule_awaiter(sync_thread_pool& pool) noexcept
 			: _pool(pool)
 		{
 		}
 
-		bool await_ready() const noexcept
+		constexpr bool await_ready() const noexcept
 		{
 			return false;
 		}
@@ -138,7 +138,7 @@ public:
 				});
 		}
 
-		void await_resume() const noexcept
+		constexpr void await_resume() const noexcept
 		{
 		}
 
@@ -211,7 +211,7 @@ public:
 		return future;
 	}
 
-	[[nodiscard]] schedule_awaiter schedule() noexcept
+	[[nodiscard]] constexpr schedule_awaiter schedule() noexcept
 	{
 		return schedule_awaiter{ *this };
 	}

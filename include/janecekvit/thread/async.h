@@ -42,7 +42,7 @@ class task_promise_base
 {
 	struct final_awaiter
 	{
-		bool await_ready() const noexcept
+		constexpr bool await_ready() const noexcept
 		{
 			return false;
 		}
@@ -53,18 +53,18 @@ class task_promise_base
 			return finished.promise()._continuation;
 		}
 
-		void await_resume() const noexcept
+		constexpr void await_resume() const noexcept
 		{
 		}
 	};
 
 public:
-	std::suspend_always initial_suspend() const noexcept
+	constexpr std::suspend_always initial_suspend() const noexcept
 	{
 		return {};
 	}
 
-	final_awaiter final_suspend() const noexcept
+	constexpr final_awaiter final_suspend() const noexcept
 	{
 		return {};
 	}
@@ -119,7 +119,7 @@ public:
 		_error = std::current_exception();
 	}
 
-	void return_void() const noexcept
+	constexpr void return_void() const noexcept
 	{
 	}
 
@@ -144,12 +144,12 @@ class [[nodiscard]] task
 	class awaiter
 	{
 	public:
-		explicit awaiter(std::coroutine_handle<details::task_promise<_T>> coroutine) noexcept
+		constexpr explicit awaiter(std::coroutine_handle<details::task_promise<_T>> coroutine) noexcept
 			: _coroutine(coroutine)
 		{
 		}
 
-		bool await_ready() const noexcept
+		constexpr bool await_ready() const noexcept
 		{
 			return false;
 		}
@@ -235,22 +235,22 @@ struct detached_coroutine
 {
 	struct promise_type
 	{
-		detached_coroutine get_return_object() const noexcept
+		constexpr detached_coroutine get_return_object() const noexcept
 		{
 			return {};
 		}
 
-		std::suspend_never initial_suspend() const noexcept
+		constexpr std::suspend_never initial_suspend() const noexcept
 		{
 			return {};
 		}
 
-		std::suspend_never final_suspend() const noexcept
+		constexpr std::suspend_never final_suspend() const noexcept
 		{
 			return {};
 		}
 
-		void return_void() const noexcept
+		constexpr void return_void() const noexcept
 		{
 		}
 
@@ -303,12 +303,12 @@ class when_all_counter
 	class child_awaiter
 	{
 	public:
-		explicit child_awaiter(when_all_counter& counter) noexcept
+		constexpr explicit child_awaiter(when_all_counter& counter) noexcept
 			: _counter(counter)
 		{
 		}
 
-		bool await_ready() const noexcept
+		constexpr bool await_ready() const noexcept
 		{
 			return false;
 		}
@@ -321,7 +321,7 @@ class when_all_counter
 			return std::noop_coroutine();
 		}
 
-		void await_resume() const noexcept
+		constexpr void await_resume() const noexcept
 		{
 		}
 
@@ -330,12 +330,12 @@ class when_all_counter
 	};
 
 public:
-	explicit when_all_counter(std::size_t children) noexcept
+	constexpr explicit when_all_counter(std::size_t children) noexcept
 		: _pending(children + 1)
 	{
 	}
 
-	bool await_ready() const noexcept
+	constexpr bool await_ready() const noexcept
 	{
 		return false;
 	}
@@ -346,11 +346,11 @@ public:
 		return !_release();
 	}
 
-	void await_resume() const noexcept
+	constexpr void await_resume() const noexcept
 	{
 	}
 
-	[[nodiscard]] child_awaiter child_finished() noexcept
+	[[nodiscard]] constexpr child_awaiter child_finished() noexcept
 	{
 		return child_awaiter{ *this };
 	}
