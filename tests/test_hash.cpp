@@ -65,9 +65,11 @@ TEST_F(test_hash, single_argument_gives_its_std_hash)
 	ASSERT_EQ(utility::hash_combine(fixed_hash{ 7 }), std::size_t{ 7 });
 }
 
-TEST_F(test_hash, arguments_mix_as_boost_hash_combine_does)
+TEST_F(test_hash, arguments_mix_with_golden_ratio_as_wide_as_size_t)
 {
-	ASSERT_EQ(utility::hash_combine(fixed_hash{ 1 }, fixed_hash{ 12 }), std::size_t{ 0x9e377cb1 });
+	const std::size_t expected = sizeof(std::size_t) == 8 ? static_cast<std::size_t>(0x9e3779b97f4a7f15ULL) : std::size_t{ 0x9e377cb1 };
+
+	ASSERT_EQ(utility::hash_combine(fixed_hash{ 1 }, fixed_hash{ 12 }), expected);
 }
 
 } // namespace
