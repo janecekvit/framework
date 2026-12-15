@@ -3,7 +3,8 @@ Copyright (c) 2018 Vit Janecek. All rights reserved.
 
 async.h
 Purpose:	header file of coroutine tasks in the style of async and await: a lazy task for co_await and co_return,
-			sync_wait and start to leave the coroutine world, when_all to run tasks together and run_on for a thread pool
+			sync_wait and start to leave the coroutine world, when_all to run tasks together, run_on for a thread pool
+			and cancellation through std::stop_token
 
 @author:  Vit Janecek
 @mailto:  <mailto:janecekvit@outlook.com>
@@ -421,6 +422,18 @@ task<std::vector<when_all_slot<_T>>> when_all_slots(std::vector<task<_T>> awaite
 } // namespace details
 
 /// <summary>
+/// Thrown where a task finds that its std::stop_token was asked to stop.
+/// </summary>
+class operation_canceled : public std::exception
+{
+public:
+	[[nodiscard]] const char* what() const noexcept override
+	{
+		return "operation canceled";
+	}
+};
+
+/// <summary>
 /// Starts the task on the calling thread, which runs it up to its first suspension.
 /// </summary>
 /// <returns>The future of the result; its destructor does not wait for the task.</returns>
@@ -496,12 +509,22 @@ template <typename _T>
 #if defined(JANECEKVIT_HAS_JTHREAD)
 
 /// <summary>
-/// Task that calls function on a thread of the pool.
+/// Throws operation_canceled when the token was asked to stop.
+/// </summary>
+inline void throw_if_stop_requested(const std::stop_token& token)
+{
+	if (token.stop_requested())
+		throw operation_canceled{};
+}
+
+/// <summary>
+/// Task that calls function on a thread of the pool. It throws operation_canceled instead when the token was asked to stop before the call.
 /// </summary>
 template <std::invocable _F>
-[[nodiscard]] task<std::decay_t<std::invoke_result_t<_F>>> run_on(sync_thread_pool& pool, _F function)
+[[nodiscard]] task<std::decay_t<std::invoke_result_t<_F>>> run_on(sync_thread_pool& pool, _F function, std::stop_token token = {})
 {
 	co_await pool.schedule();
+	throw_if_stop_requested(token);
 	co_return std::invoke(std::move(function));
 }
 

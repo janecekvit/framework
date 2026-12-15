@@ -1138,6 +1138,7 @@ This header file, `janecekvit/thread/async.h` provides coroutine tasks in the st
 - **`start(task)`**: Starts the task on the calling thread, which runs it up to its first suspension, and returns a `std::future` of the result. The destructor of that future does not wait, so a task whose future is discarded keeps running on its own.
 - **`when_all(tasks...)`** and **`when_all(std::vector<task<T>>)`**: Start every task and finish when all of them have finished. The results come back in the order of the arguments, as a `std::tuple` (`std::monostate` for a `task<>`) or as a `std::vector`; a vector of `task<>` gives a `task<>`. The first exception in that order is rethrown once the remaining tasks have finished.
 - **`run_on(pool, function)`** and **`co_await pool.schedule()`**: Move the work to a `sync_thread_pool`. A task runs on the thread that started it until it awaits something that changes the thread, and then continues on the thread that finished the awaited operation.
+- **Cancellation**: A task takes a `std::stop_token` parameter, the way a C# method takes a `CancellationToken`, and the caller keeps the `std::stop_source`. `throw_if_stop_requested(token)` throws `async::operation_canceled`, which reaches the awaiting code like any other exception. `run_on(pool, function, token)` does not call the function when the stop was requested before a thread of the pool took it.
 
 | C# | `janecekvit::thread::async` |
 | --- | --- |
@@ -1147,7 +1148,10 @@ This header file, `janecekvit/thread/async.h` provides coroutine tasks in the st
 | `task.GetAwaiter().GetResult()` | `async::sync_wait(std::move(task))` |
 | `Task.WhenAll(a, b)` | `co_await async::when_all(a(), b())` |
 | a `Task` that is already running | `async::start(std::move(task))` |
-| `CancellationToken` | a `std::stop_token` parameter that the task checks itself |
+| `CancellationTokenSource`, `CancellationToken` | `std::stop_source`, `std::stop_token` |
+| `token.ThrowIfCancellationRequested()` | `async::throw_if_stop_requested(token)` |
+| `OperationCanceledException` | `async::operation_canceled` |
+| `Task.Run(fn, token)` | `async::run_on(pool, fn, token)` |
 | `ConfigureAwait(false)` | always |
 
 ```cpp
@@ -1171,6 +1175,39 @@ async::task<int> sum_of_squares(sync_thread_pool& pool)
 sync_thread_pool pool(4);
 int result = async::sync_wait(sum_of_squares(pool));
 std::cout << "Task result: " << result << std::endl; // 25
+```
+\
+Cancellation with `std::stop_token`
+```cpp
+async::task<int> count_items(sync_thread_pool& pool, std::stop_token token)
+{
+	int count = 0;
+	for (int batch = 0; batch < 10; ++batch)
+	{
+		async::throw_if_stop_requested(token);
+		count += co_await async::run_on(pool, []()
+			{
+				return 100;
+			},
+			token);
+	}
+
+	co_return count;
+}
+
+std::stop_source source;
+std::future<int> pending = async::start(count_items(pool, source.get_token()));
+source.request_stop();
+
+try
+{
+	int counted = pending.get(); // 1000 when the task finished before the stop
+	std::cout << "Counted: " << counted << std::endl;
+}
+catch (const async::operation_canceled&)
+{
+	std::cout << "Canceled" << std::endl;
+}
 ```
 
 Rules that the compiler does not check:

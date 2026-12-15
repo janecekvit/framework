@@ -178,6 +178,13 @@ async::task<bool> meet_on_pool(sync_thread_pool& pool, rendezvous& meeting)
 	co_return meeting.arrive_and_wait();
 }
 
+async::task<int> value_unless_stopped(manual_event& event, std::stop_token token)
+{
+	co_await event;
+	async::throw_if_stop_requested(token);
+	co_return 1;
+}
+
 #endif
 } // namespace
 
@@ -469,6 +476,67 @@ TEST_F(test_async, WhenAllRunsPoolTasksAtTheSameTime)
 	auto results = async::start(async::when_all(meet_on_pool(pool, meeting), meet_on_pool(pool, meeting)));
 	ASSERT_TRUE(finishes(results));
 	ASSERT_EQ(results.get(), std::make_tuple(true, true));
+}
+
+TEST_F(test_async, ThrowIfStopRequestedThrowsOnlyAfterStop)
+{
+	std::stop_source source;
+	ASSERT_NO_THROW(async::throw_if_stop_requested(source.get_token()));
+
+	source.request_stop();
+	ASSERT_THROW(async::throw_if_stop_requested(source.get_token()), async::operation_canceled);
+}
+
+TEST_F(test_async, TaskStopsAtItsCheckAfterStopIsRequested)
+{
+	manual_event event;
+	std::stop_source source;
+	auto result = async::start(value_unless_stopped(event, source.get_token()));
+	ASSERT_TRUE(event.is_awaited());
+
+	source.request_stop();
+	event.resume();
+	ASSERT_THROW(static_cast<void>(result.get()), async::operation_canceled);
+}
+
+TEST_F(test_async, RunOnCallsFunctionWhileStopIsNotRequested)
+{
+	std::stop_source source;
+	sync_thread_pool pool(1);
+	auto result = async::start(async::run_on(
+		pool, []()
+		{
+			return 5;
+		},
+		source.get_token()));
+	ASSERT_TRUE(finishes(result));
+	ASSERT_EQ(result.get(), 5);
+}
+
+TEST_F(test_async, RunOnSkipsFunctionWhenStopWasRequestedWhileItWaitedInQueue)
+{
+	bool called = false;
+	std::promise<void> release;
+	auto released = release.get_future().share();
+	std::stop_source source;
+	sync_thread_pool pool(1);
+	pool.add_task([released]()
+		{
+			released.wait();
+		});
+
+	auto result = async::start(async::run_on(
+		pool, [&called]()
+		{
+			called = true;
+		},
+		source.get_token()));
+	source.request_stop();
+	release.set_value();
+
+	ASSERT_TRUE(finishes(result));
+	ASSERT_THROW(result.get(), async::operation_canceled);
+	ASSERT_FALSE(called);
 }
 
 #endif // defined(JANECEKVIT_HAS_JTHREAD)
