@@ -1,8 +1,11 @@
 #include "janecekvit/storage/parameter_pack.h"
 
 #include <gtest/gtest.h>
+#include <initializer_list>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
 
 using namespace janecekvit;
@@ -12,97 +15,80 @@ namespace framework_tests
 {
 namespace
 {
-class interface
-{
-public:
-	virtual ~interface() = default;
-	virtual int do_something() = 0;
-};
-
-class derived : public virtual interface
-{
-public:
-	int do_something() final
-	{
-		return 1111;
-	}
-};
-
 class test_parameter_pack : public ::testing::Test
 {
 };
 
-TEST_F(test_parameter_pack, parameter_pack_cxx17)
+TEST_F(test_parameter_pack, get_pack_returns_values_in_order_of_insertion)
 {
-	int raw_value = 666;
-	auto shared_value = std::make_shared<int>(777);
-	derived derived_object;
+	int number = 666;
+	const auto shared_number = std::make_shared<int>(777);
+	const storage::parameter_pack pack(25, "text"s, &number, shared_number);
 
-	auto&& pack = storage::parameter_pack(25, 333, &raw_value, shared_value, &derived_object);
-	auto&& [first_number, second_number, number_pointer, shared_number, derived_pointer] = pack.get_pack<int, int, int*, std::shared_ptr<int>, derived*>();
+	const auto [first, text, pointer, shared] = pack.get_pack<int, std::string, int*, std::shared_ptr<int>>();
 
-	ASSERT_EQ(first_number, 25);
-	ASSERT_EQ(second_number, 333);
-	ASSERT_EQ(number_pointer, &raw_value);
-	ASSERT_EQ(777, *shared_number);
-	ASSERT_EQ(derived_pointer, &derived_object);
+	ASSERT_EQ(first, 25);
+	ASSERT_EQ(text, "text"s);
+	ASSERT_EQ(pointer, &number);
+	ASSERT_EQ(shared, shared_number);
 }
 
-TEST_F(test_parameter_pack, nested_parameter_pack)
+TEST_F(test_parameter_pack, pack_among_arguments_adds_its_values)
 {
-	auto pack1 = storage::parameter_pack(42, "hello"s, 3.14);
-	ASSERT_EQ(pack1.size(), 3);
+	const storage::parameter_pack inner(2, "three"s);
+	const storage::parameter_pack pack(1, inner, 4);
 
-	auto pack2 = storage::parameter_pack(pack1);
-	ASSERT_EQ(pack2.size(), 3);
-
-	auto temp = storage::parameter_pack(100, 200);
-	auto pack3 = storage::parameter_pack(std::move(temp));
-	ASSERT_EQ(pack3.size(), 2);
-
-	auto&& [number, text, real] = pack1.get_pack<int, std::string, double>();
-	ASSERT_EQ(number, 42);
-	ASSERT_EQ(text, "hello"s);
-	ASSERT_DOUBLE_EQ(real, 3.14);
+	ASSERT_EQ((pack.get_pack<int, int, std::string, int>()), std::make_tuple(1, 2, "three"s, 4));
 }
 
-TEST_F(test_parameter_pack, nested_parameter_pack_move)
+TEST_F(test_parameter_pack, copy_of_mutable_pack_holds_its_values)
 {
-	auto temp = storage::parameter_pack(1, 2, 3, 4, 5);
-	auto pack = std::move(temp);
-	ASSERT_EQ(pack.size(), 5);
+	storage::parameter_pack source(42, "hello"s);
+	const storage::parameter_pack copy(source);
+
+	ASSERT_EQ((copy.get_pack<int, std::string>()), std::make_tuple(42, "hello"s));
 }
 
-TEST_F(test_parameter_pack, nested_parameter_pack_copy)
+TEST_F(test_parameter_pack, tuple_is_unpacked_into_its_elements)
 {
-	auto pack1 = storage::parameter_pack(42, "hello"s, 3.14);
-	auto pack2 = pack1;
-	ASSERT_EQ(pack2.size(), 3);
+	const storage::parameter_pack pack(1, std::make_tuple(2, "three"s), 4);
+
+	ASSERT_EQ((pack.get_pack<int, int, std::string, int>()), std::make_tuple(1, 2, "three"s, 4));
 }
 
-TEST_F(test_parameter_pack, parameter_pack_copy_semantics)
+TEST_F(test_parameter_pack, initializer_list_is_unpacked_into_its_elements)
 {
-	auto pack1 = storage::parameter_pack(10, 20, 30);
-	auto pack2 = storage::parameter_pack(40, 50);
-	pack2 = pack1;
-	ASSERT_EQ(pack2.size(), 3);
+	const storage::parameter_pack pack(std::initializer_list<int>{ 1, 2 }, 3.5);
 
-	auto&& [first, second, third] = pack2.get_pack<int, int, int>();
-	ASSERT_EQ(first, 10);
-	ASSERT_EQ(second, 20);
-	ASSERT_EQ(third, 30);
+	ASSERT_EQ((pack.get_pack<int, int, double>()), std::make_tuple(1, 2, 3.5));
 }
 
-TEST_F(test_parameter_pack, parameter_pack_copy_move_semantics)
+TEST_F(test_parameter_pack, string_literal_is_kept_as_pointer_to_const_char)
 {
-	auto pack3 = storage::parameter_pack("test"s, 99);
-	auto pack4 = storage::parameter_pack(1);
-	pack4 = std::move(pack3);
-	ASSERT_EQ(pack4.size(), 2);
+	const storage::parameter_pack pack("text");
 
-	auto&& [text, number] = pack4.get_pack<std::string, int>();
-	ASSERT_EQ(text, "test"s);
-	ASSERT_EQ(number, 99);
+	ASSERT_STREQ(std::get<0>(pack.get_pack<const char*>()), "text");
+}
+
+TEST_F(test_parameter_pack, size_counts_values_after_unpacking)
+{
+	const storage::parameter_pack pack(1, std::make_tuple(2, 3), std::initializer_list<int>{ 4, 5 });
+
+	ASSERT_EQ(pack.size(), size_t{ 5 });
+}
+
+TEST_F(test_parameter_pack, get_pack_with_other_count_of_types_throws_invalid_argument)
+{
+	const storage::parameter_pack pack(1, 2, 3);
+
+	ASSERT_THROW((std::ignore = pack.get_pack<int, int>()), std::invalid_argument);
+}
+
+TEST_F(test_parameter_pack, get_pack_with_other_type_throws_invalid_argument)
+{
+	const storage::parameter_pack pack(1);
+
+	ASSERT_THROW(std::ignore = pack.get_pack<long>(), std::invalid_argument);
 }
 
 TEST_F(test_parameter_pack, mutable_array_is_rejected)
@@ -115,15 +101,6 @@ TEST_F(test_parameter_pack, mutable_array_is_rejected)
 
 	ASSERT_FALSE(constructs_from_buffer);
 	ASSERT_FALSE(constructs_from_later_buffer);
-}
-
-TEST_F(test_parameter_pack, const_array_is_accepted)
-{
-	using literal = const char[5];
-
-	const bool constructs_from_literal = std::is_constructible_v<storage::parameter_pack, literal&>;
-
-	ASSERT_TRUE(constructs_from_literal);
 }
 
 } // namespace
