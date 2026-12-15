@@ -20,6 +20,7 @@ Purpose:	header file of static thread pool class
 #include <mutex>
 #include <queue>
 #include <ranges>
+#include <stdexcept>
 #include <thread>
 
 namespace janecekvit::thread
@@ -28,7 +29,7 @@ namespace janecekvit::thread
 #if defined(JANECEKVIT_HAS_JTHREAD)
 
 /// <summary>
-/// Fixed-size thread pool that runs queued tasks.
+/// Fixed-size thread pool that runs queued tasks; its destructor runs every queued task first, clear() drops them.
 /// An exception thrown by a task from add_task is caught and discarded; add_waitable_task stores it in the returned future.
 /// </summary>
 class sync_thread_pool
@@ -113,8 +114,8 @@ public:
 #endif // __cpp_lib_move_only_function
 
 public:
-	sync_thread_pool(size_t size)
-		: _workers(_add_workers(size))
+	explicit sync_thread_pool(size_t size)
+		: _workers(_add_workers(_require_workers(size)))
 	{
 	}
 
@@ -178,10 +179,20 @@ public:
 	}
 
 	/// <returns>The number of queued tasks that no worker has taken yet.</returns>
-	[[nodiscard]] size_t size() const noexcept
+	[[nodiscard]] size_t size() const
 	{
 		std::scoped_lock lock(_mutex);
 		return _tasks.size();
+	}
+
+	/// <summary>
+	/// Drops the queued tasks that no worker has taken yet. The future of a dropped waitable task throws std::future_error.
+	/// </summary>
+	void clear()
+	{
+		std::queue<task> dropped;
+		std::scoped_lock lock(_mutex);
+		dropped.swap(_tasks);
 	}
 
 	[[nodiscard]] size_t pool_size() const noexcept
@@ -224,6 +235,14 @@ protected:
 	}
 
 private:
+	static size_t _require_workers(size_t size)
+	{
+		if (size == 0)
+			throw std::invalid_argument("sync_thread_pool: a pool without workers runs no task");
+
+		return size;
+	}
+
 	mutable std::mutex _mutex;
 	std::condition_variable _condition;
 	std::queue<task> _tasks;

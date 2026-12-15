@@ -32,7 +32,7 @@ inline constexpr bool public_access_v = std::is_same_v<_Access, public_access>;
 
 /// <summary>
 /// Wraps a value, or a getter and setter pair, with C#-like get and set access. An owner type passed as _SetterAccess
-/// or _GetterAccess instead of public_access makes set or get private to that owner.
+/// or _GetterAccess instead of public_access makes set or get, assignment from another property included, private to that owner.
 /// </summary>
 template <class _Resource, class _SetterAccess = public_access, class _GetterAccess = public_access>
 class property
@@ -46,8 +46,19 @@ public:
 	using const_resource = const _Resource&;
 
 	constexpr property() = default;
+	property(const property&) = default;
 	virtual ~property() = default;
 
+	property& operator=(const property&)
+		requires public_access_v<_SetterAccess>
+	= default;
+
+private:
+	property& operator=(const property&)
+		requires(!public_access_v<_SetterAccess>)
+	= default;
+
+public:
 	template <class _FwdResource = _Resource, class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property>, int> = 0>
 	constexpr property(_FwdResource&& resource)
 		: _resource(std::forward<_FwdResource>(resource))
@@ -174,104 +185,104 @@ private:
 
 public:
 	template <class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
-	[[nodiscard]] constexpr operator const _Resource&() const& noexcept
+	[[nodiscard]] constexpr operator const _Resource&() const&
 	{
 		return _get();
 	}
 
 private:
 	template <class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
-	[[nodiscard]] constexpr operator const _Resource&() const& noexcept
+	[[nodiscard]] constexpr operator const _Resource&() const&
 	{
 		return _get();
 	}
 
 public:
 	template <class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
-	[[nodiscard]] constexpr operator _Resource&() & noexcept
+	[[nodiscard]] constexpr operator _Resource&() &
 	{
 		return const_cast<_Resource&>(_get());
 	}
 
 private:
 	template <class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
-	[[nodiscard]] constexpr operator _Resource&() & noexcept
+	[[nodiscard]] constexpr operator _Resource&() &
 	{
 		return const_cast<_Resource&>(_get());
 	}
 
 public:
 	template <class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
-	[[nodiscard]] constexpr operator _Resource&&() && noexcept
+	[[nodiscard]] constexpr operator _Resource&&() &&
 	{
 		return std::move(const_cast<_Resource&&>(_get()));
 	}
 
 private:
 	template <class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
-	[[nodiscard]] constexpr operator _Resource&&() && noexcept
+	[[nodiscard]] constexpr operator _Resource&&() &&
 	{
 		return std::move(const_cast<_Resource&&>(_get()));
 	}
 
 public:
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access> && constraints::is_convertible_v<_Quantified, bool>, int> = 0>
-	[[nodiscard]] constexpr explicit operator bool() const noexcept
+	[[nodiscard]] constexpr explicit operator bool() const
 	{
 		return static_cast<bool>(_get());
 	}
 
 private:
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access> && constraints::is_convertible_v<_Quantified, bool>, int> = 0>
-	[[nodiscard]] constexpr explicit operator bool() const noexcept
+	[[nodiscard]] constexpr explicit operator bool() const
 	{
 		return static_cast<bool>(_get());
 	}
 
 public:
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) begin() const noexcept
+	[[nodiscard]] constexpr decltype(auto) begin() const
 	{
 		return _get().begin();
 	}
 
 private:
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) begin() const noexcept
+	[[nodiscard]] constexpr decltype(auto) begin() const
 	{
 		return _get().begin();
 	}
 
 public:
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) end() const noexcept
+	[[nodiscard]] constexpr decltype(auto) end() const
 	{
 		return _get().end();
 	}
 
 private:
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) end() const noexcept
+	[[nodiscard]] constexpr decltype(auto) end() const
 	{
 		return _get().end();
 	}
 
 public:
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) size() const noexcept
+	[[nodiscard]] constexpr decltype(auto) size() const
 	{
 		return _get().size();
 	}
 
 private:
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) size() const noexcept
+	[[nodiscard]] constexpr decltype(auto) size() const
 	{
 		return _get().size();
 	}
 
 	template <bool _IsPointer>
-	[[nodiscard]] constexpr auto _get_pointer() const noexcept -> std::conditional_t<_IsPointer, const _Resource&, const _Resource*>
+	[[nodiscard]] constexpr auto _get_pointer() const -> std::conditional_t<_IsPointer, const _Resource&, const _Resource*>
 	{
 		if constexpr (_IsPointer)
 		{
@@ -285,7 +296,7 @@ private:
 
 public:
 	template <class _Quantified = _Resource, class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
-	[[nodiscard]] constexpr auto operator->() & noexcept
+	[[nodiscard]] constexpr auto operator->() &
 	{
 		constexpr auto is_pointer = std::is_pointer_v<_Quantified>;
 		return const_cast<std::conditional_t<is_pointer, _Resource&, _Resource*>>(_get_pointer<is_pointer>());
@@ -293,7 +304,7 @@ public:
 
 private:
 	template <class _Quantified = _Resource, class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
-	[[nodiscard]] constexpr auto operator->() & noexcept
+	[[nodiscard]] constexpr auto operator->() &
 	{
 		constexpr auto is_pointer = std::is_pointer_v<_Quantified>;
 		return const_cast<std::conditional_t<is_pointer, _Resource&, _Resource*>>(_get_pointer<is_pointer>());
@@ -301,42 +312,42 @@ private:
 
 public:
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
-	[[nodiscard]] constexpr auto operator->() const& noexcept
+	[[nodiscard]] constexpr auto operator->() const&
 	{
 		return _get_pointer<std::is_pointer_v<_Quantified>>();
 	}
 
 private:
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
-	[[nodiscard]] constexpr auto operator->() const& noexcept
+	[[nodiscard]] constexpr auto operator->() const&
 	{
 		return _get_pointer<std::is_pointer_v<_Quantified>>();
 	}
 
 public:
 	template <class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
-	[[nodiscard]] constexpr const _Resource* operator&() const& noexcept
+	[[nodiscard]] constexpr const _Resource* operator&() const&
 	{
 		return std::addressof(_get());
 	}
 
 private:
 	template <class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
-	[[nodiscard]] constexpr const _Resource* operator&() const& noexcept
+	[[nodiscard]] constexpr const _Resource* operator&() const&
 	{
 		return std::addressof(_get());
 	}
 
 public:
 	template <class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
-	[[nodiscard]] constexpr _Resource* operator&() & noexcept
+	[[nodiscard]] constexpr _Resource* operator&() &
 	{
 		return std::addressof(const_cast<_Resource&>(_get()));
 	}
 
 private:
 	template <class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
-	[[nodiscard]] constexpr _Resource* operator&() & noexcept
+	[[nodiscard]] constexpr _Resource* operator&() &
 	{
 		return std::addressof(const_cast<_Resource&>(_get()));
 	}

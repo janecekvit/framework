@@ -600,4 +600,15 @@ TEST_F(test_signal, WaiterDestroysSignalRightAfterWaitConditionVariable)
 	}
 }
 
+TEST_F(test_signal, SignalizeMayThrow)
+{
+	const bool semaphore_is_noexcept = noexcept(std::declval<synchronization::signal<>&>().signalize());
+	const bool condition_variable_is_noexcept = noexcept(std::declval<synchronization::signal<std::condition_variable>&>().signalize_all());
+	const bool reset_is_noexcept = noexcept(std::declval<synchronization::signal<std::condition_variable, true>&>().reset());
+
+	ASSERT_FALSE(semaphore_is_noexcept);
+	ASSERT_FALSE(condition_variable_is_noexcept);
+	ASSERT_FALSE(reset_is_noexcept);
+}
+
 } // namespace framework_tests

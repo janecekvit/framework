@@ -454,4 +454,43 @@ TEST_F(test_mirrored, ConcurrentUpdatesKeepEveryIncrementAndReadsNeverTear)
 	ASSERT_EQ(totals.second, writer_count * increments_per_writer);
 }
 
+TEST_F(test_mirrored, SleepingWriterIsWokenByLeavingReader)
+{
+	mirrored::resource_owner<int> owner(1);
+	std::promise<void> reader_entered;
+	auto reader_entered_future = reader_entered.get_future();
+	std::latch release_reader(1);
+	std::future<void> writer_result;
+	std::future_status status_during_read = std::future_status::ready;
+
+	std::jthread reader_thread([&]()
+		{
+			std::ignore = owner.read([&](const int& value)
+				{
+					reader_entered.set_value();
+					release_reader.wait();
+					return value;
+				});
+		});
+	{
+		auto release_guard = janecekvit::utility::make_finally([&]()
+			{
+				release_reader.count_down();
+			});
+		ASSERT_EQ(reader_entered_future.wait_for(wait_timeout), std::future_status::ready);
+
+		writer_result = std::async(std::launch::async, [&]()
+			{
+				owner.update([](int& value)
+					{
+						value = 2;
+					});
+			});
+		status_during_read = writer_result.wait_for(std::chrono::milliseconds(100));
+	}
+
+	ASSERT_EQ(status_during_read, std::future_status::timeout);
+	ASSERT_EQ(writer_result.wait_for(wait_timeout), std::future_status::ready);
+}
+
 } // namespace framework_tests

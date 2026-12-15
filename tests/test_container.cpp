@@ -2,8 +2,10 @@
 
 #include <cstddef>
 #include <gtest/gtest.h>
+#include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 using namespace janecekvit;
 
@@ -60,6 +62,40 @@ TEST_F(test_container, TestExecuteOnString)
 		});
 
 	ASSERT_EQ('b', found);
+}
+
+TEST_F(test_container, TryExecuteTellsMissingKeyFromDefaultResult)
+{
+	std::unordered_map<std::size_t, int> values = {
+		{ 5, 0 }
+	};
+	auto read = [](const int& value)
+	{
+		return value;
+	};
+
+	const auto found_result = utility::try_execute_on_container(values, 5, read);
+	const auto missing_result = utility::try_execute_on_container(values, 6, read);
+
+	ASSERT_EQ(found_result, std::optional<int>(0));
+	ASSERT_EQ(missing_result, std::optional<int>());
+}
+
+TEST_F(test_container, TryExecuteWithVoidCallbackTellsWhetherKeyWasFound)
+{
+	std::vector<int> values = { 1, 2, 3 };
+	int visited = 0;
+	auto visit = [&visited](int& value)
+	{
+		visited = value;
+	};
+
+	const bool found = utility::try_execute_on_container(values, 2, visit);
+	const bool missing = utility::try_execute_on_container(values, 7, visit);
+
+	ASSERT_TRUE(found);
+	ASSERT_FALSE(missing);
+	ASSERT_EQ(visited, 2);
 }
 
 } // namespace framework_tests

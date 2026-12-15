@@ -21,7 +21,7 @@ constexpr auto generate(_F generator, std::index_sequence<_Indexes...>)
 /// <summary>
 /// A std::tuple of generator(0), generator(1), ..., generator(_N - 1).
 /// </summary>
-template <char _N, typename _F>
+template <std::size_t _N, typename _F>
 [[nodiscard]] constexpr decltype(auto) generate(_F generator)
 {
 	return details::generate(generator, std::make_index_sequence<_N>{});

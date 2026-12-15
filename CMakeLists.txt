@@ -286,6 +286,17 @@ if(PROJECT_IS_TOP_LEVEL)
                 TIMEOUT 300)
         endif()
 
+        add_library(raw_pointer_make_required_is_deprecated OBJECT EXCLUDE_FROM_ALL tests/test_not_null_ptr.cpp)
+        target_link_libraries(raw_pointer_make_required_is_deprecated PRIVATE framework gtest)
+        target_compile_definitions(raw_pointer_make_required_is_deprecated PRIVATE JANECEKVIT_TEST_RAW_POINTER_MAKE_REQUIRED_IS_DEPRECATED)
+        target_compile_options(raw_pointer_make_required_is_deprecated PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/we4996,-Werror=deprecated-declarations>)
+
+        add_test(NAME test_not_null_ptr.RawPointerMakeRequiredIsDeprecated
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target raw_pointer_make_required_is_deprecated --config $<CONFIG>)
+        set_tests_properties(test_not_null_ptr.RawPointerMakeRequiredIsDeprecated PROPERTIES
+            PASS_REGULAR_EXPRESSION "make_required\\(raw\\) deletes the pointer"
+            TIMEOUT 300)
+
         if(MSVC)
             add_library(lock_tracking_default OBJECT EXCLUDE_FROM_ALL tests/test_lock_owner.cpp)
             target_link_libraries(lock_tracking_default PRIVATE framework gtest)

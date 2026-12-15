@@ -53,13 +53,13 @@ class [[nodiscard]] exclusive_resource_holder : public exclusive_lock_holder<std
 	using base_type = exclusive_lock_holder<std::shared_mutex, _Policy>;
 
 public:
-	constexpr exclusive_resource_holder(resource_owner_base<_Type, _Policy>& owner) noexcept
+	constexpr exclusive_resource_holder(resource_owner_base<_Type, _Policy>& owner)
 		: base_type(owner)
 		, _owner(&owner)
 	{
 	}
 
-	constexpr exclusive_resource_holder(resource_owner_base<_Type, _Policy>& owner, std::source_location&& location) noexcept
+	constexpr exclusive_resource_holder(resource_owner_base<_Type, _Policy>& owner, std::source_location&& location)
 		: base_type(owner, std::move(location), typeid(_Type))
 		, _owner(&owner)
 	{
@@ -174,13 +174,13 @@ class [[nodiscard]] concurrent_resource_holder : public concurrent_lock_holder<s
 	using base_type = concurrent_lock_holder<std::shared_mutex, _Policy>;
 
 public:
-	constexpr concurrent_resource_holder(resource_owner_base<_Type, _Policy>& owner) noexcept
+	constexpr concurrent_resource_holder(resource_owner_base<_Type, _Policy>& owner)
 		: base_type(owner)
 		, _owner(&owner)
 	{
 	}
 
-	constexpr concurrent_resource_holder(resource_owner_base<_Type, _Policy>& owner, std::source_location&& location) noexcept
+	constexpr concurrent_resource_holder(resource_owner_base<_Type, _Policy>& owner, std::source_location&& location)
 		: base_type(owner, std::move(location), typeid(_Type))
 		, _owner(&owner)
 	{
@@ -288,25 +288,25 @@ public:
 		}
 	}
 
-	constexpr resource_owner_base(_Type&& object) noexcept
+	constexpr resource_owner_base(_Type&& object)
 		: base_type()
 		, _resource(std::make_shared<_Type>(std::forward<_Type>(object)))
 	{
 	}
 
-	[[nodiscard]] constexpr auto exclusive() noexcept
+	[[nodiscard]] constexpr auto exclusive()
 		requires(_Policy::is_compile_time && !_Policy::should_track())
 	{
 		return exclusive_resource_holder<_Type, _Policy>(*this);
 	}
 
-	[[nodiscard]] constexpr auto exclusive(std::source_location location = std::source_location::current()) noexcept
+	[[nodiscard]] constexpr auto exclusive(std::source_location location = std::source_location::current())
 		requires(_Policy::is_compile_time && _Policy::should_track())
 	{
 		return exclusive_resource_holder<_Type, _Policy>(*this, std::move(location));
 	}
 
-	[[nodiscard]] auto exclusive(std::source_location location = std::source_location::current()) noexcept
+	[[nodiscard]] auto exclusive(std::source_location location = std::source_location::current())
 		requires(!_Policy::is_compile_time)
 	{
 		if (_Policy::should_track())
@@ -316,19 +316,19 @@ public:
 		return exclusive_resource_holder<_Type, _Policy>(*this);
 	}
 
-	[[nodiscard]] constexpr auto concurrent() const noexcept
+	[[nodiscard]] constexpr auto concurrent() const
 		requires(_Policy::is_compile_time && !_Policy::should_track())
 	{
 		return concurrent_resource_holder<_Type, _Policy>(const_cast<resource_owner_base<_Type, _Policy>&>(*this));
 	}
 
-	[[nodiscard]] constexpr auto concurrent(std::source_location location = std::source_location::current()) const noexcept
+	[[nodiscard]] constexpr auto concurrent(std::source_location location = std::source_location::current()) const
 		requires(_Policy::is_compile_time && _Policy::should_track())
 	{
 		return concurrent_resource_holder<_Type, _Policy>(const_cast<resource_owner_base<_Type, _Policy>&>(*this), std::move(location));
 	}
 
-	[[nodiscard]] auto concurrent(std::source_location location = std::source_location::current()) const noexcept
+	[[nodiscard]] auto concurrent(std::source_location location = std::source_location::current()) const
 		requires(!_Policy::is_compile_time)
 	{
 		if (_Policy::should_track())

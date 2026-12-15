@@ -16,6 +16,7 @@
 #include <thread>
 #include <tuple>
 #include <type_traits>
+#include <typeindex>
 #include <typeinfo>
 #include <unordered_map>
 #include <utility>
@@ -126,12 +127,12 @@ public:
 		}
 
 	private:
-		size_t _key = 0;
+		std::type_index _key;
 		std::variant<known_types, std::any> _value;
 	};
 
 private:
-	using container = std::unordered_map<size_t, std::vector<item>>;
+	using container = std::unordered_map<std::type_index, std::vector<item>>;
 
 public:
 	template <bool _IsConst>
@@ -149,6 +150,8 @@ public:
 			typename container::iterator>;
 
 	public:
+		base_iterator() = default;
+
 		base_iterator(container_iterator it, container_iterator end, size_t index = 0)
 			: _map_it(it)
 			, _map_end(end)
@@ -198,22 +201,13 @@ public:
 		}
 
 	private:
-		container_iterator _map_it;
-		container_iterator _map_end;
+		container_iterator _map_it{};
+		container_iterator _map_end{};
 		size_t _vector_index = 0;
 	};
 
-	class iterator : public base_iterator<false>
-	{
-	public:
-		using base_iterator<false>::base_iterator;
-	};
-
-	class const_iterator : public base_iterator<true>
-	{
-	public:
-		using base_iterator<true>::base_iterator;
-	};
+	using iterator = base_iterator<false>;
+	using const_iterator = base_iterator<true>;
 
 public:
 	~heterogeneous_container() = default;
@@ -235,7 +229,7 @@ public:
 
 	template <class... _Args>
 		requires(!constraints::mutable_array<_Args> && ...)
-	constexpr heterogeneous_container(_Args&&... args)
+	constexpr explicit(sizeof...(_Args) == 1) heterogeneous_container(_Args&&... args)
 	{
 		_insert(std::forward<_Args>(args)...);
 	}
@@ -252,8 +246,8 @@ public:
 	{
 		if constexpr (std::is_same_v<_T, void>)
 			_values.clear();
-		else
-			_get_storage_by_find<_T>().clear();
+		else if (auto storage = _values.find(_type_key<_T>()); storage != _values.end())
+			storage->second.clear();
 	}
 
 	template <class _T>
@@ -408,12 +402,12 @@ public:
 		return iterator(_values.end(), _values.end());
 	}
 
-	const const_iterator end() const noexcept
+	const_iterator end() const noexcept
 	{
 		return const_iterator(_values.cend(), _values.cend());
 	}
 
-	const const_iterator cend() const noexcept
+	const_iterator cend() const noexcept
 	{
 		return end();
 	}
@@ -532,9 +526,9 @@ private:
 	}
 
 	template <typename _T>
-	static size_t _type_key() noexcept
+	static std::type_index _type_key() noexcept
 	{
-		return typeid(_T).hash_code();
+		return typeid(_T);
 	}
 
 	container _values;
