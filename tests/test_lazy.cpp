@@ -26,7 +26,7 @@ class test_lazy : public ::testing::Test
 {
 };
 
-TEST_F(test_lazy, lazy_method)
+TEST_F(test_lazy, action_runs_only_when_called)
 {
 	int result = 0;
 	auto action = utility::make_lazy([&]()
@@ -39,7 +39,7 @@ TEST_F(test_lazy, lazy_method)
 	ASSERT_EQ(result, 5);
 }
 
-TEST_F(test_lazy, lazy_method_return_value)
+TEST_F(test_lazy, call_returns_result_of_callable)
 {
 	int result = 0;
 	auto read_result = [&]()
@@ -52,7 +52,7 @@ TEST_F(test_lazy, lazy_method_return_value)
 	ASSERT_EQ(action(), 5);
 }
 
-TEST_F(test_lazy, lazy_method_parameters_default_values)
+TEST_F(test_lazy, call_passes_stored_arguments)
 {
 	auto add = [](int left, int right)
 	{
@@ -62,7 +62,7 @@ TEST_F(test_lazy, lazy_method_parameters_default_values)
 	ASSERT_EQ(action(), 11);
 }
 
-TEST_F(test_lazy, stored_arguments_cannot_be_replaced_at_the_call)
+TEST_F(test_lazy, stored_arguments_cannot_be_replaced_at_call)
 {
 	auto add = [](int left, int right)
 	{
@@ -77,7 +77,7 @@ TEST_F(test_lazy, stored_arguments_cannot_be_replaced_at_the_call)
 	ASSERT_FALSE(const_call_takes_arguments);
 }
 
-TEST_F(test_lazy, lazy_lvalue_arguments)
+TEST_F(test_lazy, lvalue_arguments_are_copied_when_stored)
 {
 	int first = 1;
 	int second = 2;
@@ -115,7 +115,7 @@ TEST_F(test_lazy, mutable_callable_keeps_its_state_between_calls)
 	ASSERT_EQ(action(), 2);
 }
 
-TEST_F(test_lazy, member_function_calls_the_stored_object)
+TEST_F(test_lazy, member_function_calls_stored_object)
 {
 	counter calls;
 	auto action = utility::make_lazy(&counter::increment, calls);

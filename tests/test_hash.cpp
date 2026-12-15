@@ -10,30 +10,66 @@ namespace framework_tests
 {
 namespace
 {
+struct fixed_hash
+{
+	std::size_t value = 0;
+};
+} // namespace
+} // namespace framework_tests
+
+template <>
+struct std::hash<framework_tests::fixed_hash>
+{
+	std::size_t operator()(const framework_tests::fixed_hash& hashed) const noexcept
+	{
+		return hashed.value;
+	}
+};
+
+namespace framework_tests
+{
+namespace
+{
 class test_hash : public ::testing::Test
 {
 };
 
-TEST_F(test_hash, hash_function)
+TEST_F(test_hash, equal_arguments_give_equal_hash)
 {
-	const std::string text("ano");
-	const std::string same_text("ano");
-	const std::string other_text("different");
-	const int number = 5;
-	const int same_number = 5;
-	const int other_number = 10;
-
-	const std::size_t hash = utility::hash_combine(text, number);
-	const std::size_t same_hash = utility::hash_combine(same_text, same_number);
-	const std::size_t other_hash = utility::hash_combine(other_text, other_number);
-	const std::size_t other_number_hash = utility::hash_combine(text, other_number);
+	const std::size_t hash = utility::hash_combine(std::string("ano"), 5);
+	const std::size_t same_hash = utility::hash_combine(std::string("ano"), 5);
 
 	ASSERT_EQ(hash, same_hash);
-	ASSERT_NE(hash, other_hash);
-	ASSERT_NE(hash, other_number_hash);
-	ASSERT_NE(other_hash, other_number_hash);
-	ASSERT_NE(hash, std::size_t{ 0 });
-	ASSERT_NE(other_hash, std::size_t{ 0 });
+}
+
+TEST_F(test_hash, each_argument_changes_hash)
+{
+	const std::size_t hash = utility::hash_combine(fixed_hash{ 1 }, fixed_hash{ 12 });
+	const std::size_t other_first_hash = utility::hash_combine(fixed_hash{ 2 }, fixed_hash{ 12 });
+	const std::size_t other_second_hash = utility::hash_combine(fixed_hash{ 1 }, fixed_hash{ 13 });
+
+	ASSERT_NE(hash, other_first_hash);
+	ASSERT_NE(hash, other_second_hash);
+}
+
+TEST_F(test_hash, order_of_arguments_changes_hash)
+{
+	const std::size_t hash = utility::hash_combine(fixed_hash{ 1 }, fixed_hash{ 12 });
+	const std::size_t swapped_hash = utility::hash_combine(fixed_hash{ 12 }, fixed_hash{ 1 });
+
+	ASSERT_NE(hash, swapped_hash);
+}
+
+TEST_F(test_hash, single_argument_gives_its_std_hash)
+{
+	ASSERT_EQ(utility::hash_combine(fixed_hash{ 7 }), std::size_t{ 7 });
+}
+
+TEST_F(test_hash, arguments_mix_with_golden_ratio_as_wide_as_size_t)
+{
+	const std::size_t expected = sizeof(std::size_t) == 8 ? static_cast<std::size_t>(0x9e3779b97f4a7f15ULL) : std::size_t{ 0x9e377cb1 };
+
+	ASSERT_EQ(utility::hash_combine(fixed_hash{ 1 }, fixed_hash{ 12 }), expected);
 }
 
 } // namespace

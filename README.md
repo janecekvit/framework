@@ -107,7 +107,7 @@ Every public header lives under `include/janecekvit/<area>/<name>.h` and declare
 | `janecekvit/synchronization/` | `janecekvit::synchronization` | `concurrent.h`, `lock_owner.h`, `mirrored.h`, `signal.h`, `wait_for_multiple_signals.h` |
 | `janecekvit/thread/` | `janecekvit::thread` | `async.h`, `sync_thread_pool.h` |
 | `janecekvit/tracing/` | `janecekvit::tracing` | `trace.h` |
-| `janecekvit/utility/` | `janecekvit::utility` | `container.h`, `conversions.h`, `finally.h`, `hash.h`, `lazy.h`, `numeric.h`, `property.h`, `tuple.h` |
+| `janecekvit/utility/` | `janecekvit::utility` | `container.h`, `conversions.h`, `finally.h`, `hash.h`, `lazy.h`, `property.h`, `tuple.h` |
 
 A nested namespace is kept only where its names would otherwise meet a standard name: `synchronization::concurrent` (containers named `map`, `vector`, ...) and `synchronization::mirrored` (a second `resource_owner`), `thread::async` (`create` next to `std::async`), `utility::tuple` (`generate`, `print` and `operator <<` for `std::tuple`) and `utility::conversions` (`to_string`, `to_wstring`).
 
@@ -127,7 +127,7 @@ Version 2.0.0 moves every header and some names, with no forwarding headers. Rep
 | `extensions/extensions.h` | `janecekvit::extensions::execute_on_container` | `janecekvit/utility/container.h` | `janecekvit::utility::execute_on_container` |
 | `extensions/extensions.h` | `janecekvit::extensions::tuple::generate`, `print`, `operator <<` | `janecekvit/utility/tuple.h` | `janecekvit::utility::tuple::` + same name |
 | `extensions/extensions.h` | `janecekvit::extensions::hash::combine` | `janecekvit/utility/hash.h` | `janecekvit::utility::hash_combine` |
-| `extensions/extensions.h` | `janecekvit::extensions::numeric::factorial` | `janecekvit/utility/numeric.h` | `janecekvit::utility::factorial` |
+| `extensions/extensions.h` | `janecekvit::extensions::numeric::factorial` | removed | removed; a `constexpr` function does the same |
 | `extensions/finally.h` | `janecekvit::extensions::final_action`, `make_finally` | `janecekvit/utility/finally.h` | `janecekvit::utility::` + same name |
 | `extensions/lazy.h` | `janecekvit::extensions::lazy_action`, `make_lazy` | `janecekvit/utility/lazy.h` | `janecekvit::utility::` + same name |
 | `extensions/property.h` | `janecekvit::extensions::property`, `public_access`, `public_access_v` | `janecekvit/utility/property.h` | `janecekvit::utility::` + same name |
@@ -318,14 +318,10 @@ Three rules to keep in mind:
 ### Memory
 
 #### Cloneable
-This header file, `janecekvit/memory/cloneable.h` provides an interface for implementing the clone pattern in C++. 
+This header file, `janecekvit/memory/cloneable.h` provides the clone pattern: a copy of an object made through its base class and owned by a `std::unique_ptr`.
 
-It allows objects to be cloned, creating a deep copy wrapped in a smart pointer.
-
-- **Clone Pattern**: Provides a standard interface for cloning objects.
-- **Type Safety**: Ensures that the cloned object is of the same type as the original.
-- **Smart Pointers**: Uses `std::unique_ptr` to manage the lifetime of the cloned objects, ensuring proper resource management.
-
+- **`memory::cloneable<T>`**: the interface, the base of a hierarchy. It declares `std::unique_ptr<T> clone() const` and a virtual destructor.
+- **`memory::cloneable<T, Base>`**: a class of the hierarchy. It derives from `Base` and implements `clone()` with the copy constructor of `T`, so the copy has the type and the state of `T`. It inherits the constructors of `Base`. A class derived further derives through `cloneable` again; a class that does not gets the clone of its base.
 
 ```cpp
 #include "janecekvit/memory/cloneable.h"
@@ -334,26 +330,28 @@ It allows objects to be cloned, creating a deep copy wrapped in a smart pointer.
 
 using namespace janecekvit;
 
-struct test_class : public memory::cloneable<test_class>
+struct shape : memory::cloneable<shape>
 {
-	int value;
+	virtual double area() const = 0;
+};
 
-	test_class(int val)
-		: value(val)
-	{
-	}
+struct circle : memory::cloneable<circle, shape>
+{
+	double radius = 1.0;
 
-	std::unique_ptr<test_class> clone() const override
+	double area() const override
 	{
-		return std::make_unique<test_class>(*this);
+		return 3.14159 * radius * radius;
 	}
 };
 
-test_class original(42);
-std::unique_ptr<test_class> copy = original.clone();
+circle original;
+original.radius = 2.0;
 
-std::cout << "Original value: " << original.value << std::endl;
-std::cout << "Cloned value: " << copy->value << std::endl;
+const shape& base = original;
+std::unique_ptr<shape> copy = base.clone();
+
+std::cout << "Area of the copy: " << copy->area() << std::endl;
 ```
 
 #### Not Null Pointer
@@ -393,7 +391,7 @@ memory::not_null_ptr<int*> owner(new int(8), memory::owning);
 ```
 
 #### Recast
-This header file, `janecekvit/memory/recast.h` casts a `std::unique_ptr` to a base or derived form of its type. It throws `std::bad_cast` when the object is not of the target type, and the source keeps its object in that case.
+This header file, `janecekvit/memory/recast.h` casts a `std::unique_ptr` to a base or derived form of its type. An empty pointer gives an empty pointer. It throws `std::bad_cast` when the object is not of the target type, and the source keeps its object in that case.
 
 ```cpp
 #include "janecekvit/memory/recast.h"
@@ -423,13 +421,11 @@ Small helpers over STL containers, tuples, hashes and strings, one header each:
 - **`janecekvit/utility/container.h`**: `utility::execute_on_container` finds a key in a container and calls a callback with the found value; for a missing key it returns a value-initialized result, which looks like a result of the callback. `utility::try_execute_on_container` tells the two apart: it returns a `std::optional` of the result, empty for a missing key, and `bool` for a callback that returns nothing.
 - **`janecekvit/utility/tuple.h`**: `utility::tuple::generate`, `utility::tuple::print` and `operator <<` for `std::tuple`. They stay in the nested `utility::tuple` namespace, so they do not meet `std::generate` and `std::print`, and the stream operator is opt-in.
 - **`janecekvit/utility/hash.h`**: `utility::hash_combine` combines hashes of multiple values.
-- **`janecekvit/utility/numeric.h`**: `utility::factorial` computes a factorial at compile time. An argument whose factorial does not fit `std::size_t` (above 20 with a 64-bit `std::size_t`) does not compile.
 - **`janecekvit/utility/conversions.h`**: `utility::conversions::to_string` and `utility::conversions::to_wstring` convert between wide text and UTF-8, whatever the locale, and join containers; text that is not valid becomes U+FFFD. `utility::conversions::to_locale_string` and `utility::conversions::to_locale_wstring` convert by the current C locale and return an empty string for text that locale cannot convert. The nested namespace keeps them apart from `std::to_string` and `std::to_wstring`.
 
 ```cpp
 #include "janecekvit/utility/container.h"
 #include "janecekvit/utility/hash.h"
-#include "janecekvit/utility/numeric.h"
 #include "janecekvit/utility/tuple.h"
 #include <unordered_map>
 #include <iostream>
@@ -450,10 +446,6 @@ std::cout << "Container operation result: " << result << std::endl;
 auto t = std::make_tuple(1, 2, 3);
 std::stringstream ss = utility::tuple::print(t, ", ");
 std::cout << "Tuple: " << ss.str() << std::endl;
-
-// Numeric computation
-constexpr size_t factorialResult = utility::factorial<5>::value;
-std::cout << "Factorial of 5: " << factorialResult << std::endl;
 
 // Hash computation
 size_t hashValue = utility::hash_combine(1, 2.5, std::string("test"));

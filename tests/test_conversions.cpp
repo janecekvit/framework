@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <list>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace janecekvit;
@@ -21,10 +22,12 @@ struct text_case
 const text_case valid_text_cases[] = {
 	{ L"", "" },
 	{ L"plain", "plain" },
+	{ L"\u007f\u0080", "\x7F\xC2\x80" },
 	{ L"\u0159", "\xC5\x99" },
 	{ L"\u07ff\u0800", "\xDF\xBF\xE0\xA0\x80" },
 	{ L"\u4e2d", "\xE4\xB8\xAD" },
 	{ L"\ud7ff\ue000", "\xED\x9F\xBF\xEE\x80\x80" },
+	{ L"\uffff", "\xEF\xBF\xBF" },
 	{ L"\U00010000", "\xF0\x90\x80\x80" },
 	{ L"\U0001F600", "\xF0\x9F\x98\x80" },
 	{ L"\U0010FFFF", "\xF4\x8F\xBF\xBF" },
@@ -35,6 +38,8 @@ const text_case malformed_wide_cases[] = {
 	{ std::wstring{ static_cast<wchar_t>(0xD83D), L'x' }, "\xEF\xBF\xBDx" },
 	{ std::wstring{ L'x', static_cast<wchar_t>(0xD83D) }, "x\xEF\xBF\xBD" },
 	{ std::wstring{ static_cast<wchar_t>(0xDE00) },		"\xEF\xBF\xBD"  },
+	{ std::wstring{ static_cast<wchar_t>(0xD800) },		"\xEF\xBF\xBD"  },
+	{ std::wstring{ static_cast<wchar_t>(0xDFFF) },		"\xEF\xBF\xBD"  },
 };
 
 const text_case malformed_utf8_cases[] = {
@@ -91,6 +96,20 @@ TEST_P(test_conversions_malformed_utf8, to_wstring_replaces_malformed_sequence)
 INSTANTIATE_TEST_SUITE_P(code_points, test_conversions_valid_text, ::testing::ValuesIn(valid_text_cases));
 INSTANTIATE_TEST_SUITE_P(surrogates, test_conversions_malformed_wide, ::testing::ValuesIn(malformed_wide_cases));
 INSTANTIATE_TEST_SUITE_P(sequences, test_conversions_malformed_utf8, ::testing::ValuesIn(malformed_utf8_cases));
+
+TEST_F(test_conversions, to_wstring_reads_nothing_past_end_of_view)
+{
+	const std::string complete("\xC5\x99");
+
+	ASSERT_EQ(L"\ufffd", utility::conversions::to_wstring(std::string_view(complete).substr(0, 1)));
+}
+
+TEST_F(test_conversions, to_string_reads_nothing_past_end_of_view)
+{
+	const std::wstring complete{ static_cast<wchar_t>(0xD83D), static_cast<wchar_t>(0xDE00) };
+
+	ASSERT_EQ("\xEF\xBF\xBD", utility::conversions::to_string(std::wstring_view(complete).substr(0, 1)));
+}
 
 TEST_F(test_conversions, container_to_string)
 {

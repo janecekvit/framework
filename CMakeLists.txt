@@ -32,7 +32,6 @@ set(FRAMEWORK_HEADERS
     include/janecekvit/utility/finally.h
     include/janecekvit/utility/hash.h
     include/janecekvit/utility/lazy.h
-    include/janecekvit/utility/numeric.h
     include/janecekvit/utility/property.h
     include/janecekvit/utility/tuple.h
 )
@@ -234,7 +233,6 @@ if(PROJECT_IS_TOP_LEVEL)
             tests/test_concurrent.cpp
             tests/test_container.cpp
             tests/test_hash.cpp
-            tests/test_numeric.cpp
             tests/test_recast.cpp
             tests/test_tuple.cpp
             tests/test_sync_thread_pool.cpp

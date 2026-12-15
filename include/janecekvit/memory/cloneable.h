@@ -11,15 +11,20 @@ Purpose:	header file contains clone pattern mechanism
 */
 
 #include <memory>
+#include <utility>
 
 namespace janecekvit::memory
 {
 
+template <class _T, class _Base = void>
+class cloneable;
+
 /// <summary>
-/// Interface of the clone pattern: clone() returns a copy of the object owned by a std::unique_ptr.
+/// Interface of the clone pattern, the base of a hierarchy: struct shape : cloneable<shape>.
+/// clone() returns a copy of the object owned by a std::unique_ptr.
 /// </summary>
 template <class _T>
-class cloneable
+class cloneable<_T, void>
 {
 public:
 	cloneable() = default;
@@ -29,7 +34,23 @@ public:
 	cloneable& operator=(cloneable&&) noexcept = default;
 	virtual ~cloneable() = default;
 
-	virtual std::unique_ptr<_T> clone() const = 0;
+	[[nodiscard]] virtual std::unique_ptr<_T> clone() const = 0;
+};
+
+/// <summary>
+/// A class of the hierarchy: struct circle : cloneable<circle, shape>. It derives from _Base and implements clone() with the copy constructor of _T.
+/// A class derived from _T derives through cloneable again, or its clone is only a _T.
+/// </summary>
+template <class _T, class _Base>
+class cloneable : public _Base
+{
+public:
+	using _Base::_Base;
+
+	[[nodiscard]] decltype(std::declval<const _Base&>().clone()) clone() const override
+	{
+		return std::make_unique<_T>(static_cast<const _T&>(*this));
+	}
 };
 
 } // namespace janecekvit::memory

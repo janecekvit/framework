@@ -17,7 +17,7 @@ class test_container : public ::testing::Test
 {
 };
 
-TEST_F(test_container, execute_on_container_object)
+TEST_F(test_container, execute_returns_callback_result_or_default_for_missing_key)
 {
 	std::unordered_map<std::size_t, std::string> words = {
 		{ 5, "tezko" }
@@ -36,7 +36,7 @@ TEST_F(test_container, execute_on_container_object)
 	ASSERT_EQ(missing_result, 0);
 }
 
-TEST_F(test_container, execute_on_container_object_const)
+TEST_F(test_container, execute_passes_const_element_of_const_container)
 {
 	const std::unordered_map<std::size_t, std::string> words = {
 		{ 5, "tezko" }
@@ -55,7 +55,7 @@ TEST_F(test_container, execute_on_container_object_const)
 	ASSERT_EQ(missing_result, 0);
 }
 
-TEST_F(test_container, execute_on_string)
+TEST_F(test_container, execute_finds_character_in_string)
 {
 	std::string text = "abc";
 	const char found = utility::execute_on_container(text, 'b', [](char& character)
@@ -69,7 +69,8 @@ TEST_F(test_container, execute_on_string)
 TEST_F(test_container, try_execute_tells_missing_key_from_default_result)
 {
 	std::unordered_map<std::size_t, int> values = {
-		{ 5, 0 }
+		{ 5, 0 },
+		{ 7, 3 }
 	};
 	auto read = [](const int& value)
 	{
@@ -77,9 +78,11 @@ TEST_F(test_container, try_execute_tells_missing_key_from_default_result)
 	};
 
 	const auto found_result = utility::try_execute_on_container(values, 5, read);
+	const auto other_found_result = utility::try_execute_on_container(values, 7, read);
 	const auto missing_result = utility::try_execute_on_container(values, 6, read);
 
 	ASSERT_EQ(found_result, std::optional<int>(0));
+	ASSERT_EQ(other_found_result, std::optional<int>(3));
 	ASSERT_EQ(missing_result, std::optional<int>());
 }
 
