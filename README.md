@@ -540,18 +540,23 @@ std::cout << "New Result: " << newResult << std::endl; // Output: New Result: 18
 ```
 
 #### Property
-This header file, `janecekvit/utility/property.h` aa way to define properties with customizable getter and setter functions in C++.
+This header file, `janecekvit/utility/property.h`, gives a member the get and set access of a C# property. It has two types:
 
-It allows for controlled access to the internal value of a resource, enabling encapsulation and data hiding. 
-The visibility of the getter and setter methods can be modified using access control types.
+- `property<T>` holds the value itself and is as large as `T`.
+- `accessor_property<T>` holds a getter and a setter; the value lives elsewhere or is computed.
 
-- **Getter/Setter Mechanism**: Provides a way to define properties with getter and setter functions, can be assign directly or using lambda functions.
-- **Access Control**: Allows modifying the visibility of getter and setter methods using access control types by set visibility to parent class `property<T, public_access, public_access>`.
-- **Type Safety**: Ensures that the getter and setter functions are invocable with the provided arguments.
-- **Flexible Initialization**: Supports various ways to initialize the property, including direct value assignment and lambda functions for custom getter and setter logic.
-- **Assignment from another property**: `a.value = b.value` copies the value together with the getter and setter of `b.value`. It follows the setter access: with a private setter only the owner can do it.
-- **References write past the setter**: A reference or pointer taken from a property with a public setter (`int& r = prop`, `prop->member`, `&prop`) writes the value directly; only assignment and `set()` call the setter.
-- **Private getter**: With a private getter the reference and the pointer to the value (`int& r = prop`, `prop->member`, `&prop`) are private to the owner as well, also when the setter is public; assignment and `set()` follow the setter access alone.
+The second and the third template parameter choose who may write and who may read: `public_access` (the default) or the owner type, which makes that side private to the owner.
+
+`property`
+- **Read and write**: Read by conversion (`int x = obj.value`), write by assignment or `set()`.
+- **Direct access**: With a public setter and getter the value is also reachable as a reference and a pointer (`int& r = prop`, `prop->member`, `&prop`).
+- **Private getter**: With a private getter the reference and the pointer to the value are private to the owner as well, also when the setter is public; assignment and `set()` follow the setter access alone.
+- **Assignment from another property**: It follows the setter access: with a private setter only the owner can do it.
+
+`accessor_property`
+- **Getter and setter**: Every read calls the getter and every write calls the setter. There is no reference or pointer to write through; `prop->member` reads a member of the value the getter returned.
+- **Computed values**: The getter returns by value, so it may compute its result.
+- **Not copied or moved**: The accessors usually capture the object the property belongs to, and a copy would keep reading and writing the original. A type with an `accessor_property` member therefore needs its own copy constructor. `a.value = b.value` writes the value of `b.value` through the setter of `a.value`.
 - **Exceptions**: An exception thrown by a getter or setter reaches the caller of the property.
 
 ```cpp
@@ -561,8 +566,8 @@ The visibility of the getter and setter methods can be modified using access con
 using namespace janecekvit;
 
 int hiddenValue = 10;
-utility::property<int> property(
-    [&]() -> const int& { return hiddenValue; },
+utility::accessor_property<int> property(
+    [&]() { return hiddenValue; },
     [&](const int& newValue) { hiddenValue = newValue * newValue; }
 );
 
@@ -992,7 +997,7 @@ lock_tracking_runtime::clear_logging_callback();
 #### Signalization
 This header file, `janecekvit/synchronization/signal.h` provides a mechanism for thread synchronization. 
 It allows threads to wait for a signal and can be configured to reset automatically after each wait or to require manual reset. 
-It supports different synchronization primitives such as `std::condition_variable_any`, `std::condition_variable`, and `std::binary_semaphore`.
+It supports different synchronization primitives such as `std::condition_variable_any`, `std::condition_variable`, and a `std::counting_semaphore` of any size, `std::binary_semaphore` included.
 Manual reset works only with `std::condition_variable_any` and `std::condition_variable`.
 
 
@@ -1000,7 +1005,7 @@ Manual reset works only with `std::condition_variable_any` and `std::condition_v
 - **Auto-Reset**: `signalize()` releases one waiter and the signal is consumed. `signalize_all()` releases all current waiters; when nobody waits, the signal stays set for the next waiter.
 - **Manual-Reset**: Behaves like a Windows manual-reset event. The signal stays set and releases every waiter until `reset()` is called. `reset()` does not release blocked waiters; waiters blocked at the time of `signalize()` are released even when `reset()` follows immediately.
 - **Lifetime**: A waiter may destroy the signal as soon as its wait has returned with the signal; the `signalize()` that released it no longer touches the signal by then.
-- **Flexible Synchronization Primitives**: Can be used with std::condition_variable_any, std::condition_variable, and std::binary_semaphore.
+- **Flexible Synchronization Primitives**: Can be used with std::condition_variable_any, std::condition_variable, and a std::counting_semaphore of any size. The signal keeps at most one signal whatever the size.
 - **Predicate Support**: Allows waiting with a predicate to customize the wake-up condition.
 
 Using `std::condition_variable_any` and `std::condition_variable`
@@ -1057,12 +1062,12 @@ t.join();
 This header file, `janecekvit/synchronization/wait_for_multiple_signals.h` provides a mechanism for waiting on multiple signals in C++. 
 
 Each value of the enum is an auto-reset signal of its own and one wait covers all of them, like `WaitForMultipleObjects` on Windows.
-It supported synchronization primitives are, `std::condition_variable_any`, `std::condition_variable` and `std::binary_semaphore`.
+It supported synchronization primitives are, `std::condition_variable_any`, `std::condition_variable` and a `std::counting_semaphore` of any size, `std::binary_semaphore` included.
 
 - **Multiple Signal Waiting**: A wait returns one signaled state and resets it. The other signaled states stay signaled and are returned by the next waits, so no state is lost when several are signalized before a waiter runs.
 - **Order**: When several states are signaled, a wait returns the one with the lowest value first, as `WaitForMultipleObjects` returns the lowest index. Put the state that must win, such as a stop request, first in the enum.
 - **Auto-Reset**: Signalizing a state that is already signaled changes nothing; it releases one wait, not two.
-- **Flexible Synchronization Primitives**: Can be used with std::condition_variable_any, std::condition_variable, and std::binary_semaphore.
+- **Flexible Synchronization Primitives**: Can be used with std::condition_variable_any, std::condition_variable, and a std::counting_semaphore of any size. The signal keeps at most one signal whatever the size.
 - **Predicate Support**: Allows waiting with a predicate to customize the wake-up condition. A wait that its predicate ends while no state is signaled returns the state that was signalized last.
 - **Timeout Support**: Supports waiting with timeouts using wait_for and wait_until methods; they return an empty `std::optional` when the time runs out.
 

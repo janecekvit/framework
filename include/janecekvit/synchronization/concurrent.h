@@ -309,11 +309,7 @@ public:
 	[[nodiscard]] auto exclusive(std::source_location location = std::source_location::current())
 		requires(!_Policy::is_compile_time)
 	{
-		if (_Policy::should_track())
-		{
-			return exclusive_resource_holder<_Type, _Policy>(*this, std::move(location));
-		}
-		return exclusive_resource_holder<_Type, _Policy>(*this);
+		return exclusive_resource_holder<_Type, _Policy>(*this, std::move(location));
 	}
 
 	[[nodiscard]] constexpr auto concurrent() const
@@ -331,11 +327,7 @@ public:
 	[[nodiscard]] auto concurrent(std::source_location location = std::source_location::current()) const
 		requires(!_Policy::is_compile_time)
 	{
-		if (_Policy::should_track())
-		{
-			return concurrent_resource_holder<_Type, _Policy>(const_cast<resource_owner_base<_Type, _Policy>&>(*this), std::move(location));
-		}
-		return concurrent_resource_holder<_Type, _Policy>(const_cast<resource_owner_base<_Type, _Policy>&>(*this));
+		return concurrent_resource_holder<_Type, _Policy>(const_cast<resource_owner_base<_Type, _Policy>&>(*this), std::move(location));
 	}
 
 private:

@@ -690,10 +690,7 @@ public:
 	[[nodiscard]] auto exclusive(std::source_location location = std::source_location::current())
 		requires(!_Policy::is_compile_time)
 	{
-		if (_Policy::should_track())
-			return exclusive_lock_holder<_Type, _Policy>(*this, std::move(location));
-
-		return exclusive_lock_holder<_Type, _Policy>(*this);
+		return exclusive_lock_holder<_Type, _Policy>(*this, std::move(location));
 	}
 
 	[[nodiscard]] constexpr auto concurrent() const
@@ -711,10 +708,7 @@ public:
 	[[nodiscard]] auto concurrent(std::source_location location = std::source_location::current()) const
 		requires(!_Policy::is_compile_time && constraints::is_shared_mutex_type<_Type>)
 	{
-		if (_Policy::should_track())
-			return concurrent_lock_holder<_Type, _Policy>(const_cast<lock_owner_base<_Type, _Policy>&>(*this), std::move(location));
-
-		return concurrent_lock_holder<_Type, _Policy>(const_cast<lock_owner_base<_Type, _Policy>&>(*this));
+		return concurrent_lock_holder<_Type, _Policy>(const_cast<lock_owner_base<_Type, _Policy>&>(*this), std::move(location));
 	}
 
 	/// <summary>
