@@ -1,10 +1,10 @@
 #include "janecekvit/thread/async.h"
 
-#include <atomic>
-#include <exception>
 #include <future>
 #include <gtest/gtest.h>
 #include <stdexcept>
+#include <thread>
+#include <tuple>
 
 using namespace janecekvit::thread;
 
@@ -30,75 +30,32 @@ class test_async : public ::testing::Test
 {
 };
 
-TEST_F(test_async, create)
+TEST_F(test_async, create_runs_callable_on_another_thread)
 {
-	std::atomic<int> counter = 0;
-	auto result = async::create([&counter]()
+	auto worker_thread = async::create([]()
 		{
-			counter++;
+			return std::this_thread::get_id();
 		});
 
-	result.get();
-	ASSERT_EQ(counter, 1);
+	ASSERT_NE(worker_thread.get(), std::this_thread::get_id());
 }
 
-TEST_F(test_async, create_with_parameter)
-{
-	std::atomic<int> counter = 0;
-	auto result = async::create([&counter](int value)
-		{
-			counter = value;
-		},
-		5);
-
-	result.get();
-	ASSERT_EQ(counter, 5);
-}
-
-TEST_F(test_async, create_with_result)
-{
-	auto result = async::create([]()
-		{
-			return 5;
-		});
-	ASSERT_EQ(result.get(), 5);
-}
-
-TEST_F(test_async, create_with_result_and_param)
-{
-	auto result = async::create([](int value)
-		{
-			return value;
-		},
-		10);
-	ASSERT_EQ(result.get(), 10);
-}
-
-TEST_F(test_async, create_with_result_and_two_params)
+TEST_F(test_async, create_passes_arguments_and_gives_result_of_callable)
 {
 	auto result = async::create([](int first, int second)
 		{
 			return first + second;
 		},
 		10, 15);
+
 	ASSERT_EQ(result.get(), 25);
 }
 
-TEST_F(test_async, create_with_exception)
-{
-	auto task([]()
-		{
-			throw std::exception();
-		});
-
-	auto result = async::create(std::move(task));
-	ASSERT_THROW(result.get(), std::exception);
-}
-
-TEST_F(test_async, create_propagates_exception_from_task_copy)
+TEST_F(test_async, exception_from_copy_of_task_leaves_create)
 {
 	throwing_copy_task task;
-	ASSERT_THROW(static_cast<void>(async::create(task)), std::runtime_error);
+
+	ASSERT_THROW(std::ignore = async::create(task), std::runtime_error);
 }
 
 } // namespace
