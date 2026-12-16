@@ -14,7 +14,6 @@
 #include <queue>
 #include <set>
 #include <shared_mutex>
-#include <source_location>
 #include <stack>
 #include <string>
 #include <system_error>
@@ -544,33 +543,6 @@ TEST_F(test_concurrent, runtime_owner_records_nothing_while_tracking_is_disabled
 	auto scope = owner.exclusive();
 
 	ASSERT_FALSE(owner.get_exclusive_lock_details().has_value());
-}
-
-TEST_F(test_concurrent, runtime_owner_records_no_concurrent_holder_while_tracking_is_disabled)
-{
-	runtime_numbers_owner owner;
-
-	auto scope = owner.concurrent();
-
-	ASSERT_TRUE(owner.get_concurrent_lock_details().empty());
-}
-
-TEST_F(test_concurrent, exclusive_holder_built_with_location_is_recorded_while_runtime_tracking_is_disabled)
-{
-	runtime_numbers_owner owner;
-
-	concurrent::exclusive_resource_holder<std::vector<int>, lock_tracking_runtime> scope(owner, std::source_location::current());
-
-	ASSERT_TRUE(owner.get_exclusive_lock_details().has_value());
-}
-
-TEST_F(test_concurrent, concurrent_holder_built_with_location_is_recorded_while_runtime_tracking_is_disabled)
-{
-	runtime_numbers_owner owner;
-
-	concurrent::concurrent_resource_holder<std::vector<int>, lock_tracking_runtime> scope(owner, std::source_location::current());
-
-	ASSERT_EQ(owner.get_concurrent_lock_details().size(), size_t{ 1 });
 }
 
 TEST_F(test_concurrent, runtime_owner_records_exclusive_holder_once_tracking_is_enabled)

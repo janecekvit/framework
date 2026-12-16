@@ -21,7 +21,7 @@ namespace janecekvit::synchronization
 /// A wait returns the signaled state with the lowest value and resets it; the other signaled states stay for the next waits.
 /// </summary>
 template <constraints::enum_type _Enum, class _SyncPrimitive = std::binary_semaphore>
-	requires constraints::semaphore_type<_SyncPrimitive> || constraints::condition_variable_type<_SyncPrimitive>
+	requires constraints::semaphore_type<_SyncPrimitive, 1> || constraints::condition_variable_type<_SyncPrimitive>
 class wait_for_multiple_signals
 {
 public:
@@ -54,7 +54,7 @@ public:
 	}
 
 	[[nodiscard]] _Enum wait() const
-		requires constraints::semaphore_type<_SyncPrimitive>
+		requires constraints::semaphore_type<_SyncPrimitive, 1>
 	{
 		return wait(_no_predicate);
 	}
@@ -64,7 +64,7 @@ public:
 	/// </summary>
 	template <class _Predicate>
 	[[nodiscard]] _Enum wait(_Predicate&& predicate) const
-		requires constraints::semaphore_type<_SyncPrimitive> && std::predicate<_Predicate>
+		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
 	{
 		return *_wait_signaled(predicate, [this](auto&& released)
 			{
@@ -89,14 +89,14 @@ public:
 
 	template <class _Rep, class _Period>
 	[[nodiscard]] std::optional<_Enum> wait_for(const std::chrono::duration<_Rep, _Period>& rel_time) const
-		requires constraints::semaphore_type<_SyncPrimitive>
+		requires constraints::semaphore_type<_SyncPrimitive, 1>
 	{
 		return wait_until(details::steady_deadline(rel_time), _no_predicate);
 	}
 
 	template <class _Rep, class _Period, class _Predicate>
 	[[nodiscard]] std::optional<_Enum> wait_for(const std::chrono::duration<_Rep, _Period>& rel_time, _Predicate&& predicate) const
-		requires constraints::semaphore_type<_SyncPrimitive> && std::predicate<_Predicate>
+		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
 	{
 		return wait_until(details::steady_deadline(rel_time), predicate);
 	}
@@ -121,7 +121,7 @@ public:
 
 	template <class _Clock, class _Duration>
 	[[nodiscard]] std::optional<_Enum> wait_until(const std::chrono::time_point<_Clock, _Duration>& timeout_time) const
-		requires constraints::semaphore_type<_SyncPrimitive>
+		requires constraints::semaphore_type<_SyncPrimitive, 1>
 	{
 		return wait_until(timeout_time, _no_predicate);
 	}
@@ -129,7 +129,7 @@ public:
 	/// <returns>The state as wait() gives it, or std::nullopt when the time runs out first.</returns>
 	template <class _Clock, class _Duration, class _Predicate>
 	[[nodiscard]] std::optional<_Enum> wait_until(const std::chrono::time_point<_Clock, _Duration>& timeout_time, _Predicate&& predicate) const
-		requires constraints::semaphore_type<_SyncPrimitive> && std::predicate<_Predicate>
+		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
 	{
 		return _wait_signaled(predicate, [this, &timeout_time](auto&& released)
 			{

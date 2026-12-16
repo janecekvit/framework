@@ -86,7 +86,7 @@ enum class syslog_severity : std::uint8_t
 	return syslog_severity::debug;
 }
 
-template <constraints::format_output _Data = std::wstring>
+template <constraints::format_outout _Data = std::wstring>
 class trace;
 
 namespace details
@@ -188,7 +188,7 @@ _Data format_line(std::basic_string_view<typename _Data::value_type> format, _Ar
 /// A stretch of work traced at one level, returned by trace::scope; it converts to false when that level is off.
 /// Each line it logs is an event of its own that carries the time since the scope was started.
 /// </summary>
-template <constraints::format_output _Data = std::wstring>
+template <constraints::format_outout _Data = std::wstring>
 class trace_scope
 {
 public:
@@ -240,7 +240,7 @@ private:
 /// Thread-safe queue of trace lines filtered by level; consumers take them in the order they were written.
 /// Format strings and text arguments have the character type of _Data, std::wstring unless given; other text does not compile.
 /// </summary>
-template <constraints::format_output _Data>
+template <constraints::format_outout _Data>
 class trace
 {
 public:

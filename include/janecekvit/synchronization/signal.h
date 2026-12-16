@@ -35,11 +35,11 @@ template <class _Rep, class _Period>
 } // namespace details
 
 /// <summary>
-/// Signal between threads over a condition variable or a counting semaphore of any size; it keeps at most one signal.
+/// Signal between threads over a condition variable or a binary semaphore.
 /// Auto reset consumes the signal with each released waiter; manual reset (condition variables only) keeps it until reset().
 /// </summary>
 template <typename _SyncPrimitive = std::binary_semaphore, bool _ManualReset = false>
-	requires(constraints::semaphore_type<_SyncPrimitive> || constraints::condition_variable_type<_SyncPrimitive>) && (!(constraints::semaphore_type<_SyncPrimitive> && _ManualReset))
+	requires(constraints::semaphore_type<_SyncPrimitive, 1> || constraints::condition_variable_type<_SyncPrimitive>) && (!(constraints::semaphore_type<_SyncPrimitive> && _ManualReset))
 class signal
 {
 public:
@@ -80,14 +80,14 @@ public:
 	}
 
 	void wait() const
-		requires constraints::semaphore_type<_SyncPrimitive>
+		requires constraints::semaphore_type<_SyncPrimitive, 1>
 	{
 		wait(_no_predicate);
 	}
 
 	template <class _Predicate>
 	void wait(_Predicate&& predicate) const
-		requires constraints::semaphore_type<_SyncPrimitive> && std::predicate<_Predicate>
+		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
 	{
 		const auto initial_version = _get_initial_version();
 
@@ -113,14 +113,14 @@ public:
 
 	template <class _Rep, class _Period>
 	[[nodiscard]] bool wait_for(const std::chrono::duration<_Rep, _Period>& rel_time) const
-		requires constraints::semaphore_type<_SyncPrimitive>
+		requires constraints::semaphore_type<_SyncPrimitive, 1>
 	{
 		return wait_until(details::steady_deadline(rel_time), _no_predicate);
 	}
 
 	template <class _Rep, class _Period, class _Predicate>
 	[[nodiscard]] bool wait_for(const std::chrono::duration<_Rep, _Period>& rel_time, _Predicate&& predicate) const
-		requires constraints::semaphore_type<_SyncPrimitive> && std::predicate<_Predicate>
+		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
 	{
 		return wait_until(details::steady_deadline(rel_time), std::forward<_Predicate>(predicate));
 	}
@@ -146,14 +146,14 @@ public:
 
 	template <class _Clock, class _Duration>
 	[[nodiscard]] bool wait_until(const std::chrono::time_point<_Clock, _Duration>& abs_time) const
-		requires constraints::semaphore_type<_SyncPrimitive>
+		requires constraints::semaphore_type<_SyncPrimitive, 1>
 	{
 		return wait_until(abs_time, _no_predicate);
 	}
 
 	template <class _Clock, class _Duration, class _Predicate>
 	[[nodiscard]] bool wait_until(const std::chrono::time_point<_Clock, _Duration>& abs_time, _Predicate&& predicate) const
-		requires constraints::semaphore_type<_SyncPrimitive> && std::predicate<_Predicate>
+		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
 	{
 		auto user_predicate = std::forward<_Predicate>(predicate);
 		const auto initial_version = _get_initial_version();
@@ -207,7 +207,7 @@ public:
 	}
 
 	void signalize()
-		requires constraints::semaphore_type<_SyncPrimitive>
+		requires constraints::semaphore_type<_SyncPrimitive, 1>
 	{
 		std::lock_guard lock(_state.state_mutex);
 		_state.signalized.store(true, std::memory_order_release);

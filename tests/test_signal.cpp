@@ -761,20 +761,6 @@ TEST_F(test_signal, manual_reset_needs_condition_variable)
 	static_assert(signal_exists<std::condition_variable, true>);
 	static_assert(signal_exists<std::binary_semaphore, false>);
 	static_assert(!signal_exists<std::binary_semaphore, true>);
-	static_assert(!signal_exists<std::counting_semaphore<5>, true>);
-}
-
-TEST_F(test_signal, signal_over_larger_semaphore_keeps_single_signal)
-{
-	synchronization::signal<std::counting_semaphore<5>> signal;
-	signal.signalize();
-	signal.signalize();
-
-	const bool first_wait_released = signal.wait_for(0ms);
-	const bool second_wait_released = signal.wait_for(0ms);
-
-	ASSERT_TRUE(first_wait_released);
-	ASSERT_FALSE(second_wait_released);
 }
 
 TEST_F(test_signal, reset_needs_manual_reset_signal)

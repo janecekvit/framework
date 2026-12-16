@@ -997,7 +997,7 @@ lock_tracking_runtime::clear_logging_callback();
 #### Signalization
 This header file, `janecekvit/synchronization/signal.h` provides a mechanism for thread synchronization. 
 It allows threads to wait for a signal and can be configured to reset automatically after each wait or to require manual reset. 
-It supports different synchronization primitives such as `std::condition_variable_any`, `std::condition_variable`, and a `std::counting_semaphore` of any size, `std::binary_semaphore` included.
+It supports different synchronization primitives such as `std::condition_variable_any`, `std::condition_variable`, and `std::binary_semaphore`.
 Manual reset works only with `std::condition_variable_any` and `std::condition_variable`.
 
 
@@ -1005,7 +1005,7 @@ Manual reset works only with `std::condition_variable_any` and `std::condition_v
 - **Auto-Reset**: `signalize()` releases one waiter and the signal is consumed. `signalize_all()` releases all current waiters; when nobody waits, the signal stays set for the next waiter.
 - **Manual-Reset**: Behaves like a Windows manual-reset event. The signal stays set and releases every waiter until `reset()` is called. `reset()` does not release blocked waiters; waiters blocked at the time of `signalize()` are released even when `reset()` follows immediately.
 - **Lifetime**: A waiter may destroy the signal as soon as its wait has returned with the signal; the `signalize()` that released it no longer touches the signal by then.
-- **Flexible Synchronization Primitives**: Can be used with std::condition_variable_any, std::condition_variable, and a std::counting_semaphore of any size. The signal keeps at most one signal whatever the size.
+- **Flexible Synchronization Primitives**: Can be used with std::condition_variable_any, std::condition_variable, and std::binary_semaphore.
 - **Predicate Support**: Allows waiting with a predicate to customize the wake-up condition.
 
 Using `std::condition_variable_any` and `std::condition_variable`
@@ -1062,12 +1062,12 @@ t.join();
 This header file, `janecekvit/synchronization/wait_for_multiple_signals.h` provides a mechanism for waiting on multiple signals in C++. 
 
 Each value of the enum is an auto-reset signal of its own and one wait covers all of them, like `WaitForMultipleObjects` on Windows.
-It supported synchronization primitives are, `std::condition_variable_any`, `std::condition_variable` and a `std::counting_semaphore` of any size, `std::binary_semaphore` included.
+It supported synchronization primitives are, `std::condition_variable_any`, `std::condition_variable` and `std::binary_semaphore`.
 
 - **Multiple Signal Waiting**: A wait returns one signaled state and resets it. The other signaled states stay signaled and are returned by the next waits, so no state is lost when several are signalized before a waiter runs.
 - **Order**: When several states are signaled, a wait returns the one with the lowest value first, as `WaitForMultipleObjects` returns the lowest index. Put the state that must win, such as a stop request, first in the enum.
 - **Auto-Reset**: Signalizing a state that is already signaled changes nothing; it releases one wait, not two.
-- **Flexible Synchronization Primitives**: Can be used with std::condition_variable_any, std::condition_variable, and a std::counting_semaphore of any size. The signal keeps at most one signal whatever the size.
+- **Flexible Synchronization Primitives**: Can be used with std::condition_variable_any, std::condition_variable, and std::binary_semaphore.
 - **Predicate Support**: Allows waiting with a predicate to customize the wake-up condition. A wait that its predicate ends while no state is signaled returns the state that was signalized last.
 - **Timeout Support**: Supports waiting with timeouts using wait_for and wait_until methods; they return an empty `std::optional` when the time runs out.
 

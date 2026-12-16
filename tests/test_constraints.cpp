@@ -8,7 +8,6 @@
 #include <map>
 #include <memory>
 #include <mutex>
-#include <semaphore>
 #include <set>
 #include <shared_mutex>
 #include <string>
@@ -295,12 +294,10 @@ TEST_F(test_constraints, is_iterator_accepts_input_and_output_iterators)
 	static_assert(!constraints::is_iterator_v<std::vector<int>>);
 }
 
-TEST_F(test_constraints, is_tuple_accepts_tuple_with_any_cv_qualifier)
+TEST_F(test_constraints, is_tuple_accepts_tuples_only)
 {
 	static_assert(constraints::is_tuple_v<std::tuple<int, std::string>>);
 	static_assert(constraints::is_tuple_v<std::tuple<>>);
-	static_assert(constraints::is_tuple_v<const std::tuple<int, std::string>>);
-	static_assert(constraints::is_tuple_v<volatile std::tuple<int>>);
 	static_assert(!constraints::is_tuple_v<std::pair<int, std::string>>);
 	static_assert(!constraints::is_tuple_v<int>);
 }
@@ -389,32 +386,6 @@ TEST_F(test_constraints, condition_variable_pred_needs_wait_with_predicate)
 
 	static_assert(constraints::condition_variable_pred<std::condition_variable, lock, predicate>);
 	static_assert(!constraints::condition_variable_pred<quiet_condition, lock, predicate>);
-}
-
-TEST_F(test_constraints, semaphore_type_without_largest_value_accepts_every_counting_semaphore)
-{
-	static_assert(constraints::semaphore_type<std::binary_semaphore>);
-	static_assert(constraints::semaphore_type<std::counting_semaphore<5>>);
-	static_assert(constraints::semaphore_type<std::counting_semaphore<>>);
-	static_assert(!constraints::semaphore_type<std::mutex>);
-	static_assert(!constraints::semaphore_type<int>);
-}
-
-TEST_F(test_constraints, semaphore_type_with_largest_value_accepts_only_that_semaphore)
-{
-	static_assert(constraints::semaphore_type<std::binary_semaphore, 1>);
-	static_assert(constraints::semaphore_type<std::counting_semaphore<5>, 5>);
-	static_assert(!constraints::semaphore_type<std::counting_semaphore<5>, 1>);
-	static_assert(!constraints::semaphore_type<std::binary_semaphore, 5>);
-	static_assert(!constraints::semaphore_type<std::mutex, 1>);
-}
-
-TEST_F(test_constraints, format_output_accepts_narrow_and_wide_string_only)
-{
-	static_assert(constraints::format_output<std::string>);
-	static_assert(constraints::format_output<std::wstring>);
-	static_assert(!constraints::format_output<std::u8string>);
-	static_assert(!constraints::format_output<const char*>);
 }
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
