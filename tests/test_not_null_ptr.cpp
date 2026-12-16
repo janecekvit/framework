@@ -29,6 +29,16 @@ concept subscriptable = requires(_Pointer pointer) {
 	pointer[0];
 };
 
+template <class _Wrapper>
+concept replaceable_through_get = requires(_Wrapper wrapper) {
+	wrapper.get() = nullptr;
+};
+
+template <class _Wrapper>
+concept resettable_through_get = requires(_Wrapper wrapper) {
+	wrapper.get().reset();
+};
+
 class test_not_null_ptr : public ::testing::Test
 {
 };
@@ -106,6 +116,14 @@ TEST_F(test_not_null_ptr, get_returns_wrapped_pointer)
 	const memory::not_null_ptr<int*> ptr(&value, memory::non_owning);
 
 	ASSERT_EQ(ptr.get(), &value);
+}
+
+TEST_F(test_not_null_ptr, wrapped_pointer_cannot_be_replaced_through_get)
+{
+	static_assert(!replaceable_through_get<memory::not_null_ptr<int*>&>);
+	static_assert(!replaceable_through_get<memory::not_null_ptr<std::shared_ptr<int>>&>);
+	static_assert(!resettable_through_get<memory::not_null_ptr<std::shared_ptr<int>>&>);
+	static_assert(!resettable_through_get<memory::not_null_ptr<std::unique_ptr<int>>&>);
 }
 
 TEST_F(test_not_null_ptr, wrapper_converts_to_wrapped_pointer)

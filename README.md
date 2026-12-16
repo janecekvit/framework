@@ -368,7 +368,7 @@ It includes optimizations to ensure minimal performance impact and supports all 
 - **Deprecated single-argument raw constructor**: `not_null_ptr<T*>(ptr)` takes ownership and deletes `ptr` with `std::default_delete`, so wrapping the address of a stack object or of an object owned elsewhere is undefined behavior. It still compiles, with a deprecation warning; state the ownership explicitly instead.
 - **`make_required`**: `make_required<T*>(ptr, memory::owning)`, `make_required<T*>(ptr, memory::non_owning)` and `make_required<T*>(ptr, deleter)` state the ownership like the constructors. `make_required<T*>(ptr)` takes ownership and is deprecated for the same reason.
 - **Move semantics**: A moved-from raw or `std::shared_ptr` based `not_null_ptr` keeps its pointer. `not_null_ptr<std::unique_ptr<T>>` is neither copyable nor movable, because a moved-from `std::unique_ptr` would be null.
-- **`get()` is for reading**: `get()` returns a reference to the stored pointer. Assigning or resetting through it (`ptr.get() = nullptr`, `ptr.get().reset()`) is not checked and breaks the non-null guarantee; an owning raw pointer changed this way keeps its deleter bound to the original pointer.
+- **`get()` is for reading**: `get()` returns a const reference to the stored pointer, so the pointer cannot be replaced, reset or moved out through it (`ptr.get() = nullptr` and `ptr.get().reset()` do not compile). The pointee is reached by `*ptr` and `ptr->`.
 
 ```cpp
 #include "janecekvit/memory/not_null_ptr.h"
@@ -551,6 +551,7 @@ The visibility of the getter and setter methods can be modified using access con
 - **Flexible Initialization**: Supports various ways to initialize the property, including direct value assignment and lambda functions for custom getter and setter logic.
 - **Assignment from another property**: `a.value = b.value` copies the value together with the getter and setter of `b.value`. It follows the setter access: with a private setter only the owner can do it.
 - **References write past the setter**: A reference or pointer taken from a property with a public setter (`int& r = prop`, `prop->member`, `&prop`) writes the value directly; only assignment and `set()` call the setter.
+- **Private getter**: With a private getter the reference and the pointer to the value (`int& r = prop`, `prop->member`, `&prop`) are private to the owner as well, also when the setter is public; assignment and `set()` follow the setter access alone.
 - **Exceptions**: An exception thrown by a getter or setter reaches the caller of the property.
 
 ```cpp

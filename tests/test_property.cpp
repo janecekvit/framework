@@ -26,6 +26,16 @@ concept settable = requires(_Property property, _Value value) {
 	property.set(value);
 };
 
+template <class _Property>
+concept arrow_reachable = requires(_Property property) {
+	property.operator->();
+};
+
+template <class _Property>
+concept addressable = requires(_Property property) {
+	&property;
+};
+
 struct backing_store
 {
 	int value = 0;
@@ -477,6 +487,27 @@ TEST_F(test_property, private_getter_hides_reading_from_others)
 	static_assert(std::is_convertible_v<const utility::property<int>&, const int&>);
 	static_assert(!std::is_convertible_v<const hidden&, const int&>);
 	static_assert(!std::is_constructible_v<bool, const hidden&>);
+}
+
+TEST_F(test_property, private_getter_hides_mutable_access_from_others)
+{
+	using hidden = utility::property<int, utility::public_access, guarded_owner>;
+
+	static_assert(std::is_convertible_v<utility::property<int>&, int&>);
+	static_assert(arrow_reachable<utility::property<int>&>);
+	static_assert(addressable<utility::property<int>&>);
+	static_assert(!std::is_convertible_v<hidden&, int&>);
+	static_assert(!std::is_convertible_v<hidden, int&&>);
+	static_assert(!arrow_reachable<hidden&>);
+	static_assert(!addressable<hidden&>);
+}
+
+TEST_F(test_property, private_getter_leaves_writing_to_others)
+{
+	using hidden = utility::property<int, utility::public_access, guarded_owner>;
+
+	static_assert(std::is_assignable_v<hidden&, int>);
+	static_assert(settable<hidden, int>);
 }
 
 TEST_F(test_property, copy_assignment_follows_setter_access)

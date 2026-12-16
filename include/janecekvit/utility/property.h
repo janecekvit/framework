@@ -198,28 +198,28 @@ private:
 	}
 
 public:
-	template <class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
+	template <class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<public_access_v<_Access> && public_access_v<_ReadAccess>, int> = 0>
 	[[nodiscard]] constexpr operator _Resource&() &
 	{
 		return const_cast<_Resource&>(_get());
 	}
 
 private:
-	template <class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
+	template <class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<!(public_access_v<_Access> && public_access_v<_ReadAccess>), int> = 0>
 	[[nodiscard]] constexpr operator _Resource&() &
 	{
 		return const_cast<_Resource&>(_get());
 	}
 
 public:
-	template <class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
+	template <class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<public_access_v<_Access> && public_access_v<_ReadAccess>, int> = 0>
 	[[nodiscard]] constexpr operator _Resource&&() &&
 	{
 		return std::move(const_cast<_Resource&&>(_get()));
 	}
 
 private:
-	template <class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
+	template <class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<!(public_access_v<_Access> && public_access_v<_ReadAccess>), int> = 0>
 	[[nodiscard]] constexpr operator _Resource&&() &&
 	{
 		return std::move(const_cast<_Resource&&>(_get()));
@@ -295,7 +295,7 @@ private:
 	}
 
 public:
-	template <class _Quantified = _Resource, class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
+	template <class _Quantified = _Resource, class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<public_access_v<_Access> && public_access_v<_ReadAccess>, int> = 0>
 	[[nodiscard]] constexpr auto operator->() &
 	{
 		constexpr auto is_pointer = std::is_pointer_v<_Quantified>;
@@ -303,7 +303,7 @@ public:
 	}
 
 private:
-	template <class _Quantified = _Resource, class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
+	template <class _Quantified = _Resource, class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<!(public_access_v<_Access> && public_access_v<_ReadAccess>), int> = 0>
 	[[nodiscard]] constexpr auto operator->() &
 	{
 		constexpr auto is_pointer = std::is_pointer_v<_Quantified>;
@@ -339,14 +339,14 @@ private:
 	}
 
 public:
-	template <class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
+	template <class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<public_access_v<_Access> && public_access_v<_ReadAccess>, int> = 0>
 	[[nodiscard]] constexpr _Resource* operator&() &
 	{
 		return std::addressof(const_cast<_Resource&>(_get()));
 	}
 
 private:
-	template <class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
+	template <class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<!(public_access_v<_Access> && public_access_v<_ReadAccess>), int> = 0>
 	[[nodiscard]] constexpr _Resource* operator&() &
 	{
 		return std::addressof(const_cast<_Resource&>(_get()));
