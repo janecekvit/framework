@@ -100,7 +100,7 @@ Every public header lives under `include/janecekvit/<area>/<name>.h` and declare
 | --- | --- | --- |
 | `janecekvit/compatibility/` | macros only | `compiler_support.h` |
 | `janecekvit/constraints/` | `janecekvit::constraints` | `constraints.h` |
-| `janecekvit/exception/` | `janecekvit::exception` | `exception.h` |
+| `janecekvit/exception/` | `janecekvit::exception` | `exception.h`, `wide_exception.h` |
 | `janecekvit/extensions/` | `janecekvit::extensions` | `extension_method.h` |
 | `janecekvit/memory/` | `janecekvit::memory` | `cloneable.h`, `not_null_ptr.h`, `recast.h` |
 | `janecekvit/storage/` | `janecekvit::storage` | `heterogeneous_container.h`, `parameter_pack.h`, `resource_wrapper.h` |
@@ -155,6 +155,7 @@ This header file, `janecekvit/exception/exception.h` and provides a custom excep
 
 It extends the standard std::exception to include detailed error messages with `std::source_location` and `std::thread::id` information.
 The `throw_exception` template class simplifies throwing exceptions with formatted messages.
+`wide_exception` lives in `janecekvit/exception/wide_exception.h`; `exception.h` includes it, so one include gives both classes.
 
 - **Custom exception class**: Extends std::exception for more informative error handling.
 - **Formatted error messages**: Supports formatting error messages using std::format and std::vformat. The text is a format string only when arguments follow it; a text without arguments is kept as written, braces included.

@@ -12,6 +12,7 @@ set(FRAMEWORK_HEADERS
     include/janecekvit/compatibility/compiler_support.h
     include/janecekvit/constraints/constraints.h
     include/janecekvit/exception/exception.h
+    include/janecekvit/exception/wide_exception.h
     include/janecekvit/extensions/extension_method.h
     include/janecekvit/memory/cloneable.h
     include/janecekvit/memory/not_null_ptr.h

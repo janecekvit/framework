@@ -1,6 +1,7 @@
 #include "janecekvit/compatibility/compiler_support.h"
 #include "janecekvit/exception/exception.h"
 
+#include <cstdint>
 #include <exception>
 #include <gtest/gtest.h>
 #include <source_location>
@@ -10,6 +11,8 @@
 #include <thread>
 #include <tuple>
 #include <type_traits>
+#include <typeindex>
+#include <typeinfo>
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 #include <format>
@@ -52,178 +55,107 @@ std::wstring wide_text_after_file_name(const exception::exception& thrown)
 	return std::wstring(after_file_name.begin(), after_file_name.end());
 }
 
+struct custom_error : exception::exception
+{
+	using janecekvit::exception::exception::exception;
+};
+
+std::source_location other_place()
+{
+	return std::source_location::current();
+}
+
 class test_exception : public ::testing::Test
 {
 };
 
-TEST_F(test_exception, simple_text_exception)
+TEST_F(test_exception, default_exception_has_location_and_thread_only)
+{
+	const exception::exception thrown;
+
+	const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "");
+	ASSERT_STREQ(thrown.what(), expected.c_str());
+}
+
+TEST_F(test_exception, location_and_thread_default_to_place_of_construction)
+{
+	const auto expected_line = std::source_location::current().line() + 1;
+	const exception::exception thrown("text");
+
+	ASSERT_EQ(thrown.source_location().line(), expected_line);
+	ASSERT_EQ(thrown.thread_id(), std::this_thread::get_id());
+}
+
+TEST_F(test_exception, wide_exception_reports_place_of_its_construction)
+{
+	const auto expected_line = std::source_location::current().line() + 1;
+	const exception::wide_exception thrown(L"text");
+
+	ASSERT_EQ(thrown.source_location().line(), expected_line);
+	ASSERT_EQ(thrown.thread_id(), std::this_thread::get_id());
+}
+
+TEST_F(test_exception, given_location_and_thread_replace_place_of_construction)
 {
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
-	try
-	{
-		throw exception::exception("Ano: {}, Ne: {}.", std::make_tuple(true, false));
-	}
-	catch (const exception::exception& thrown)
-	{
-		const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Ano: true, Ne: false.");
-		ASSERT_STREQ(thrown.what(), expected.c_str());
-	}
-
-	try
-	{
-		throw exception::exception(std::source_location::current(), std::this_thread::get_id(), "Ano: {}, Ne: {}.", true, false);
-	}
-	catch (const exception::exception& thrown)
-	{
-		const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Ano: true, Ne: false.");
-		ASSERT_STREQ(thrown.what(), expected.c_str());
-	}
+	const exception::exception thrown(other_place(), std::thread::id(), "Ano: {}, Ne: {}.", true, false);
 #else
-	try
-	{
-		throw exception::exception("Ano: true, Ne: false.");
-	}
-	catch (const exception::exception& thrown)
-	{
-		const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Ano: true, Ne: false.");
-		ASSERT_STREQ(thrown.what(), expected.c_str());
-	}
-
-	try
-	{
-		throw exception::exception("Ano: true, Ne: false.", std::source_location::current(), std::this_thread::get_id());
-	}
-	catch (const exception::exception& thrown)
-	{
-		const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Ano: true, Ne: false.");
-		ASSERT_STREQ(thrown.what(), expected.c_str());
-	}
+	const exception::exception thrown("Ano: true, Ne: false.", other_place(), std::thread::id());
 #endif
 
-	try
-	{
-		throw exception::exception();
-	}
-	catch (const exception::exception& thrown)
-	{
-		const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "");
-		ASSERT_STREQ(thrown.what(), expected.c_str());
-	}
+	const auto expected = format_location(other_place(), std::thread::id(), "Ano: true, Ne: false.");
+	ASSERT_STREQ(thrown.what(), expected.c_str());
+}
 
+TEST_F(test_exception, wide_exception_takes_given_location_and_thread)
+{
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
-	try
-	{
-		exception::throw_exception("Ano: {}, Ne: {}.", true, false);
-	}
-	catch (const exception::exception& thrown)
-	{
-		const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Ano: true, Ne: false.");
-		ASSERT_STREQ(thrown.what(), expected.c_str());
-	}
+	const exception::wide_exception thrown(other_place(), std::thread::id(), L"Ano: {}, Ne: {}.", true, false);
 #else
+	const exception::wide_exception thrown(L"Ano: true, Ne: false.", other_place(), std::thread::id());
+#endif
+
+	const auto expected = format_location(other_place(), std::thread::id(), "Ano: true, Ne: false.");
+	ASSERT_STREQ(thrown.what(), expected.c_str());
+}
+
+TEST_F(test_exception, throw_exception_with_narrow_format_throws_exception)
+{
+	std::type_index thrown_type = typeid(void);
+
 	try
 	{
 		exception::throw_exception("Ano: true, Ne: false.");
 	}
-	catch (const exception::exception& thrown)
+	catch (const std::exception& thrown)
 	{
-		const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Ano: true, Ne: false.");
-		ASSERT_STREQ(thrown.what(), expected.c_str());
+		thrown_type = typeid(thrown);
 	}
-#endif
 
-	ASSERT_THROW(throw exception::exception(), std::exception);
-
-#if defined(JANECEKVIT_HAS_STD_FORMAT)
-	ASSERT_THROW((exception::throw_exception("Ano: {}, Ne: {}.", true, false)), std::exception);
-#else
-	ASSERT_THROW(exception::throw_exception("Ano: true, Ne: false."), std::exception);
-#endif
+	ASSERT_EQ(thrown_type, std::type_index(typeid(exception::exception)));
 }
 
-TEST_F(test_exception, wide_text_exception)
+TEST_F(test_exception, throw_exception_reports_place_of_call)
 {
-#if defined(JANECEKVIT_HAS_STD_FORMAT)
-	try
-	{
-		throw exception::wide_exception(L"Ano: {}, Ne: {}.", std::make_tuple(true, false));
-	}
-	catch (const exception::exception& thrown)
-	{
-		const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Ano: true, Ne: false.");
-		ASSERT_STREQ(thrown.what(), expected.c_str());
-	}
+	std::uint_least32_t expected_line = 0;
+	std::uint_least32_t thrown_line = 0;
 
 	try
 	{
-		throw exception::wide_exception(std::source_location::current(), std::this_thread::get_id(), L"Ano: {}, Ne: {}.", true, false);
+		expected_line = std::source_location::current().line() + 1;
+		exception::throw_exception("text");
 	}
 	catch (const exception::exception& thrown)
 	{
-		const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Ano: true, Ne: false.");
-		ASSERT_STREQ(thrown.what(), expected.c_str());
-	}
-#else
-	try
-	{
-		throw exception::wide_exception(L"Ano: true, Ne: false.");
-	}
-	catch (const exception::exception& thrown)
-	{
-		const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Ano: true, Ne: false.");
-		ASSERT_STREQ(thrown.what(), expected.c_str());
+		thrown_line = thrown.source_location().line();
 	}
 
-	try
-	{
-		throw exception::wide_exception(L"Ano: true, Ne: false.", std::source_location::current(), std::this_thread::get_id());
-	}
-	catch (const exception::exception& thrown)
-	{
-		const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Ano: true, Ne: false.");
-		ASSERT_STREQ(thrown.what(), expected.c_str());
-	}
-#endif
+	ASSERT_EQ(thrown_line, expected_line);
+}
 
-	try
-	{
-		throw exception::exception();
-	}
-	catch (const exception::exception& thrown)
-	{
-		const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "");
-		ASSERT_STREQ(thrown.what(), expected.c_str());
-	}
-
-#if defined(JANECEKVIT_HAS_STD_FORMAT)
-	try
-	{
-		exception::throw_exception(L"Ano: {}, Ne: {}.", true, false);
-	}
-	catch (const exception::exception& thrown)
-	{
-		const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Ano: true, Ne: false.");
-		ASSERT_STREQ(thrown.what(), expected.c_str());
-	}
-#else
-	try
-	{
-		exception::throw_exception(L"Ano: true, Ne: false.");
-	}
-	catch (const exception::exception& thrown)
-	{
-		const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Ano: true, Ne: false.");
-		ASSERT_STREQ(thrown.what(), expected.c_str());
-	}
-#endif
-
-	ASSERT_THROW(throw exception::exception(), std::exception);
-
-#if defined(JANECEKVIT_HAS_STD_FORMAT)
-	ASSERT_THROW((exception::throw_exception(L"Ano: {}, Ne: {}.", true, false)), std::exception);
-#else
-	ASSERT_THROW(exception::throw_exception(L"Ano: true, Ne: false."), std::exception);
-#endif
+TEST_F(test_exception, throw_exception_with_given_type_throws_that_type)
+{
+	ASSERT_THROW((exception::throw_exception<custom_error, const char*>("text")), custom_error);
 }
 
 TEST_F(test_exception, wide_error_has_location_and_thread_of_what_before_text)
@@ -242,6 +174,46 @@ TEST_F(test_exception, wide_error_keeps_text_locale_cannot_convert)
 }
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
+TEST_F(test_exception, arguments_in_tuple_fill_format)
+{
+	const exception::exception thrown("Ano: {}, Ne: {}.", std::make_tuple(true, false));
+
+	const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Ano: true, Ne: false.");
+	ASSERT_STREQ(thrown.what(), expected.c_str());
+}
+
+TEST_F(test_exception, throw_exception_fills_format_with_arguments)
+{
+	std::string text;
+
+	try
+	{
+		exception::throw_exception("Ano: {}, Ne: {}.", true, false);
+	}
+	catch (const exception::exception& thrown)
+	{
+		text = thrown.what();
+	}
+
+	ASSERT_TRUE(text.ends_with(". Ano: true, Ne: false."));
+}
+
+TEST_F(test_exception, throw_exception_fills_wide_format_with_arguments)
+{
+	std::wstring text;
+
+	try
+	{
+		exception::throw_exception(L"Ano: {}, Ne: {}.", true, false);
+	}
+	catch (const exception::wide_exception& thrown)
+	{
+		text = thrown.wide_error();
+	}
+
+	ASSERT_TRUE(text.ends_with(L". Ano: true, Ne: false."));
+}
+
 TEST_F(test_exception, exception_reports_format_failure_in_what)
 {
 	const exception::exception thrown("{} of {}", std::make_tuple(1));

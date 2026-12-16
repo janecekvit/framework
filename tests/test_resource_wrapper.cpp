@@ -1,170 +1,386 @@
 #include "janecekvit/storage/resource_wrapper.h"
 
-#include <cstdio>
-#include <fstream>
+#include <cstddef>
+#include <exception>
 #include <functional>
 #include <gtest/gtest.h>
-#include <list>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <typeinfo>
+#include <utility>
+#include <vector>
 
 using namespace janecekvit;
-using namespace std::string_literals;
 
 namespace framework_tests
 {
 namespace
 {
+using numbers = std::vector<int>;
+using pointer_deleter = std::function<void(int*&)>;
+using exception_callback = std::function<void(const std::exception&)>;
+using pointer_wrapper = storage::resource_wrapper<int*>;
+using reporting_wrapper = storage::resource_wrapper<int*, pointer_deleter, exception_callback>;
+
+struct record
+{
+	int value = 0;
+};
+
+struct move_only
+{
+	int value = 0;
+
+	explicit move_only(int initial)
+		: value(initial)
+	{
+	}
+
+	move_only(const move_only&) = delete;
+	move_only(move_only&&) = default;
+	move_only& operator=(const move_only&) = delete;
+	move_only& operator=(move_only&&) = default;
+	~move_only() = default;
+};
+
+struct counted
+{
+	int* copies = nullptr;
+	int* moves = nullptr;
+
+	counted(int& copy_counter, int& move_counter)
+		: copies(&copy_counter)
+		, moves(&move_counter)
+	{
+	}
+
+	counted(const counted& other)
+		: copies(other.copies)
+		, moves(other.moves)
+	{
+		++*copies;
+	}
+
+	counted(counted&& other) noexcept
+		: copies(other.copies)
+		, moves(other.moves)
+	{
+		++*moves;
+	}
+
+	counted& operator=(const counted&) = delete;
+	counted& operator=(counted&&) = delete;
+	~counted() = default;
+};
+
+template <class _Resource>
+void leave(_Resource&)
+{
+}
+
+void fail_to_release(int*&)
+{
+	throw std::runtime_error("release failed");
+}
+
+pointer_deleter counting_deleter(int& calls)
+{
+	return [&calls](int*& pointer)
+	{
+		delete pointer;
+		pointer = nullptr;
+		++calls;
+	};
+}
+
 class test_resource_wrapper : public ::testing::Test
 {
 };
 
-TEST_F(test_resource_wrapper, release)
+TEST_F(test_resource_wrapper, destruction_gives_resource_to_deleter_once)
 {
-	int* released_pointer = nullptr;
+	numbers released;
 	{
-		auto wrapper = storage::resource_wrapper<int*>(new int(5), [&](int*& pointer)
+		const storage::resource_wrapper<int> wrapper(5, [&released](int& value)
 			{
-				if (released_pointer == pointer)
-					released_pointer = nullptr;
-
-				delete pointer;
-				pointer = nullptr;
+				released.emplace_back(value);
 			});
 
-		released_pointer = wrapper;
-		ASSERT_NE(nullptr, released_pointer);
-		ASSERT_EQ(*wrapper, 5);
+		ASSERT_TRUE(released.empty());
 	}
 
-	ASSERT_EQ(nullptr, released_pointer);
-}
-
-TEST_F(test_resource_wrapper, user_conversion)
-{
-	auto wrapper = storage::resource_wrapper<int*>(new int(5), [](int*& pointer)
-		{
-			delete pointer;
-			pointer = nullptr;
-		});
-
-	int& reference = *wrapper;
-	int* converted_pointer = wrapper;
-	bool converted_bool = wrapper;
-
-	ASSERT_NE(nullptr, converted_pointer);
-
-	ASSERT_EQ(*converted_pointer, 5);
-	ASSERT_EQ(*wrapper, 5);
-	ASSERT_EQ(reference, 5);
-	ASSERT_TRUE(converted_bool);
-}
-
-TEST_F(test_resource_wrapper, deduction_lvalue)
-{
-	int* pointer = new int(42);
-	auto wrapper = storage::resource_wrapper(pointer, [](int*& resource)
-		{
-			delete resource;
-			resource = nullptr;
-		});
-
-	ASSERT_EQ(*wrapper, 42);
-}
-
-TEST_F(test_resource_wrapper, deduction_const_lvalue)
-{
-	const int value = 100;
-	auto wrapper = storage::resource_wrapper(value, [](int& resource)
-		{
-			resource = 0;
-		});
-
-	ASSERT_EQ(static_cast<int>(wrapper), 100);
-}
-
-TEST_F(test_resource_wrapper, deduction_accepts_capturing_deleter)
-{
-	int released = 0;
-	{
-		auto wrapper = storage::resource_wrapper(new int(5), [&released](int*& pointer)
-			{
-				delete pointer;
-				pointer = nullptr;
-				++released;
-			});
-
-		ASSERT_EQ(*wrapper, 5);
-	}
-
-	ASSERT_EQ(released, 1);
-}
-
-TEST_F(test_resource_wrapper, reset)
-{
-	int* released_pointer = nullptr;
-	{
-		auto wrapper = storage::resource_wrapper<int*>(new int(5), [&](int*& pointer)
-			{
-				if (released_pointer == pointer)
-					released_pointer = nullptr;
-
-				delete pointer;
-				pointer = nullptr;
-			});
-
-		released_pointer = wrapper;
-		ASSERT_NE(nullptr, released_pointer);
-
-		wrapper.reset();
-
-		ASSERT_EQ(nullptr, released_pointer);
-	}
-
-	ASSERT_EQ(nullptr, released_pointer);
+	ASSERT_EQ(released, numbers{ 5 });
 }
 
 TEST_F(test_resource_wrapper, deleter_is_not_called_for_null_resource)
 {
-	int deleter_calls = 0;
+	int calls = 0;
 	{
-		auto wrapper = storage::resource_wrapper<int*>(nullptr, [&deleter_calls](int*&)
+		const pointer_wrapper wrapper(nullptr, counting_deleter(calls));
+	}
+
+	ASSERT_EQ(calls, 0);
+}
+
+TEST_F(test_resource_wrapper, wrapper_made_from_deleter_alone_holds_default_resource)
+{
+	pointer_wrapper wrapper(leave<int*>);
+
+	int* const held = wrapper;
+
+	ASSERT_EQ(held, nullptr);
+}
+
+TEST_F(test_resource_wrapper, rvalue_resource_is_moved_into_wrapper)
+{
+	int copies = 0;
+	int moves = 0;
+
+	const storage::resource_wrapper<counted> wrapper(counted(copies, moves), leave<counted>);
+
+	ASSERT_EQ(copies, 0);
+	ASSERT_EQ(moves, 1);
+}
+
+TEST_F(test_resource_wrapper, lvalue_resource_is_copied_into_wrapper)
+{
+	int copies = 0;
+	int moves = 0;
+	const counted source(copies, moves);
+
+	const storage::resource_wrapper<counted> wrapper(source, leave<counted>);
+
+	ASSERT_EQ(copies, 1);
+	ASSERT_EQ(moves, 0);
+}
+
+TEST_F(test_resource_wrapper, move_only_resource_is_wrapped_and_released)
+{
+	int released = 0;
+	{
+		const storage::resource_wrapper<move_only> wrapper(move_only(77), [&released](move_only& resource)
 			{
-				++deleter_calls;
+				released = resource.value;
 			});
 	}
 
-	ASSERT_EQ(deleter_calls, 0);
+	ASSERT_EQ(released, 77);
 }
 
-TEST_F(test_resource_wrapper, reset_runs_deleter_only_for_held_resource)
+TEST_F(test_resource_wrapper, wrapper_of_move_only_resource_moves_but_does_not_copy)
 {
-	int deleter_calls = 0;
-	{
-		auto wrapper = storage::resource_wrapper<int*>(new int(5), [&deleter_calls](int*& pointer)
-			{
-				delete pointer;
-				pointer = nullptr;
-				++deleter_calls;
-			});
+	using wrapper_type = storage::resource_wrapper<move_only>;
+	const bool copy_constructs = std::is_copy_constructible_v<wrapper_type>;
+	const bool copy_assigns = std::is_copy_assignable_v<wrapper_type>;
+	const bool move_constructs = std::is_move_constructible_v<wrapper_type>;
 
+	ASSERT_FALSE(copy_constructs);
+	ASSERT_FALSE(copy_assigns);
+	ASSERT_TRUE(move_constructs);
+}
+
+TEST_F(test_resource_wrapper, types_are_deduced_from_rvalue_resource_and_deleter)
+{
+	auto deleter = [](int*& pointer)
+	{
+		delete pointer;
+		pointer = nullptr;
+	};
+	using deleter_type = decltype(deleter);
+
+	const auto wrapper = storage::resource_wrapper(new int(5), std::move(deleter));
+
+	const bool deduced = std::is_same_v<decltype(wrapper), const storage::resource_wrapper<int*, deleter_type>>;
+	ASSERT_TRUE(deduced);
+}
+
+TEST_F(test_resource_wrapper, resource_type_is_deduced_from_lvalue)
+{
+	const int value = 100;
+	auto deleter = [](int& resource)
+	{
+		resource = 0;
+	};
+	using deleter_type = decltype(deleter);
+
+	const auto wrapper = storage::resource_wrapper(value, std::move(deleter));
+
+	const bool deduced = std::is_same_v<decltype(wrapper), const storage::resource_wrapper<int, deleter_type>>;
+	ASSERT_TRUE(deduced);
+}
+
+TEST_F(test_resource_wrapper, types_are_deduced_with_exception_callback)
+{
+	auto deleter = [](int& resource)
+	{
+		resource = 0;
+	};
+	auto callback = [](const std::exception&)
+	{
+	};
+	using deleter_type = decltype(deleter);
+	using callback_type = decltype(callback);
+
+	const auto wrapper = storage::resource_wrapper(100, std::move(deleter), std::move(callback));
+
+	const bool deduced = std::is_same_v<decltype(wrapper), const storage::resource_wrapper<int, deleter_type, callback_type>>;
+	ASSERT_TRUE(deduced);
+}
+
+TEST_F(test_resource_wrapper, deduced_wrapper_runs_capturing_deleter)
+{
+	int released = 0;
+	{
+		const auto wrapper = storage::resource_wrapper(5, [&released](int& value)
+			{
+				released = value;
+			});
+	}
+
+	ASSERT_EQ(released, 5);
+}
+
+TEST_F(test_resource_wrapper, wrapper_converts_to_reference_to_resource)
+{
+	storage::resource_wrapper<int> wrapper(5, leave<int>);
+
+	int& resource = wrapper;
+	resource = 7;
+
+	const int& read = std::as_const(wrapper);
+	ASSERT_EQ(read, 7);
+}
+
+TEST_F(test_resource_wrapper, rvalue_wrapper_gives_resource_away)
+{
+	storage::resource_wrapper<numbers> wrapper(numbers{ 1, 2, 3 }, leave<numbers>);
+
+	const numbers taken = std::move(wrapper);
+
+	ASSERT_EQ(taken, (numbers{ 1, 2, 3 }));
+}
+
+TEST_F(test_resource_wrapper, const_wrapper_converts_to_bool_of_its_pointer)
+{
+	int number = 5;
+	const storage::resource_wrapper<int*> filled(&number, leave<int*>);
+	const storage::resource_wrapper<int*> empty(nullptr, leave<int*>);
+
+	ASSERT_TRUE(static_cast<bool>(filled));
+	ASSERT_FALSE(static_cast<bool>(empty));
+}
+
+TEST_F(test_resource_wrapper, address_of_wrapper_is_address_of_resource)
+{
+	storage::resource_wrapper<int> wrapper(5, leave<int>);
+	int& resource = wrapper;
+
+	ASSERT_EQ(&wrapper, std::addressof(resource));
+}
+
+TEST_F(test_resource_wrapper, arrow_reaches_member_of_struct_resource)
+{
+	storage::resource_wrapper<record> wrapper(record{ 5 }, leave<record>);
+
+	wrapper->value = 7;
+
+	ASSERT_EQ(std::as_const(wrapper)->value, 7);
+}
+
+TEST_F(test_resource_wrapper, arrow_reaches_pointee_of_pointer_resource)
+{
+	record target{ 5 };
+	storage::resource_wrapper<record*> wrapper(&target, leave<record*>);
+
+	wrapper->value = 7;
+
+	ASSERT_EQ(target.value, 7);
+	ASSERT_EQ(std::as_const(wrapper)->value, 7);
+}
+
+TEST_F(test_resource_wrapper, arrow_reaches_pointee_of_shared_pointer_resource)
+{
+	const auto target = std::make_shared<record>(record{ 5 });
+	storage::resource_wrapper<std::shared_ptr<record>> wrapper(target, leave<std::shared_ptr<record>>);
+
+	wrapper->value = 7;
+
+	ASSERT_EQ(target->value, 7);
+	ASSERT_EQ(std::as_const(wrapper)->value, 7);
+}
+
+TEST_F(test_resource_wrapper, container_resource_is_iterated_through_wrapper)
+{
+	const storage::resource_wrapper<numbers> wrapper(numbers{ 10, 20, 30 }, leave<numbers>);
+
+	ASSERT_EQ(numbers(wrapper.begin(), wrapper.end()), (numbers{ 10, 20, 30 }));
+	ASSERT_EQ(wrapper.size(), size_t{ 3 });
+}
+
+TEST_F(test_resource_wrapper, retrieve_gives_resource_to_accessor)
+{
+	const storage::resource_wrapper<numbers> wrapper(numbers{ 1, 2 }, leave<numbers>);
+	numbers seen;
+
+	wrapper.retrieve([&seen](const numbers& values)
+		{
+			seen = values;
+		});
+
+	ASSERT_EQ(seen, (numbers{ 1, 2 }));
+}
+
+TEST_F(test_resource_wrapper, update_changes_resource_in_place)
+{
+	storage::resource_wrapper<numbers> wrapper(numbers{ 1, 2 }, leave<numbers>);
+
+	wrapper.update([](numbers& values)
+		{
+			values.emplace_back(3);
+		});
+
+	ASSERT_EQ(numbers(wrapper.begin(), wrapper.end()), (numbers{ 1, 2, 3 }));
+}
+
+TEST_F(test_resource_wrapper, reset_releases_resource_at_once)
+{
+	int calls = 0;
+	pointer_wrapper wrapper(new int(5), counting_deleter(calls));
+
+	wrapper.reset();
+
+	ASSERT_EQ(calls, 1);
+}
+
+TEST_F(test_resource_wrapper, reset_leaves_null_resource)
+{
+	int calls = 0;
+	pointer_wrapper wrapper(new int(5), counting_deleter(calls));
+
+	wrapper.reset();
+
+	int* const held = wrapper;
+	ASSERT_EQ(held, nullptr);
+}
+
+TEST_F(test_resource_wrapper, resource_released_by_reset_is_not_released_again)
+{
+	int calls = 0;
+	{
+		pointer_wrapper wrapper(new int(5), counting_deleter(calls));
 		wrapper.reset();
 	}
 
-	ASSERT_EQ(deleter_calls, 1);
+	ASSERT_EQ(calls, 1);
 }
 
 TEST_F(test_resource_wrapper, resource_filled_after_reset_is_released)
 {
-	int deleter_calls = 0;
+	int calls = 0;
 	{
-		auto wrapper = storage::resource_wrapper<int*>(new int(5), [&deleter_calls](int*& pointer)
-			{
-				delete pointer;
-				pointer = nullptr;
-				++deleter_calls;
-			});
-
+		pointer_wrapper wrapper(new int(5), counting_deleter(calls));
 		wrapper.reset();
 		wrapper.update([](int*& pointer)
 			{
@@ -172,358 +388,217 @@ TEST_F(test_resource_wrapper, resource_filled_after_reset_is_released)
 			});
 	}
 
-	ASSERT_EQ(deleter_calls, 2);
+	ASSERT_EQ(calls, 2);
 }
 
-TEST_F(test_resource_wrapper, retrieve)
+TEST_F(test_resource_wrapper, assigning_rvalue_resource_releases_previous_one)
 {
-	auto wrapper = storage::resource_wrapper<std::list<int>>(std::list<int>{ 1, 2 }, [](std::list<int>& list)
-		{
-			list.clear();
-		});
+	int calls = 0;
+	pointer_wrapper wrapper(new int(5), counting_deleter(calls));
 
-	ASSERT_EQ(size_t{ 2 }, wrapper->size());
+	wrapper = new int(10);
 
-	bool retrieve_called = false;
-	wrapper.retrieve([&](auto&&)
-		{
-			ASSERT_EQ(size_t{ 2 }, wrapper->size());
-			retrieve_called = true;
-		});
-
-	ASSERT_TRUE(retrieve_called);
+	ASSERT_EQ(calls, 1);
+	ASSERT_EQ(*wrapper, 10);
 }
 
-TEST_F(test_resource_wrapper, update)
+TEST_F(test_resource_wrapper, assigning_lvalue_resource_releases_previous_one)
 {
-	auto wrapper = storage::resource_wrapper<std::list<int>>(std::list<int>{ 1, 2 }, [](std::list<int>& list)
-		{
-			list.clear();
-		});
+	int calls = 0;
+	int* const next = new int(10);
+	pointer_wrapper wrapper(new int(5), counting_deleter(calls));
 
-	ASSERT_EQ(size_t{ 2 }, wrapper->size());
+	wrapper = next;
 
-	wrapper.update([](auto&& list)
-		{
-			list.emplace_back(3);
-		});
-
-	ASSERT_EQ(size_t{ 3 }, wrapper->size());
+	ASSERT_EQ(calls, 1);
+	ASSERT_EQ(*wrapper, 10);
 }
 
-TEST_F(test_resource_wrapper, containers)
+TEST_F(test_resource_wrapper, copy_shares_resource_and_last_owner_releases_it)
 {
-	auto list = std::list<int>{ 10, 20, 30 };
-	auto wrapper = storage::resource_wrapper<std::list<int>>(std::move(list), [](std::list<int>& resource)
-		{
-			resource.clear();
-		});
-
-	ASSERT_EQ(size_t{ 3 }, wrapper->size());
-
-	auto first = wrapper.begin();
-	auto last = --wrapper.end();
-
-	ASSERT_EQ(10, *first);
-	ASSERT_EQ(30, *last);
-
-	ASSERT_EQ(size_t{ 3 }, wrapper->size());
-}
-
-TEST_F(test_resource_wrapper, reassignment)
-{
-	int deleter_calls = 0;
+	int calls = 0;
 	{
-		auto wrapper = storage::resource_wrapper<int*>(new int(5), [&deleter_calls](int*& pointer)
-			{
-				delete pointer;
-				pointer = nullptr;
-				deleter_calls++;
-			});
+		const pointer_wrapper original(new int(5), counting_deleter(calls));
+		{
+			const pointer_wrapper copy(original);
+		}
 
-		ASSERT_EQ(5, *wrapper);
-
-		wrapper = new int(10);
-		ASSERT_EQ(10, *wrapper);
-		ASSERT_EQ(1, deleter_calls);
+		ASSERT_EQ(calls, 0);
 	}
 
-	ASSERT_EQ(2, deleter_calls);
+	ASSERT_EQ(calls, 1);
 }
 
-TEST_F(test_resource_wrapper, move_reassignment_with_copy_destruction)
+TEST_F(test_resource_wrapper, copy_assignment_releases_previous_resource_and_shares_new_one)
 {
-	int deleter_calls = 0;
-	auto deleter = [&deleter_calls](int*& pointer)
+	int calls = 0;
 	{
-		delete pointer;
-		pointer = nullptr;
-		deleter_calls++;
-	};
+		pointer_wrapper target(new int(5), counting_deleter(calls));
+		const pointer_wrapper source(new int(15), counting_deleter(calls));
 
-	{
-		auto first_wrapper = storage::resource_wrapper<int*>(new int(5), deleter);
+		target = source;
 
-		int* result = first_wrapper;
-		ASSERT_EQ(*result, 5);
-		ASSERT_EQ(*first_wrapper, 5);
-		ASSERT_EQ(deleter_calls, 0);
-
-		first_wrapper = storage::resource_wrapper<int*>(new int(10), deleter);
-
-		ASSERT_EQ(*first_wrapper, 10);
-		ASSERT_EQ(deleter_calls, 1);
-
-		auto second_wrapper = storage::resource_wrapper<int*>(new int(15), deleter);
-
-		first_wrapper = second_wrapper;
-		ASSERT_EQ(*first_wrapper, 15);
-		ASSERT_EQ(deleter_calls, 2);
+		ASSERT_EQ(calls, 1);
+		ASSERT_EQ(*target, 15);
 	}
-	ASSERT_EQ(deleter_calls, 3);
+
+	ASSERT_EQ(calls, 2);
 }
 
-TEST_F(test_resource_wrapper, deleter_exception)
+TEST_F(test_resource_wrapper, moved_wrapper_takes_resource_without_releasing_it)
 {
-	auto wrapper = storage::resource_wrapper(new int(5), [](int*& pointer)
-		{
-			delete pointer;
-			pointer = nullptr;
-			throw std::runtime_error("Deleter exception");
-		});
+	int calls = 0;
+	{
+		pointer_wrapper source(new int(5), counting_deleter(calls));
+		const pointer_wrapper target(std::move(source));
 
-	ASSERT_EQ(*wrapper, 5);
+		ASSERT_EQ(calls, 0);
+	}
+
+	ASSERT_EQ(calls, 1);
+}
+
+TEST_F(test_resource_wrapper, move_assignment_releases_previous_resource_and_takes_new_one)
+{
+	int calls = 0;
+	{
+		pointer_wrapper target(new int(5), counting_deleter(calls));
+
+		target = pointer_wrapper(new int(10), counting_deleter(calls));
+
+		ASSERT_EQ(calls, 1);
+		ASSERT_EQ(*target, 10);
+	}
+
+	ASSERT_EQ(calls, 2);
+}
+
+TEST_F(test_resource_wrapper, reset_swallows_exception_of_deleter)
+{
+	int number = 5;
+	pointer_wrapper wrapper(&number, fail_to_release);
+
 	ASSERT_NO_THROW(wrapper.reset());
 }
 
-TEST_F(test_resource_wrapper, deleter_exception_callback)
+TEST_F(test_resource_wrapper, reset_swallows_exception_not_derived_from_std_exception)
 {
-	std::string received_message;
-	auto wrapper = storage::resource_wrapper(
-		new int(5), [](int*& pointer)
+	int number = 5;
+	pointer_wrapper wrapper(&number, [](int*&)
 		{
-			delete pointer;
-			pointer = nullptr;
-			throw std::runtime_error("Deleter exception");
-		},
-		[&received_message](const std::exception& ex)
-		{
-			received_message = ex.what();
-		});
-
-	ASSERT_EQ(*wrapper, 5);
-	ASSERT_EQ(""s, received_message);
-	wrapper.reset();
-	ASSERT_EQ("Deleter exception"s, received_message);
-}
-
-TEST_F(test_resource_wrapper, deleter_exception_callback_lvalue)
-{
-	int* pointer = new int(50);
-	bool exception_handled = false;
-
-	{
-		auto wrapper = storage::resource_wrapper(
-			pointer,
-			[](int*& resource)
-			{
-				delete resource;
-				resource = nullptr;
-				throw std::runtime_error("Test exception");
-			},
-			[&exception_handled](const std::exception&)
-			{
-				exception_handled = true;
-			});
-
-		ASSERT_EQ(*wrapper, 50);
-		wrapper.reset();
-	}
-
-	ASSERT_TRUE(exception_handled);
-}
-
-TEST_F(test_resource_wrapper, move_keeps_exception_callback)
-{
-	int callback_calls = 0;
-	{
-		auto source = storage::resource_wrapper<int*, std::function<void(int*&)>, std::function<void(const std::exception&)>>(
-			new int(5),
-			[](int*& pointer)
-			{
-				delete pointer;
-				pointer = nullptr;
-				throw std::runtime_error("Deleter exception");
-			},
-			[&callback_calls](const std::exception&)
-			{
-				callback_calls++;
-			});
-
-		auto target = std::move(source);
-		target.reset();
-		ASSERT_EQ(1, callback_calls);
-	}
-
-	ASSERT_EQ(1, callback_calls);
-}
-
-TEST_F(test_resource_wrapper, deleter_non_std_exception)
-{
-	auto wrapper = storage::resource_wrapper<int*>(new int(5), [](int*& pointer)
-		{
-			delete pointer;
-			pointer = nullptr;
 			throw 1;
 		});
 
+	ASSERT_NO_THROW(wrapper.reset());
+}
+
+TEST_F(test_resource_wrapper, exception_of_deleter_goes_to_callback)
+{
+	int number = 5;
+	std::string reported;
+	reporting_wrapper wrapper(&number, fail_to_release, [&reported](const std::exception& failure)
+		{
+			reported = failure.what();
+		});
+
 	wrapper.reset();
-	int* value = wrapper;
-	ASSERT_EQ(nullptr, value);
+
+	ASSERT_EQ(reported, "release failed");
 }
 
-TEST_F(test_resource_wrapper, simple_struct)
+TEST_F(test_resource_wrapper, exception_of_deleter_at_destruction_goes_to_callback_of_wrapper_made_from_lvalue)
 {
-	struct simple_struct
+	int number = 5;
+	int* const resource = &number;
+	std::string reported;
 	{
-		int* value = nullptr;
-	};
-
-	int* released_value = new int(5);
-	simple_struct resource = { released_value };
-
-	{
-		auto wrapper = storage::resource_wrapper<simple_struct>(resource, [&released_value](simple_struct& wrapped)
+		const reporting_wrapper wrapper(resource, fail_to_release, [&reported](const std::exception& failure)
 			{
-				if (released_value == wrapped.value)
-					released_value = nullptr;
-				delete wrapped.value;
-				wrapped.value = nullptr;
+				reported = failure.what();
 			});
-		ASSERT_NE(nullptr, released_value);
-		ASSERT_EQ(*(wrapper->value), 5);
 	}
 
-	ASSERT_EQ(nullptr, released_value);
+	ASSERT_EQ(reported, "release failed");
 }
 
-TEST_F(test_resource_wrapper, non_copyable_resource)
+TEST_F(test_resource_wrapper, moved_wrapper_keeps_exception_callback_for_next_resource)
 {
-	struct non_copyable
+	int first = 5;
+	int second = 7;
+	int reports = 0;
 	{
-		int value = 0;
-
-		explicit non_copyable(int initial)
-			: value(initial)
-		{
-		}
-
-		non_copyable(const non_copyable&) = delete;
-		non_copyable(non_copyable&&) = default;
-		non_copyable& operator=(const non_copyable&) = delete;
-		non_copyable& operator=(non_copyable&&) = default;
-		~non_copyable() = default;
-	};
-
-	bool deleter_called = false;
-	{
-		auto wrapper = storage::resource_wrapper<non_copyable>(
-			non_copyable{ 77 },
-			[&deleter_called](non_copyable& resource)
+		reporting_wrapper source(&first, fail_to_release, [&reports](const std::exception&)
 			{
-				deleter_called = true;
-				resource.value = 0;
+				++reports;
 			});
+		reporting_wrapper target(std::move(source));
 
-		ASSERT_EQ(wrapper->value, 77);
+		target = &second;
+
+		ASSERT_EQ(reports, 1);
 	}
-	ASSERT_TRUE(deleter_called);
+
+	ASSERT_EQ(reports, 2);
 }
 
-TEST_F(test_resource_wrapper, perfect_forwarding_preservation)
+TEST_F(test_resource_wrapper, reset_without_deleter_throws_deleter_missing_exception)
 {
-	struct copy_move_counter
-	{
-		int* copy_count = nullptr;
-		int* move_count = nullptr;
+	pointer_wrapper wrapper(nullptr, pointer_deleter{});
 
-		copy_move_counter(int* copy_counter, int* move_counter)
-			: copy_count(copy_counter)
-			, move_count(move_counter)
-		{
-		}
-
-		copy_move_counter(const copy_move_counter& other)
-			: copy_count(other.copy_count)
-			, move_count(other.move_count)
-		{
-			(*copy_count)++;
-		}
-
-		copy_move_counter(copy_move_counter&& other) noexcept
-			: copy_count(other.copy_count)
-			, move_count(other.move_count)
-		{
-			(*move_count)++;
-		}
-
-		copy_move_counter& operator=(const copy_move_counter&) = delete;
-		copy_move_counter& operator=(copy_move_counter&&) = delete;
-		~copy_move_counter() = default;
-	};
-
-	int copies = 0;
-	int moves = 0;
-
-	{
-		auto moved_wrapper = storage::resource_wrapper<copy_move_counter>(
-			copy_move_counter{ &copies, &moves },
-			[](copy_move_counter&)
-			{
-			});
-
-		ASSERT_EQ(copies, 0);
-		ASSERT_GE(moves, 1);
-	}
-
-	copies = 0;
-	moves = 0;
-
-	{
-		copy_move_counter source{ &copies, &moves };
-		auto copied_wrapper = storage::resource_wrapper<copy_move_counter>(
-			source,
-			[](copy_move_counter&)
-			{
-			});
-
-		ASSERT_GE(copies, 1);
-	}
+	ASSERT_THROW(wrapper.reset(), pointer_wrapper::deleter_missing_exception);
 }
 
-TEST_F(test_resource_wrapper, file_handle)
+TEST_F(test_resource_wrapper, assigning_rvalue_resource_without_deleter_throws_deleter_missing_exception)
 {
-	const char* file_name = "test_wrapper_file.txt";
-	bool file_was_closed = false;
+	int number = 5;
+	pointer_wrapper wrapper(nullptr, pointer_deleter{});
 
+	ASSERT_THROW(wrapper = &number, pointer_wrapper::deleter_missing_exception);
+}
+
+TEST_F(test_resource_wrapper, assigning_lvalue_resource_without_deleter_throws_deleter_missing_exception)
+{
+	int number = 5;
+	int* const resource = &number;
+	pointer_wrapper wrapper(nullptr, pointer_deleter{});
+
+	ASSERT_THROW(wrapper = resource, pointer_wrapper::deleter_missing_exception);
+}
+
+TEST_F(test_resource_wrapper, deleter_missing_exception_names_type_of_deleter)
+{
+	pointer_wrapper wrapper(nullptr, pointer_deleter{});
+	std::string message;
+
+	try
 	{
-		auto wrapper = storage::resource_wrapper<std::ofstream>(
-			std::ofstream(file_name),
-			[&file_was_closed](std::ofstream& file)
-			{
-				if (file.is_open())
-				{
-					file.close();
-					file_was_closed = true;
-				}
-			});
-
-		ASSERT_TRUE(wrapper->is_open());
-		wrapper->write("Test data\n", 10);
+		wrapper.reset();
+	}
+	catch (const pointer_wrapper::deleter_missing_exception& missing)
+	{
+		message = missing.what();
 	}
 
-	ASSERT_TRUE(file_was_closed);
-	std::remove(file_name);
+	ASSERT_NE(message.find(typeid(pointer_deleter).name()), std::string::npos);
+}
+
+TEST_F(test_resource_wrapper, destruction_without_deleter_reports_only_missing_deleter_to_callback)
+{
+	int number = 5;
+	int missing_deleter_reports = 0;
+	int other_reports = 0;
+	{
+		const reporting_wrapper wrapper(&number, pointer_deleter{}, [&](const std::exception& failure)
+			{
+				if (dynamic_cast<const reporting_wrapper::deleter_missing_exception*>(&failure) != nullptr)
+					++missing_deleter_reports;
+				else
+					++other_reports;
+			});
+	}
+
+	ASSERT_EQ(missing_deleter_reports, 1);
+	ASSERT_EQ(other_reports, 0);
 }
 
 } // namespace
