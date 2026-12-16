@@ -1133,9 +1133,10 @@ t.join();
 #### Async
 This header file, `janecekvit/thread/async.h` provides coroutine tasks in the style of `async` and `await`. A function that returns `async::task<T>` reads from top to bottom: `co_await` suspends it without blocking a thread and `co_return` hands the result to whoever awaits it.
 
-- **`task<T>`**: Lazy and move-only. Calling the function only creates the task; it starts to run when it is awaited with `co_await` or passed to `sync_wait`, `start` or `when_all`. An exception that leaves the task is rethrown where the task is awaited.
+- **`task<T>`**: Lazy and move-only. Calling the function only creates the task; it starts to run when it is awaited with `co_await` or passed to `sync_wait`, `start`, `spawn` or `when_all`. An exception that leaves the task is rethrown where the task is awaited.
 - **`sync_wait(task)`**: Runs the task and blocks the calling thread until it finishes. It is the way out of coroutines into ordinary code, such as `main` or a test.
 - **`start(task)`**: Starts the task on the calling thread, which runs it up to its first suspension, and returns a `std::future` of the result. The destructor of that future does not wait, so a task whose future is discarded keeps running on its own.
+- **`spawn(task)`**: Starts the task the same way and returns a `spawned_task<T>` to `co_await` later, the way a C# `Task` runs from the call and is awaited afterwards. Awaiting it does not block a thread: the coroutine is suspended and continues on the thread where the task finishes, or at once when the task has already finished. A `spawned_task` is move-only and awaited once; when it is discarded, the task keeps running on its own.
 - **`when_all(tasks...)`** and **`when_all(std::vector<task<T>>)`**: Start every task and finish when all of them have finished. The results come back in the order of the arguments, as a `std::tuple` (`std::monostate` for a `task<>`) or as a `std::vector`; a vector of `task<>` gives a `task<>`. The first exception in that order is rethrown once the remaining tasks have finished.
 - **`run_on(pool, function)`** and **`co_await pool.schedule()`**: Move the work to a `sync_thread_pool`. A task runs on the thread that started it until it awaits something that changes the thread, and then continues on the thread that finished the awaited operation.
 - **Cancellation**: A task takes a `std::stop_token` parameter, the way a C# method takes a `CancellationToken`, and the caller keeps the `std::stop_source`. `throw_if_stop_requested(token)` throws `async::operation_canceled`, which reaches the awaiting code like any other exception. `run_on(pool, function, token)` does not call the function when the stop was requested before a thread of the pool took it. `co_await pool.schedule()` throws `operation_canceled` as well when `pool.clear()` drops the coroutine from the queue; the coroutine then continues on the thread that called `clear()`.
@@ -1147,7 +1148,8 @@ This header file, `janecekvit/thread/async.h` provides coroutine tasks in the st
 | `Task.Run(fn)` | `async::run_on(pool, fn)` or `co_await pool.schedule()` |
 | `task.GetAwaiter().GetResult()` | `async::sync_wait(std::move(task))` |
 | `Task.WhenAll(a, b)` | `co_await async::when_all(a(), b())` |
-| a `Task` that is already running | `async::start(std::move(task))` |
+| `var t = F(); ... await t;` | `auto t = async::spawn(f()); ... co_await std::move(t);` |
+| a `Task` that is already running, in code that is not a coroutine | `async::start(std::move(task))` |
 | `CancellationTokenSource`, `CancellationToken` | `std::stop_source`, `std::stop_token` |
 | `token.ThrowIfCancellationRequested()` | `async::throw_if_stop_requested(token)` |
 | `OperationCanceledException` | `async::operation_canceled` |
@@ -1175,6 +1177,16 @@ async::task<int> sum_of_squares(sync_thread_pool& pool)
 sync_thread_pool pool(4);
 int result = async::sync_wait(sum_of_squares(pool));
 std::cout << "Task result: " << result << std::endl; // 25
+```
+\
+Start now and await later with `spawn`
+```cpp
+async::task<int> sum_with_local_work(sync_thread_pool& pool)
+{
+	auto running = async::spawn(square(pool, 3)); // runs on the pool from now on
+	const int local = 4 * 4; // meanwhile on this thread
+	co_return co_await std::move(running) + local; // waits only for what is left
+}
 ```
 \
 Cancellation with `std::stop_token`

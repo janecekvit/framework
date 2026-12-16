@@ -127,6 +127,29 @@ async::task<std::thread::id> thread_after(manual_event& event)
 	co_return std::this_thread::get_id();
 }
 
+async::task<int> spawned_value_plus_one(async::task<int> inner)
+{
+	auto running = async::spawn(std::move(inner));
+	co_return co_await std::move(running) + 1;
+}
+
+async::task<int> boxed_value_of_spawned(int value)
+{
+	auto boxed = co_await async::spawn(make_boxed(value));
+	co_return *boxed;
+}
+
+async::task<> await_spawned(async::task<> inner)
+{
+	co_await async::spawn(std::move(inner));
+}
+
+async::task<std::thread::id> thread_after_spawned(manual_event& event)
+{
+	static_cast<void>(co_await async::spawn(value_after(event, 1)));
+	co_return std::this_thread::get_id();
+}
+
 #if defined(JANECEKVIT_HAS_JTHREAD)
 
 constexpr std::chrono::seconds wait_timeout{ 10 };
@@ -176,6 +199,16 @@ async::task<bool> meet_on_pool(sync_thread_pool& pool, rendezvous& meeting)
 {
 	co_await pool.schedule();
 	co_return meeting.arrive_and_wait();
+}
+
+async::task<bool> meet_twice_on_pool_through_spawn(sync_thread_pool& pool, rendezvous& meeting)
+{
+	auto first = async::spawn(meet_on_pool(pool, meeting));
+	auto second = async::spawn(meet_on_pool(pool, meeting));
+	const bool first_met = co_await std::move(first);
+	const bool second_met = co_await std::move(second);
+	const bool both_met = first_met && second_met;
+	co_return both_met;
 }
 
 async::task<std::thread::id> thread_of_cancellation_after_schedule(sync_thread_pool& pool)
@@ -313,6 +346,92 @@ TEST_F(test_async, task_finishes_after_its_future_is_discarded)
 
 	event.resume();
 	ASSERT_TRUE(finished);
+}
+
+TEST_F(test_async, spawn_runs_task_up_to_its_first_suspension)
+{
+	manual_event event;
+	int steps = 0;
+	auto running = async::spawn(count_steps(event, steps));
+	ASSERT_EQ(steps, 1);
+
+	event.resume();
+	ASSERT_EQ(steps, 2);
+}
+
+TEST_F(test_async, await_on_spawned_task_that_has_finished_gives_its_result)
+{
+	auto result = async::start(spawned_value_plus_one(return_value(4)));
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(result.get(), 5);
+}
+
+TEST_F(test_async, await_on_running_spawned_task_continues_when_it_finishes)
+{
+	manual_event event;
+	auto result = async::start(spawned_value_plus_one(value_after(event, 4)));
+	ASSERT_TRUE(event.is_awaited());
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::timeout);
+
+	event.resume();
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(result.get(), 5);
+}
+
+TEST_F(test_async, await_on_spawned_task_rethrows_its_exception)
+{
+	auto result = async::start(spawned_value_plus_one(value_or_throw(1, true)));
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_THROW(static_cast<void>(result.get()), std::runtime_error);
+}
+
+TEST_F(test_async, await_on_spawned_task_returns_move_only_result)
+{
+	auto result = async::start(boxed_value_of_spawned(7));
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(result.get(), 7);
+}
+
+TEST_F(test_async, await_on_spawned_task_without_result_waits_until_it_finishes)
+{
+	manual_event event;
+	bool flag = false;
+	auto finished = async::start(await_spawned(set_flag_after(event, flag)));
+	ASSERT_TRUE(event.is_awaited());
+	ASSERT_EQ(finished.wait_for(no_wait), std::future_status::timeout);
+
+	event.resume();
+	ASSERT_TRUE(flag);
+	ASSERT_EQ(finished.wait_for(no_wait), std::future_status::ready);
+}
+
+TEST_F(test_async, discarded_spawned_task_finishes_on_its_own)
+{
+	manual_event event;
+	bool finished = false;
+	std::ignore = async::spawn(set_flag_after(event, finished));
+	ASSERT_TRUE(event.is_awaited());
+
+	event.resume();
+	ASSERT_TRUE(finished);
+}
+
+TEST_F(test_async, coroutine_awaiting_spawned_task_continues_on_thread_that_finished_it)
+{
+	manual_event event;
+	auto resumed_on = async::start(thread_after_spawned(event));
+	ASSERT_TRUE(event.is_awaited());
+
+	std::thread::id completing_thread;
+	std::thread completer([&event, &completing_thread]()
+		{
+			completing_thread = std::this_thread::get_id();
+			event.resume();
+		});
+	completer.join();
+
+	ASSERT_EQ(resumed_on.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(resumed_on.get(), completing_thread);
 }
 
 TEST_F(test_async, awaiting_coroutine_continues_on_thread_that_completed_operation)
@@ -504,6 +623,15 @@ TEST_F(test_async, when_all_runs_pool_tasks_at_the_same_time)
 	auto results = async::start(async::when_all(meet_on_pool(pool, meeting), meet_on_pool(pool, meeting)));
 	ASSERT_TRUE(finishes(results));
 	ASSERT_EQ(results.get(), std::make_tuple(true, true));
+}
+
+TEST_F(test_async, spawned_tasks_run_at_the_same_time_before_they_are_awaited)
+{
+	rendezvous meeting(2);
+	sync_thread_pool pool(2);
+	auto met = async::start(meet_twice_on_pool_through_spawn(pool, meeting));
+	ASSERT_TRUE(finishes(met));
+	ASSERT_TRUE(met.get());
 }
 
 TEST_F(test_async, throw_if_stop_requested_throws_only_after_stop)

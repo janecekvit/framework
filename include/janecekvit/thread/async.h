@@ -3,8 +3,8 @@ Copyright (c) 2018 Vit Janecek. All rights reserved.
 
 async.h
 Purpose:	header file of coroutine tasks in the style of async and await: a lazy task for co_await and co_return,
-			sync_wait and start to leave the coroutine world, when_all to run tasks together, run_on for a thread pool
-			and cancellation through std::stop_token
+			sync_wait and start to leave the coroutine world, spawn to start a task now and await it later,
+			when_all to run tasks together, run_on for a thread pool and cancellation through std::stop_token
 
 @author:  Vit Janecek
 @mailto:  <mailto:janecekvit@outlook.com>
@@ -135,7 +135,7 @@ private:
 } // namespace details
 
 /// <summary>
-/// Coroutine that hands its result over with co_return. It starts to run when it is awaited with co_await or passed to sync_wait, start or when_all.
+/// Coroutine that hands its result over with co_return. It starts to run when it is awaited with co_await or passed to sync_wait, start, spawn or when_all.
 /// Move-only and awaited once; the awaiting coroutine continues on the thread where the task finished.
 /// </summary>
 template <typename _T>
@@ -261,8 +261,8 @@ struct detached_coroutine
 	};
 };
 
-template <typename _T>
-detached_coroutine complete_promise(task<_T> awaited, std::promise<_T> result)
+template <typename _T, typename _Promise>
+detached_coroutine complete_promise(task<_T> awaited, _Promise result)
 {
 	try
 	{
@@ -315,10 +315,7 @@ class when_all_counter
 
 		std::coroutine_handle<> await_suspend(std::coroutine_handle<>) const noexcept
 		{
-			if (_counter._release())
-				return _counter._awaiting;
-
-			return std::noop_coroutine();
+			return _counter.finish_child();
 		}
 
 		constexpr void await_resume() const noexcept
@@ -353,6 +350,14 @@ public:
 	[[nodiscard]] constexpr child_awaiter child_finished() noexcept
 	{
 		return child_awaiter{ *this };
+	}
+
+	[[nodiscard]] std::coroutine_handle<> finish_child() noexcept
+	{
+		if (_release())
+			return _awaiting;
+
+		return std::noop_coroutine();
 	}
 
 private:
@@ -419,9 +424,113 @@ task<std::vector<when_all_slot<_T>>> when_all_slots(std::vector<task<_T>> awaite
 
 	co_return slots;
 }
+
+template <typename _T>
+struct spawn_state
+{
+	when_all_counter counter{ 1 };
+	when_all_slot<_T> slot;
+};
+
+template <typename _T>
+class spawn_promise
+{
+public:
+	explicit spawn_promise(std::shared_ptr<spawn_state<_T>> state) noexcept
+		: _state(std::move(state))
+	{
+	}
+
+	template <typename... _Value>
+	void set_value(_Value&&... value)
+	{
+		_state->slot.value.emplace(std::forward<_Value>(value)...);
+		_resume_awaiting();
+	}
+
+	void set_exception(std::exception_ptr error)
+	{
+		_state->slot.error = std::move(error);
+		_resume_awaiting();
+	}
+
+private:
+	void _resume_awaiting() const
+	{
+		try
+		{
+			_state->counter.finish_child().resume();
+		}
+		catch (...)
+		{
+		}
+	}
+
+	std::shared_ptr<spawn_state<_T>> _state;
+};
 } // namespace details
 
 using thread::operation_canceled;
+
+/// <summary>
+/// Result of spawn(): a task that is already running. co_await gives its result once it has finished and rethrows an exception that left it.
+/// Move-only and awaited once; when it is discarded, the task keeps running on its own.
+/// </summary>
+template <typename _T = void>
+class [[nodiscard]] spawned_task
+{
+	class awaiter
+	{
+	public:
+		explicit awaiter(std::shared_ptr<details::spawn_state<_T>> state) noexcept
+			: _state(std::move(state))
+		{
+		}
+
+		constexpr bool await_ready() const noexcept
+		{
+			return false;
+		}
+
+		bool await_suspend(std::coroutine_handle<> awaiting) const noexcept
+		{
+			return _state->counter.await_suspend(awaiting);
+		}
+
+		_T await_resume() const
+		{
+			_state->slot.rethrow_error();
+			if constexpr (!std::is_void_v<_T>)
+				return std::move(*_state->slot.value);
+		}
+
+	private:
+		std::shared_ptr<details::spawn_state<_T>> _state;
+	};
+
+public:
+	spawned_task(spawned_task&&) noexcept = default;
+	spawned_task& operator=(spawned_task&&) noexcept = default;
+	spawned_task(const spawned_task&) = delete;
+	spawned_task& operator=(const spawned_task&) = delete;
+	~spawned_task() = default;
+
+	[[nodiscard]] auto operator co_await() && noexcept
+	{
+		return awaiter{ std::move(_state) };
+	}
+
+private:
+	template <typename _Result>
+	friend spawned_task<_Result> spawn(task<_Result> awaited);
+
+	explicit spawned_task(std::shared_ptr<details::spawn_state<_T>> state) noexcept
+		: _state(std::move(state))
+	{
+	}
+
+	std::shared_ptr<details::spawn_state<_T>> _state;
+};
 
 /// <summary>
 /// Starts the task on the calling thread, which runs it up to its first suspension.
@@ -444,6 +553,18 @@ template <typename _T>
 _T sync_wait(task<_T> awaited)
 {
 	return start(std::move(awaited)).get();
+}
+
+/// <summary>
+/// Starts the task on the calling thread, which runs it up to its first suspension, and hands it back to be awaited later.
+/// </summary>
+/// <returns>The running task; a coroutine that awaits it before it has finished continues on the thread where it finishes.</returns>
+template <typename _T>
+[[nodiscard]] spawned_task<_T> spawn(task<_T> awaited)
+{
+	auto state = std::make_shared<details::spawn_state<_T>>();
+	details::complete_promise(std::move(awaited), details::spawn_promise<_T>{ state });
+	return spawned_task<_T>{ std::move(state) };
 }
 
 /// <summary>
