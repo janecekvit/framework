@@ -67,6 +67,11 @@ template <std::invocable _Action>
 	return {};
 }
 
+[[nodiscard]] bool lies_between(std::chrono::system_clock::time_point moment, std::chrono::system_clock::time_point earliest, std::chrono::system_clock::time_point latest)
+{
+	return earliest <= moment && moment <= latest;
+}
+
 template <class _Mutex>
 [[nodiscard]] bool is_free(_Mutex& mutex)
 {
@@ -535,8 +540,7 @@ TEST_F(test_lock_owner, exclusive_details_describe_acquisition)
 	ASSERT_EQ(details->Location.line(), locked_at_line);
 	ASSERT_EQ(details->ThreadId, std::this_thread::get_id());
 	ASSERT_EQ(details->MutexType, std::type_index(typeid(std::shared_mutex)));
-	ASSERT_LE(before, details->AcquiredAt);
-	ASSERT_LE(details->AcquiredAt, after);
+	ASSERT_TRUE(lies_between(details->AcquiredAt, before, after));
 	ASSERT_FALSE(details->ResourceType.has_value());
 }
 
@@ -645,8 +649,7 @@ TEST_F(test_lock_owner, concurrent_details_describe_acquisition)
 	ASSERT_EQ(details.Location.line(), locked_at_line);
 	ASSERT_EQ(details.ThreadId, std::this_thread::get_id());
 	ASSERT_EQ(details.MutexType, std::type_index(typeid(std::shared_mutex)));
-	ASSERT_LE(before, details.AcquiredAt);
-	ASSERT_LE(details.AcquiredAt, after);
+	ASSERT_TRUE(lies_between(details.AcquiredAt, before, after));
 	ASSERT_FALSE(details.ResourceType.has_value());
 }
 
