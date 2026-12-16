@@ -354,9 +354,6 @@ concept format_view = format_string_view<_Fmt> || format_wstring_view<_Fmt>;
 template <class _String>
 concept format_output = std::is_same_v<_String, std::string> || std::is_same_v<_String, std::wstring>;
 
-template <class _String>
-concept format_outout JANECEKVIT_DEPRECATED_CONCEPT("use format_output") = format_output<_String>;
-
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 /// <summary>
 /// True when std::formatter<_Type, _Char> is enabled, cv and reference of _Type ignored; what std::formattable tells from C++23.
