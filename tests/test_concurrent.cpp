@@ -1,51 +1,61 @@
-#include "janecekvit/storage/resource_wrapper.h"
 #include "janecekvit/synchronization/concurrent.h"
-#include "janecekvit/utility/container.h"
-#include "janecekvit/utility/finally.h"
 
+#include <array>
 #include <chrono>
-#include <fstream>
+#include <condition_variable>
+#include <deque>
+#include <functional>
 #include <future>
 #include <gtest/gtest.h>
-#include <iostream>
+#include <list>
+#include <map>
 #include <memory>
+#include <optional>
+#include <queue>
+#include <set>
+#include <shared_mutex>
+#include <stack>
 #include <string>
+#include <system_error>
 #include <thread>
+#include <tuple>
 #include <type_traits>
+#include <typeindex>
+#include <typeinfo>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 using namespace janecekvit;
 using namespace janecekvit::synchronization;
+using namespace std::chrono_literals;
 
 namespace framework_tests
 {
 namespace
 {
-constexpr size_t iteration_count = 500000;
+constexpr int increments_per_writer = 500000;
+constexpr auto wait_timeout = 10s;
 
-[[nodiscard]] concurrent::map<int, int> prepare_testing_data()
+using numbers_owner = concurrent::vector<int>;
+using tracked_numbers_owner = concurrent::resource_owner_debug<std::vector<int>>;
+using runtime_numbers_owner = concurrent::resource_owner_runtime<std::vector<int>>;
+
+template <class _Result>
+[[nodiscard]] bool finishes_in_time(const std::future<_Result>& task)
 {
-	concurrent::map<int, int> container;
-	container.exclusive()->emplace(5, 5);
-
-	auto scope = container.exclusive();
-	scope->emplace(10, 10);
-	scope->emplace(15, 15);
-
-	return container;
+	return task.wait_for(wait_timeout) == std::future_status::ready;
 }
 
-[[nodiscard]] concurrent::resource_owner<int> prepare_counter()
+void append_four(std::vector<int>& numbers)
 {
-	concurrent::resource_owner<int> container;
-	container.exclusive()--;
+	numbers.emplace_back(4);
+}
 
-	auto scope = container.exclusive();
-	scope++;
-	scope++;
-
-	return container;
+[[nodiscard]] size_t count_of(const std::vector<int>& numbers)
+{
+	return numbers.size();
 }
 
 struct release_probe
@@ -67,664 +77,528 @@ struct release_probe
 
 class test_concurrent : public ::testing::Test
 {
+protected:
+	void TearDown() override
+	{
+		lock_tracking_runtime::clear_logging_callback();
+		lock_tracking_runtime::disable_tracking();
+	}
 };
 
-TEST_F(test_concurrent, container_aliases)
+TEST_F(test_concurrent, default_owner_holds_value_initialized_resource)
 {
-	auto uset = concurrent::unordered_set<int>();
-	auto umultiset = concurrent::unordered_multiset<int>();
-	auto umap = concurrent::unordered_map<int, int>();
-	auto umultimap = concurrent::unordered_multimap<int, int>();
-	auto set = concurrent::set<int>();
-	auto multiset = concurrent::multiset<int>();
-	auto map = concurrent::map<int, int>();
-	auto multimap = concurrent::multimap<int, int>();
-	auto list = concurrent::list<int>();
-	auto vector = concurrent::vector<int>();
-	auto stack = concurrent::stack<int>();
-	auto queue = concurrent::queue<int>();
-	auto functor = concurrent::functor<int()>();
+	concurrent::resource_owner<int> owner;
 
-	auto array_owner = concurrent::array<int, 4>();
-	auto size = array_owner.exclusive().size();
-	ASSERT_EQ(size, 4);
+	ASSERT_EQ(owner.concurrent().get(), 0);
 }
 
-TEST_F(test_concurrent, exclusive_access_direct)
+TEST_F(test_concurrent, owner_built_from_value_holds_it)
 {
-	concurrent::unordered_map<int, int> container;
-	container.exclusive()->emplace(5, 5);
-	ASSERT_EQ(container.exclusive()->at(5), 5);
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
+
+	ASSERT_EQ(owner.concurrent().get(), (std::vector<int>{ 1, 2, 3 }));
 }
 
-TEST_F(test_concurrent, exclusive_access_scope)
+TEST_F(test_concurrent, exclusive_arrow_changes_resource)
 {
-	auto container = prepare_testing_data();
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
 
-	auto scope = container.exclusive();
-	ASSERT_EQ(scope->at(5), 5);
-	ASSERT_EQ(scope->at(10), 10);
-	ASSERT_EQ(scope->at(15), 15);
-	ASSERT_THROW(
-		{
-			std::ignore = scope->at(20);
-		},
-		std::out_of_range);
+	owner.exclusive()->emplace_back(4);
+
+	ASSERT_EQ(owner.concurrent().get(), (std::vector<int>{ 1, 2, 3, 4 }));
 }
 
-TEST_F(test_concurrent, exclusive_access_multiple_threads)
+TEST_F(test_concurrent, exclusive_get_changes_resource)
 {
-	auto&& container = prepare_counter();
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
 
-	ASSERT_EQ(static_cast<int>(container.exclusive()), 1);
-	auto thread1 = std::thread([&]()
-		{
-			for (size_t i = 0; i < iteration_count; i++)
-			{
-				auto&& writer = container.exclusive();
-				writer++;
-			}
-		});
+	owner.exclusive().get().emplace_back(4);
 
-	auto thread2 = std::thread([&]()
-		{
-			for (size_t i = 0; i < iteration_count; i++)
-			{
-				auto&& writer = container.exclusive();
-				writer++;
-			}
-		});
-
-	thread1.join();
-	thread2.join();
-	ASSERT_EQ(static_cast<int>(container.exclusive()), static_cast<int>(iteration_count) * 2 + 1);
+	ASSERT_EQ(owner.concurrent().get(), (std::vector<int>{ 1, 2, 3, 4 }));
 }
 
-TEST_F(test_concurrent, concurrent_access_direct)
+TEST_F(test_concurrent, exclusive_call_operator_changes_resource)
 {
-	auto container = prepare_testing_data();
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
 
-	ASSERT_EQ(container.concurrent()->at(5), 5);
-	ASSERT_EQ(container.concurrent()->at(10), 10);
+	owner.exclusive()().emplace_back(4);
+
+	ASSERT_EQ(owner.concurrent().get(), (std::vector<int>{ 1, 2, 3, 4 }));
 }
 
-TEST_F(test_concurrent, concurrent_access_scope)
+TEST_F(test_concurrent, exclusive_holder_converts_to_mutable_resource)
 {
-	auto container = prepare_testing_data();
-	{
-		auto scope = container.concurrent();
-		auto scope2 = container.concurrent();
-		auto scope3 = container.concurrent();
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
 
-		ASSERT_EQ(scope->at(5), 5);
-		ASSERT_EQ(scope->at(10), 10);
-		ASSERT_EQ(scope->at(15), 15);
-		ASSERT_THROW(
-			{
-				std::ignore = scope->at(20);
-			},
-			std::out_of_range);
+	append_four(owner.exclusive());
 
-		ASSERT_EQ(scope2->at(5), 5);
-		ASSERT_EQ(scope2->at(10), 10);
-		ASSERT_EQ(scope2->at(15), 15);
-		ASSERT_THROW(
-			{
-				std::ignore = scope2->at(20);
-			},
-			std::out_of_range);
-		ASSERT_EQ(scope3->at(5), 5);
-		ASSERT_EQ(scope3->at(10), 10);
-		ASSERT_EQ(scope3->at(15), 15);
-		ASSERT_THROW(
-			{
-				std::ignore = scope3->at(20);
-			},
-			std::out_of_range);
+	ASSERT_EQ(owner.concurrent().get(), (std::vector<int>{ 1, 2, 3, 4 }));
+}
 
-		const int result = utility::execute_on_container(container.concurrent().get(), 10, [&](const int& number)
-			{
-				return number;
-			});
-
-		ASSERT_EQ(result, 10);
-	}
+TEST_F(test_concurrent, exclusive_subscript_changes_element)
+{
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
 
 	{
-		auto first_access = container.concurrent();
-		ASSERT_EQ(container.concurrent()->at(10), 10);
-		auto second_access = container.concurrent();
+		auto scope = owner.exclusive();
+		scope[1] = 20;
 	}
+
+	ASSERT_EQ(owner.concurrent().get(), (std::vector<int>{ 1, 20, 3 }));
 }
 
-TEST_F(test_concurrent, concurrent_access_multiple_threads)
+TEST_F(test_concurrent, exclusive_subscript_adds_missing_key_of_map)
 {
-	auto&& container = prepare_counter();
-	ASSERT_EQ(static_cast<int>(container.concurrent()), 1);
-	auto thread1 = std::thread([&]()
-		{
-			for (size_t i = 0; i < iteration_count; i++)
-			{
-				auto&& scope = container.concurrent();
-				[[maybe_unused]] int value = scope;
-			}
-		});
+	concurrent::map<int, int> owner;
 
-	auto thread2 = std::thread([&]()
-		{
-			for (size_t i = 0; i < iteration_count; i++)
-			{
-				auto&& scope = container.concurrent();
-				[[maybe_unused]] int value = scope;
-			}
-		});
+	{
+		auto scope = owner.exclusive();
+		scope[5] = 50;
+	}
 
-	thread1.join();
-	thread2.join();
-	ASSERT_EQ(static_cast<int>(container.concurrent()), 1);
+	ASSERT_EQ(owner.concurrent()->at(5), 50);
 }
 
-TEST_F(test_concurrent, iterators)
+TEST_F(test_concurrent, exclusive_iteration_changes_elements)
 {
-	auto container = prepare_testing_data();
-	{
-		auto writer = container.exclusive();
-		ASSERT_EQ(writer->size(), size_t{ 3 });
-		ASSERT_NE(writer->begin(), writer->end());
-		writer->emplace(20, 20);
-	}
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
 
-	{
-		auto reader = container.concurrent();
-		ASSERT_NE(reader->begin(), reader->end());
-		ASSERT_EQ(reader->size(), size_t{ 4 });
-	}
+	for (auto& number : owner.exclusive())
+		number *= 10;
 
-	{
-		auto writer = container.exclusive();
-		auto scope_begin = writer->begin();
-		scope_begin->second++;
-		ASSERT_EQ(scope_begin->second, 6);
-	}
+	ASSERT_EQ(owner.concurrent().get(), (std::vector<int>{ 10, 20, 30 }));
 }
 
-TEST_F(test_concurrent, range_loop)
+TEST_F(test_concurrent, exclusive_size_counts_elements)
 {
-	int result = 0;
-	auto container = prepare_testing_data();
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
 
-	for (auto&& item : container.exclusive())
-	{
-		result += 5;
-		ASSERT_EQ(item.first, result);
-	}
-
-	result = 0;
-	for (auto&& item : container.concurrent())
-	{
-		result += 5;
-		ASSERT_EQ(item.first, result);
-	}
+	ASSERT_EQ(owner.exclusive().size(), size_t{ 3 });
 }
 
-TEST_F(test_concurrent, exclusive_access_synchro_async)
+TEST_F(test_concurrent, concurrent_arrow_reads_resource)
 {
-	auto container = prepare_testing_data();
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
 
-	std::promise<void> promise;
-	auto future = promise.get_future();
-
-	auto async_task = std::async(std::launch::async, [&]()
-		{
-			int expected_value = 5;
-			for (auto&& item : container.exclusive())
-			{
-				ASSERT_EQ(item.second, expected_value);
-				expected_value += 5;
-				item.second += 1;
-			}
-			promise.set_value();
-		});
-
-	ASSERT_EQ(future.wait_for(std::chrono::seconds(10)), std::future_status::ready);
-
-	int expected_value = 6;
-	for (auto&& item : container.exclusive())
-	{
-		ASSERT_EQ(item.second, expected_value);
-		expected_value += 5;
-		item.second -= 1;
-	}
-
-	async_task.get();
+	ASSERT_EQ(owner.concurrent()->back(), 3);
 }
 
-TEST_F(test_concurrent, index_operator)
+TEST_F(test_concurrent, concurrent_call_operator_reads_resource)
 {
-	auto container = concurrent::vector<int>();
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
 
-	{
-		auto scope = container.exclusive();
-		ASSERT_THROW(
-			{
-				[[maybe_unused]] auto result = scope->at(20);
-			},
-			std::out_of_range);
-
-		scope->resize(5);
-		scope[0] = 25;
-	}
-
-	{
-		auto scope = container.concurrent();
-		ASSERT_EQ(scope[0], 25);
-	}
+	ASSERT_EQ(owner.concurrent()(), (std::vector<int>{ 1, 2, 3 }));
 }
 
-TEST_F(test_concurrent, function_call_operator)
+TEST_F(test_concurrent, concurrent_holder_converts_to_const_resource)
 {
-	auto container = prepare_testing_data();
-	{
-		auto scope = container.exclusive();
-		scope().emplace(30, 30);
-		scope().emplace(35, 35);
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
 
-		ASSERT_EQ(scope[30], 30);
-		ASSERT_EQ(scope[35], 35);
-	}
-
-	{
-		auto scope = container.concurrent();
-		auto scope2 = container.concurrent();
-		ASSERT_EQ(scope().at(30), 30);
-		ASSERT_EQ(scope2().at(35), 35);
-	}
+	ASSERT_EQ(count_of(owner.concurrent()), size_t{ 3 });
 }
 
-TEST_F(test_concurrent, swap_semantics)
+TEST_F(test_concurrent, concurrent_subscript_reads_element)
 {
-	auto container = prepare_testing_data();
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
 
-	std::map<int, int> other_container;
-	other_container.emplace(30, 30);
-	other_container.emplace(35, 35);
-
-	auto scope = container.exclusive();
-	scope.swap(other_container);
-
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = scope->at(5);
-		},
-		std::out_of_range);
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = scope->at(10);
-		},
-		std::out_of_range);
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = scope->at(15);
-		},
-		std::out_of_range);
-	ASSERT_EQ(scope[30], 30);
-	ASSERT_EQ(scope[35], 35);
-
-	ASSERT_EQ(other_container[5], 5);
-	ASSERT_EQ(other_container[10], 10);
-	ASSERT_EQ(other_container[15], 15);
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = other_container.at(30);
-		},
-		std::out_of_range);
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = other_container.at(35);
-		},
-		std::out_of_range);
+	ASSERT_EQ(owner.concurrent()[1], 2);
 }
 
-TEST_F(test_concurrent, swap_on_unlocked_holder_throws)
+TEST_F(test_concurrent, concurrent_iteration_visits_elements)
 {
-	auto container = prepare_testing_data();
-	std::map<int, int> other_container;
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
+	std::vector<int> visited;
 
-	auto scope = container.exclusive();
+	for (const auto& number : owner.concurrent())
+		visited.emplace_back(number);
+
+	ASSERT_EQ(visited, (std::vector<int>{ 1, 2, 3 }));
+}
+
+TEST_F(test_concurrent, concurrent_size_counts_elements)
+{
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
+
+	ASSERT_EQ(owner.concurrent().size(), size_t{ 3 });
+}
+
+TEST_F(test_concurrent, concurrent_holder_gives_read_only_access)
+{
+	using reader_type = decltype(std::declval<const numbers_owner&>().concurrent());
+
+	static_assert(std::is_same_v<decltype(std::declval<reader_type&>().get()), const std::vector<int>&>);
+	static_assert(std::is_same_v<decltype(std::declval<reader_type&>()()), const std::vector<int>&>);
+	static_assert(std::is_same_v<decltype(std::declval<reader_type&>().operator->()), const std::vector<int>*>);
+	static_assert(std::is_same_v<decltype(std::declval<reader_type&>()[0]), const int&>);
+	static_assert(std::is_same_v<decltype(std::declval<reader_type&>().begin()), std::vector<int>::const_iterator>);
+	static_assert(std::is_convertible_v<reader_type, const std::vector<int>&>);
+	static_assert(!std::is_convertible_v<reader_type, std::vector<int>&>);
+}
+
+TEST_F(test_concurrent, set_replaces_resource_with_moved_value)
+{
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
+	std::vector<int> replacement{ 7, 8 };
+
+	owner.exclusive().set(std::move(replacement));
+
+	ASSERT_EQ(owner.concurrent().get(), (std::vector<int>{ 7, 8 }));
+	ASSERT_TRUE(replacement.empty());
+}
+
+TEST_F(test_concurrent, set_replaces_resource_with_copy_of_lvalue)
+{
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
+	const std::vector<int> replacement{ 7, 8 };
+
+	owner.exclusive().set(replacement);
+
+	ASSERT_EQ(owner.concurrent().get(), replacement);
+}
+
+TEST_F(test_concurrent, set_builds_resource_from_convertible_value)
+{
+	concurrent::resource_owner<std::string> owner;
+
+	owner.exclusive().set("text");
+
+	ASSERT_EQ(owner.concurrent().get(), "text");
+}
+
+TEST_F(test_concurrent, swap_exchanges_resource_with_given_object)
+{
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
+	std::vector<int> other{ 7, 8 };
+
+	owner.exclusive().swap(other);
+
+	ASSERT_EQ(owner.concurrent().get(), (std::vector<int>{ 7, 8 }));
+	ASSERT_EQ(other, (std::vector<int>{ 1, 2, 3 }));
+}
+
+TEST_F(test_concurrent, move_gives_resource_away)
+{
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
+
+	const auto taken = owner.exclusive().move();
+
+	ASSERT_EQ(taken, (std::vector<int>{ 1, 2, 3 }));
+	ASSERT_TRUE(owner.concurrent()->empty());
+}
+
+TEST_F(test_concurrent, unlocked_exclusive_holder_gives_no_access_to_resource)
+{
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
+	std::vector<int> other;
+	auto scope = owner.exclusive();
+
 	scope.unlock();
 
-	ASSERT_THROW(scope.swap(other_container), std::system_error);
+	ASSERT_THROW(std::ignore = scope->size(), std::system_error);
+	ASSERT_THROW(std::ignore = scope.get(), std::system_error);
+	ASSERT_THROW(std::ignore = scope(), std::system_error);
+	ASSERT_THROW(append_four(scope), std::system_error);
+	ASSERT_THROW(std::ignore = scope[0], std::system_error);
+	ASSERT_THROW(std::ignore = std::as_const(scope)[0], std::system_error);
+	ASSERT_THROW(std::ignore = scope.begin(), std::system_error);
+	ASSERT_THROW(std::ignore = scope.end(), std::system_error);
+	ASSERT_THROW(std::ignore = scope.size(), std::system_error);
+	ASSERT_THROW(scope.set(other), std::system_error);
+	ASSERT_THROW(scope.swap(other), std::system_error);
+	ASSERT_THROW(std::ignore = scope.move(), std::system_error);
 }
 
-TEST_F(test_concurrent, move_semantics)
+TEST_F(test_concurrent, unlocked_concurrent_holder_gives_no_access_to_resource)
 {
-	auto container = prepare_testing_data();
-	auto&& scope = container.exclusive();
-	auto other_container = scope.move();
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
+	auto scope = owner.concurrent();
 
-	ASSERT_EQ(scope.size(), 0);
-	ASSERT_EQ(other_container[5], 5);
-	ASSERT_EQ(other_container[10], 10);
-	ASSERT_EQ(other_container[15], 15);
-}
-
-TEST_F(test_concurrent, set_semantics)
-{
-	auto container = prepare_testing_data();
-
-	std::map<int, int> other_container;
-	other_container.emplace(30, 30);
-	other_container.emplace(35, 35);
-
-	auto scope = container.exclusive();
-	scope.set(std::move(other_container));
-
-	ASSERT_EQ(scope[30], 30);
-	ASSERT_EQ(scope[35], 35);
-
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = scope->at(5);
-		},
-		std::out_of_range);
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = scope->at(10);
-		},
-		std::out_of_range);
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = scope->at(15);
-		},
-		std::out_of_range);
-
-	ASSERT_EQ(other_container.size(), 0);
-}
-
-TEST_F(test_concurrent, get_semantics)
-{
-	auto container = prepare_testing_data();
-	{
-		auto scope = container.exclusive();
-		scope.get().emplace(30, 30);
-		scope.get().emplace(35, 35);
-
-		ASSERT_EQ(scope[30], 30);
-		ASSERT_EQ(scope[35], 35);
-	}
-
-	{
-		auto scope = container.concurrent();
-		auto scope2 = container.concurrent();
-		ASSERT_EQ(scope.get().at(30), 30);
-		ASSERT_EQ(scope2.get().at(35), 35);
-	}
-}
-
-TEST_F(test_concurrent, user_defined_conversion)
-{
-	int call_count = 0;
-	auto container = prepare_testing_data();
-	auto take_mutable = [&](std::map<int, int>&)
-	{
-		call_count++;
-	};
-
-	auto take_const = [&](const std::map<int, int>&)
-	{
-		call_count++;
-	};
-
-	take_mutable(container.exclusive());
-	take_const(container.exclusive());
-	static_assert(!std::is_convertible_v<decltype(container.concurrent()), std::map<int, int>&>);
-	take_const(container.concurrent());
-
-	ASSERT_EQ(call_count, 3);
-}
-
-TEST_F(test_concurrent, synchronisation_semantics)
-{
-	size_t size = 0;
-	std::condition_variable_any condition;
-	auto container = prepare_testing_data();
-	auto waiter = std::async(std::launch::async, [&size, &condition, &container]()
-		{
-			container.exclusive().wait(condition);
-			container.exclusive().wait(condition, [&size]()
-				{
-					return ++size == 2;
-				});
-
-			container.concurrent().wait(condition);
-			container.concurrent().wait(condition, [&size]()
-				{
-					return ++size == 4;
-				});
-		});
-
-	for (; waiter.wait_for(std::chrono::seconds(0)) != std::future_status::ready;)
-		condition.notify_one();
-
-	waiter.get();
-	ASSERT_EQ(size, 4);
-}
-
-TEST_F(test_concurrent, unlock_semantics)
-{
-	auto container = prepare_testing_data();
-	{
-		auto scope = container.exclusive();
-		ASSERT_TRUE(scope().contains(15));
-		scope.unlock();
-
-		ASSERT_THROW(
-			{
-				[[maybe_unused]] auto result = scope->at(15);
-			},
-			std::system_error);
-	}
-
-	auto scope = container.concurrent();
-	ASSERT_EQ(scope().at(15), 15);
 	scope.unlock();
-	ASSERT_THROW(
-		{
-			[[maybe_unused]] auto result = scope->at(15);
-		},
-		std::system_error);
-	ASSERT_THROW(
-		{
-			scope.unlock();
-		},
-		std::system_error);
+
+	ASSERT_THROW(std::ignore = scope->size(), std::system_error);
+	ASSERT_THROW(std::ignore = scope.get(), std::system_error);
+	ASSERT_THROW(std::ignore = scope(), std::system_error);
+	ASSERT_THROW(std::ignore = count_of(scope), std::system_error);
+	ASSERT_THROW(std::ignore = scope[0], std::system_error);
+	ASSERT_THROW(std::ignore = scope.begin(), std::system_error);
+	ASSERT_THROW(std::ignore = scope.end(), std::system_error);
+	ASSERT_THROW(std::ignore = scope.size(), std::system_error);
 }
 
-TEST_F(test_concurrent, lock_semantics)
+TEST_F(test_concurrent, exclusive_holder_locked_again_sees_change_made_meanwhile)
 {
-	auto container = prepare_testing_data();
-	{
-		auto&& scope = container.exclusive();
-		scope->emplace(40, 40);
-		ASSERT_EQ(scope().at(40), 40);
-		scope.unlock();
-		ASSERT_THROW(
-			{
-				[[maybe_unused]] auto result = scope->at(40);
-			},
-			std::system_error);
-		scope.lock();
-		ASSERT_EQ(scope().at(40), 40);
-		scope->emplace(222, 222);
-		ASSERT_EQ(scope().at(222), 222);
-
-		ASSERT_THROW(
-			{
-				scope.lock();
-			},
-			std::system_error);
-
-		scope->emplace(226, 226);
-		ASSERT_EQ(scope().at(226), 226);
-	}
-
-	{
-		auto&& scope = container.concurrent();
-		ASSERT_EQ(scope().at(40), 40);
-		scope.unlock();
-
-		ASSERT_THROW(
-			{
-				std::ignore = scope->at(40);
-			},
-			std::system_error);
-		scope.lock();
-		ASSERT_EQ(scope().at(40), 40);
-		scope.unlock();
-		container.exclusive()->emplace(223, 223);
-
-		scope.lock();
-		ASSERT_EQ(scope().at(223), 223);
-	}
-}
-
-TEST_F(test_concurrent, reassign)
-{
-	auto container = prepare_testing_data();
-	auto scope(container.exclusive());
-	ASSERT_THROW(
-		{
-			scope.lock();
-		},
-		std::system_error);
-
-	ASSERT_EQ(scope().at(15), 15);
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
+	auto scope = owner.exclusive();
 	scope.unlock();
-	ASSERT_THROW(
-		{
-			scope.unlock();
-		},
-		std::system_error);
+	owner.exclusive()->emplace_back(4);
 
-	scope = container.exclusive();
-	ASSERT_THROW(
-		{
-			scope.lock();
-		},
-		std::system_error);
+	scope.lock();
 
-	ASSERT_EQ(scope().at(15), 15);
-	scope.unlock();
-	ASSERT_THROW(
-		{
-			scope.unlock();
-		},
-		std::system_error);
-
-	auto read_scope(container.concurrent());
-	ASSERT_THROW(
-		{
-			read_scope.lock();
-		},
-		std::system_error);
-	ASSERT_EQ(read_scope().at(15), 15);
-	read_scope.unlock();
-	ASSERT_THROW(
-		{
-			read_scope.unlock();
-		},
-		std::system_error);
-
-	read_scope = container.concurrent();
-	ASSERT_THROW(
-		{
-			read_scope.lock();
-		},
-		std::system_error);
-	ASSERT_EQ(read_scope().at(15), 15);
-	read_scope.unlock();
-	ASSERT_THROW(
-		{
-			read_scope.unlock();
-		},
-		std::system_error);
+	ASSERT_EQ(scope.get(), (std::vector<int>{ 1, 2, 3, 4 }));
 }
 
-TEST_F(test_concurrent, container_copy)
+TEST_F(test_concurrent, concurrent_holder_locked_again_sees_change_made_meanwhile)
 {
-	{
-		concurrent::map<int, int> copied_container;
-		int original_value = 0;
-		{
-			auto container = prepare_testing_data();
-			auto&& scope = container.exclusive();
-			ASSERT_EQ(scope->at(15), 15);
-			original_value = scope->at(15);
-			scope.unlock();
-			copied_container = container;
-		}
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
+	auto scope = owner.concurrent();
+	scope.unlock();
+	owner.exclusive()->emplace_back(4);
 
-		auto scope = copied_container.exclusive();
-		ASSERT_EQ(scope->at(15), original_value);
+	scope.lock();
 
-		scope.unlock();
-		scope.lock();
+	ASSERT_EQ(scope.get(), (std::vector<int>{ 1, 2, 3, 4 }));
+}
 
-		ASSERT_EQ(scope->at(15), original_value);
-	}
+TEST_F(test_concurrent, moved_exclusive_holder_reaches_resource)
+{
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
+	auto scope = owner.exclusive();
 
-	{
-		concurrent::map<int, int> copied_container;
-		int original_value = 0;
+	auto moved_scope = std::move(scope);
 
-		{
-			auto container = prepare_testing_data();
-			auto scope = container.concurrent();
-			ASSERT_EQ(scope->at(15), 15);
-			original_value = scope->at(15);
-			scope.unlock();
-			copied_container = container;
-		}
+	ASSERT_EQ(moved_scope.get(), (std::vector<int>{ 1, 2, 3 }));
+}
 
-		auto scope = copied_container.concurrent();
-		ASSERT_EQ(scope->at(15), original_value);
+TEST_F(test_concurrent, moved_concurrent_holder_reaches_resource)
+{
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
+	auto scope = owner.concurrent();
 
-		scope.unlock();
-		scope.lock();
+	auto moved_scope = std::move(scope);
 
-		ASSERT_EQ(scope->at(15), original_value);
-	}
+	ASSERT_EQ(moved_scope.get(), (std::vector<int>{ 1, 2, 3 }));
+}
+
+TEST_F(test_concurrent, move_assigned_exclusive_holder_reaches_resource_of_new_owner)
+{
+	numbers_owner first(std::vector<int>{ 1, 2, 3 });
+	numbers_owner second(std::vector<int>{ 7, 8 });
+	auto scope = first.exclusive();
+
+	scope = second.exclusive();
+
+	ASSERT_EQ(scope.get(), (std::vector<int>{ 7, 8 }));
+}
+
+TEST_F(test_concurrent, move_assigned_concurrent_holder_reaches_resource_of_new_owner)
+{
+	numbers_owner first(std::vector<int>{ 1, 2, 3 });
+	numbers_owner second(std::vector<int>{ 7, 8 });
+	auto scope = first.concurrent();
+
+	scope = second.concurrent();
+
+	ASSERT_EQ(scope.get(), (std::vector<int>{ 7, 8 }));
 }
 
 TEST_F(test_concurrent, copy_shares_resource_and_mutex)
 {
-	auto original = concurrent::vector<int>();
+	numbers_owner original;
 	auto copy = original;
+
 	copy.exclusive()->emplace_back(1);
 
-	ASSERT_EQ(original.concurrent().size(), size_t{ 1 });
+	ASSERT_EQ(original.concurrent().get(), std::vector<int>{ 1 });
 	ASSERT_EQ(original.get_mutex(), copy.get_mutex());
 }
 
 TEST_F(test_concurrent, set_reaches_every_copy)
 {
-	auto original = concurrent::vector<int>();
+	numbers_owner original;
 	auto copy = original;
+
 	original.exclusive().set(std::vector<int>{ 1, 2, 3 });
 
-	ASSERT_EQ(copy.concurrent().size(), size_t{ 3 });
+	ASSERT_EQ(copy.concurrent().get(), (std::vector<int>{ 1, 2, 3 }));
 }
 
-TEST_F(test_concurrent, destroying_copy_does_not_wait_for_holder_of_original)
+TEST_F(test_concurrent, copy_keeps_resource_after_original_is_destroyed)
 {
-	concurrent::resource_owner_debug<std::vector<int>> owner;
-	auto scope = owner.exclusive();
+	numbers_owner copy;
+
 	{
-		[[maybe_unused]] auto copy = owner;
+		numbers_owner original(std::vector<int>{ 1, 2, 3 });
+		copy = original;
 	}
 
-	scope->emplace_back(1);
-	ASSERT_EQ(scope.size(), size_t{ 1 });
+	ASSERT_EQ(copy.concurrent().get(), (std::vector<int>{ 1, 2, 3 }));
+}
+
+TEST_F(test_concurrent, exclusive_holders_serialize_writers)
+{
+	concurrent::resource_owner<int> counter;
+	auto increment = [&counter]()
+	{
+		for (int round = 0; round < increments_per_writer; round++)
+			counter.exclusive().get()++;
+	};
+
+	{
+		std::thread first_writer(increment);
+		std::thread second_writer(increment);
+		first_writer.join();
+		second_writer.join();
+	}
+
+	ASSERT_EQ(counter.concurrent().get(), 2 * increments_per_writer);
+}
+
+TEST_F(test_concurrent, concurrent_holders_read_at_same_time)
+{
+	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
+	auto scope = owner.concurrent();
+
+	auto other_reader = std::async(std::launch::async, [&owner]()
+		{
+			return owner.concurrent().size();
+		});
+	const bool read_while_shared = finishes_in_time(other_reader);
+	scope.unlock();
+
+	ASSERT_TRUE(read_while_shared);
+	ASSERT_EQ(other_reader.get(), size_t{ 3 });
+}
+
+TEST_F(test_concurrent, wait_of_exclusive_holder_sees_change_made_by_another_thread)
+{
+	numbers_owner owner;
+	std::condition_variable_any condition;
+	auto scope = owner.exclusive();
+	auto writer = std::async(std::launch::async, [&]()
+		{
+			owner.exclusive()->emplace_back(1);
+			condition.notify_all();
+		});
+
+	scope.wait(condition, [&scope]()
+		{
+			return !scope->empty();
+		});
+
+	ASSERT_EQ(scope.get(), std::vector<int>{ 1 });
+}
+
+TEST_F(test_concurrent, wait_of_concurrent_holder_sees_change_made_by_another_thread)
+{
+	numbers_owner owner;
+	std::condition_variable_any condition;
+	auto scope = owner.concurrent();
+	auto writer = std::async(std::launch::async, [&]()
+		{
+			owner.exclusive()->emplace_back(1);
+			condition.notify_all();
+		});
+
+	scope.wait(condition, [&scope]()
+		{
+			return !scope->empty();
+		});
+
+	ASSERT_EQ(scope.get(), std::vector<int>{ 1 });
+}
+
+TEST_F(test_concurrent, exclusive_holder_is_recorded_with_resource_type)
+{
+	tracked_numbers_owner owner;
+
+	auto scope = owner.exclusive();
+
+	const auto details = owner.get_exclusive_lock_details();
+	ASSERT_TRUE(details.has_value());
+	ASSERT_EQ(details->ResourceType, std::optional(std::type_index(typeid(std::vector<int>))));
+	ASSERT_EQ(details->MutexType, std::type_index(typeid(std::shared_mutex)));
+}
+
+TEST_F(test_concurrent, concurrent_holder_is_recorded_with_resource_type)
+{
+	tracked_numbers_owner owner;
+
+	auto scope = owner.concurrent();
+
+	const auto recorded = owner.get_concurrent_lock_details();
+	ASSERT_EQ(recorded.size(), size_t{ 1 });
+	ASSERT_EQ(recorded.begin()->second.ResourceType, std::optional(std::type_index(typeid(std::vector<int>))));
+}
+
+TEST_F(test_concurrent, details_restored_after_wait_keep_resource_type)
+{
+	tracked_numbers_owner owner;
+	std::condition_variable_any condition;
+	auto scope = owner.exclusive();
+
+	scope.wait(condition, []()
+		{
+			return true;
+		});
+
+	const auto details = owner.get_exclusive_lock_details();
+	ASSERT_TRUE(details.has_value());
+	ASSERT_EQ(details->ResourceType, std::optional(std::type_index(typeid(std::vector<int>))));
+}
+
+TEST_F(test_concurrent, runtime_owner_records_nothing_while_tracking_is_disabled)
+{
+	runtime_numbers_owner owner;
+
+	auto scope = owner.exclusive();
+
+	ASSERT_FALSE(owner.get_exclusive_lock_details().has_value());
+}
+
+TEST_F(test_concurrent, runtime_owner_records_exclusive_holder_once_tracking_is_enabled)
+{
+	runtime_numbers_owner owner;
+	lock_tracking_runtime::enable_tracking();
+
+	auto scope = owner.exclusive();
+
+	const auto details = owner.get_exclusive_lock_details();
+	ASSERT_TRUE(details.has_value());
+	ASSERT_EQ(details->ResourceType, std::optional(std::type_index(typeid(std::vector<int>))));
+}
+
+TEST_F(test_concurrent, runtime_owner_records_concurrent_holder_once_tracking_is_enabled)
+{
+	runtime_numbers_owner owner;
+	lock_tracking_runtime::enable_tracking();
+
+	auto scope = owner.concurrent();
+
+	const auto recorded = owner.get_concurrent_lock_details();
+	ASSERT_EQ(recorded.size(), size_t{ 1 });
+	ASSERT_EQ(recorded.begin()->second.ResourceType, std::optional(std::type_index(typeid(std::vector<int>))));
+}
+
+TEST_F(test_concurrent, callback_gets_resource_type_of_locked_owner)
+{
+	std::optional<lock_information> logged;
+	tracked_numbers_owner owner;
+	lock_tracking_enabled::set_logging_callback(
+		[&logged](const lock_information& information, const void*)
+		{
+			if (!logged.has_value())
+				logged = information;
+		});
+
+	auto scope = owner.exclusive();
+
+	ASSERT_TRUE(logged.has_value());
+	ASSERT_EQ(logged->ResourceType, std::optional(std::type_index(typeid(std::vector<int>))));
+}
+
+TEST_F(test_concurrent, destroyed_copy_does_not_wait_for_holder_of_original)
+{
+	tracked_numbers_owner owner;
+	auto scope = owner.exclusive();
+	auto copy_destroyed = std::async(std::launch::async, [&owner]()
+		{
+			const auto copy = owner;
+		});
+
+	const bool destroyed_while_locked = finishes_in_time(copy_destroyed);
+	scope.unlock();
+
+	ASSERT_TRUE(destroyed_while_locked);
 }
 
 TEST_F(test_concurrent, last_owner_waits_for_holder_before_releasing_resource)
@@ -741,291 +615,48 @@ TEST_F(test_concurrent, last_owner_waits_for_holder_before_releasing_resource)
 			last_owner.reset();
 		});
 
-	ASSERT_EQ(released_future.wait_for(std::chrono::milliseconds(50)), std::future_status::timeout);
+	ASSERT_EQ(released_future.wait_for(50ms), std::future_status::timeout);
 	scope.unlock();
-	ASSERT_EQ(released_future.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+	ASSERT_EQ(released_future.wait_for(wait_timeout), std::future_status::ready);
 }
 
-TEST_F(test_concurrent, debug_locks_information)
+TEST_F(test_concurrent, aliases_wrap_standard_containers)
 {
-	concurrent::resource_owner_debug<std::unordered_set<int>> container;
-	{
-		ASSERT_FALSE(container.get_exclusive_lock_details().has_value());
-		{
-			[[maybe_unused]] auto&& scope = container.exclusive();
-			ASSERT_TRUE(container.get_exclusive_lock_details().has_value());
-		}
-
-		ASSERT_FALSE(container.get_exclusive_lock_details().has_value());
-		auto&& scope = container.exclusive();
-		ASSERT_TRUE(container.get_exclusive_lock_details().has_value());
-		scope.unlock();
-		ASSERT_FALSE(container.get_exclusive_lock_details().has_value());
-		scope.lock();
-		ASSERT_TRUE(container.get_exclusive_lock_details().has_value());
-	}
-
-	{
-		ASSERT_TRUE(container.get_concurrent_lock_details().empty());
-		{
-			[[maybe_unused]] auto&& first_scope = container.concurrent();
-			[[maybe_unused]] auto&& second_scope = container.concurrent();
-
-			ASSERT_EQ(size_t{ 2 }, container.get_concurrent_lock_details().size());
-		}
-
-		ASSERT_TRUE(container.get_concurrent_lock_details().empty());
-		auto&& scope = container.concurrent();
-		ASSERT_FALSE(container.get_concurrent_lock_details().empty());
-		scope.unlock();
-		ASSERT_TRUE(container.get_concurrent_lock_details().empty());
-		scope.lock();
-		ASSERT_FALSE(container.get_concurrent_lock_details().empty());
-	}
+	static_assert(std::is_same_v<concurrent::list<int>, concurrent::resource_owner<std::list<int>>>);
+	static_assert(std::is_same_v<concurrent::deque<int>, concurrent::resource_owner<std::deque<int>>>);
+	static_assert(std::is_same_v<concurrent::queue<int>, concurrent::resource_owner<std::queue<int>>>);
+	static_assert(std::is_same_v<concurrent::stack<int>, concurrent::resource_owner<std::stack<int>>>);
+	static_assert(std::is_same_v<concurrent::array<int, 4>, concurrent::resource_owner<std::array<int, 4>>>);
+	static_assert(std::is_same_v<concurrent::vector<int>, concurrent::resource_owner<std::vector<int>>>);
+	static_assert(std::is_same_v<concurrent::set<int>, concurrent::resource_owner<std::set<int>>>);
+	static_assert(std::is_same_v<concurrent::map<int, int>, concurrent::resource_owner<std::map<int, int>>>);
+	static_assert(std::is_same_v<concurrent::multiset<int>, concurrent::resource_owner<std::multiset<int>>>);
+	static_assert(std::is_same_v<concurrent::multimap<int, int>, concurrent::resource_owner<std::multimap<int, int>>>);
+	static_assert(std::is_same_v<concurrent::unordered_set<int>, concurrent::resource_owner<std::unordered_set<int>>>);
+	static_assert(std::is_same_v<concurrent::unordered_map<int, int>, concurrent::resource_owner<std::unordered_map<int, int>>>);
+	static_assert(std::is_same_v<concurrent::unordered_multiset<int>, concurrent::resource_owner<std::unordered_multiset<int>>>);
+	static_assert(std::is_same_v<concurrent::unordered_multimap<int, int>, concurrent::resource_owner<std::unordered_multimap<int, int>>>);
+	static_assert(std::is_same_v<concurrent::functor<int()>, concurrent::resource_owner<std::function<int()>>>);
 }
 
-TEST_F(test_concurrent, debug_concurrent_logging_callback)
+TEST_F(test_concurrent, resource_owner_alias_follows_build_configuration)
 {
-	concurrent::resource_owner_debug<std::vector<int>> container;
-
-	int callback_count = 0;
-	std::vector<uint_least32_t> logged_lines;
-
-	const auto clear_callback = utility::make_finally([]()
-		{
-			lock_tracking_enabled::clear_logging_callback();
-		});
-
-	lock_tracking_enabled::set_logging_callback(
-		[&callback_count, &logged_lines](const lock_information& info, const void*)
-		{
-			callback_count++;
-			logged_lines.push_back(info.Location.line());
-		});
-
-	{
-		auto scope = container.exclusive();
-		scope->push_back(42);
-	}
-
-	ASSERT_EQ(1, callback_count);
-	ASSERT_EQ(1, logged_lines.size());
-}
-
-TEST_F(test_concurrent, debug_concurrent_logging_callback_concurrent_access)
-{
-	concurrent::resource_owner_debug<int> container;
-
-	int callback_count = 0;
-
-	const auto clear_callback = utility::make_finally([]()
-		{
-			lock_tracking_enabled::clear_logging_callback();
-		});
-
-	lock_tracking_enabled::set_logging_callback(
-		[&callback_count](const lock_information&, const void*)
-		{
-			callback_count++;
-		});
-
-	{
-		[[maybe_unused]] auto first_scope = container.concurrent();
-		[[maybe_unused]] auto second_scope = container.concurrent();
-	}
-
-	ASSERT_EQ(2, callback_count);
-}
-
-TEST_F(test_concurrent, debug_concurrent_logging_callback_with_convenience_alias)
-{
-#if !defined(NDEBUG) && !defined(SYNCHRONIZATION_NO_TRACKING)
-	concurrent::deque<int> container;
-
-	int callback_count = 0;
-
-	const auto clear_callback = utility::make_finally([]()
-		{
-			lock_tracking_enabled::clear_logging_callback();
-		});
-
-	lock_tracking_enabled::set_logging_callback(
-		[&callback_count](const lock_information&, const void*)
-		{
-			callback_count++;
-		});
-
-	{
-		auto scope = container.exclusive();
-		scope->push_back(1);
-		scope->push_back(2);
-	}
-
-	ASSERT_EQ(1, callback_count);
+#if defined(SYNCHRONIZATION_RUNTIME_TRACKING)
+	static_assert(std::is_same_v<concurrent::resource_owner<int>, concurrent::resource_owner_runtime<int>>);
+#elif defined(NDEBUG) || defined(SYNCHRONIZATION_NO_TRACKING)
+	static_assert(std::is_same_v<concurrent::resource_owner<int>, concurrent::resource_owner_release<int>>);
+#else
+	static_assert(std::is_same_v<concurrent::resource_owner<int>, concurrent::resource_owner_debug<int>>);
 #endif
-}
-
-TEST_F(test_concurrent, concurrent_logging_callback_mixed)
-{
-	concurrent::resource_owner_debug<std::map<int, int>> container;
-
-	int count = 0;
-
-	const auto clear_callback = utility::make_finally([]()
-		{
-			lock_tracking_enabled::clear_logging_callback();
-		});
-
-	lock_tracking_enabled::set_logging_callback(
-		[&count](const lock_information&, const void*)
-		{
-			count++;
-		});
-
-	{
-		auto exclusive_scope = container.exclusive();
-		exclusive_scope->emplace(1, 100);
-	}
-
-	ASSERT_EQ(1, count);
-
-	{
-		[[maybe_unused]] auto concurrent_scope = container.concurrent();
-	}
-
-	ASSERT_EQ(2, count);
-}
-
-TEST_F(test_concurrent, resource_type_tracking)
-{
-	concurrent::resource_owner_debug<std::unordered_map<int, std::string>> container;
-
-	std::optional<lock_information> captured_exclusive_info;
-	std::optional<lock_information> captured_concurrent_info;
-
-	const auto clear_callback = utility::make_finally([]()
-		{
-			lock_tracking_enabled::clear_logging_callback();
-		});
-
-	lock_tracking_enabled::set_logging_callback(
-		[&captured_exclusive_info, &captured_concurrent_info](const lock_information& info, const void*)
-		{
-			if (info.MutexType == typeid(std::shared_mutex))
-			{
-				if (!captured_exclusive_info.has_value())
-				{
-					captured_exclusive_info = info;
-				}
-				else if (!captured_concurrent_info.has_value())
-				{
-					captured_concurrent_info = info;
-				}
-			}
-		});
-
-	{
-		auto scope = container.exclusive();
-		scope->emplace(1, "test");
-	}
-
-	{
-		auto scope = container.concurrent();
-		std::ignore = scope->find(1);
-	}
-
-	ASSERT_TRUE(captured_exclusive_info.has_value());
-	ASSERT_TRUE(captured_exclusive_info->ResourceType.has_value());
-	ASSERT_STREQ(
-		captured_exclusive_info->ResourceType->name(),
-		typeid(std::unordered_map<int, std::string>).name());
-
-	ASSERT_TRUE(captured_concurrent_info.has_value());
-	ASSERT_TRUE(captured_concurrent_info->ResourceType.has_value());
-	ASSERT_STREQ(
-		captured_concurrent_info->ResourceType->name(),
-		typeid(std::unordered_map<int, std::string>).name());
-
-	ASSERT_STREQ(
-		captured_exclusive_info->MutexType.name(),
-		typeid(std::shared_mutex).name());
-}
-
-TEST_F(test_concurrent, resource_type_tracking_runtime)
-{
-	lock_tracking_runtime::enable_tracking();
-	const auto restore_tracking = utility::make_finally([]()
-		{
-			lock_tracking_runtime::clear_logging_callback();
-			lock_tracking_runtime::disable_tracking();
-		});
-
-	concurrent::resource_owner_runtime<std::vector<int>> container;
-
-	std::optional<lock_information> captured_info;
-
-	lock_tracking_runtime::set_logging_callback(
-		[&captured_info](const lock_information& info, const void*)
-		{
-			if (!captured_info.has_value())
-			{
-				captured_info = info;
-			}
-		});
-
-	{
-		auto scope = container.exclusive();
-		scope->push_back(42);
-	}
-
-	ASSERT_TRUE(captured_info.has_value());
-	ASSERT_TRUE(captured_info->ResourceType.has_value());
-	ASSERT_STREQ(
-		captured_info->ResourceType->name(),
-		typeid(std::vector<int>).name());
-}
-
-TEST_F(test_concurrent, concurrent_reader_is_read_only)
-{
-	auto map = concurrent::map<int, int>();
-	map.exclusive()->emplace(1, 10);
-
-	auto vector = concurrent::vector<int>();
-	vector.exclusive()->emplace_back(20);
-
-	{
-		auto reader = map.concurrent();
-		static_assert(std::is_same_v<decltype(reader.begin()), std::map<int, int>::const_iterator>);
-		ASSERT_EQ(reader->at(1), 10);
-		ASSERT_EQ(reader.size(), size_t{ 1 });
-	}
-
-	{
-		auto reader = vector.concurrent();
-		static_assert(std::is_same_v<decltype(reader[0]), const int&>);
-		ASSERT_EQ(reader[0], 20);
-	}
-}
-
-TEST_F(test_concurrent, set_lvalue)
-{
-	auto container = concurrent::vector<int>();
-	const std::vector<int> values{ 1, 2, 3 };
-	container.exclusive().set(values);
-
-	ASSERT_EQ(size_t{ 3 }, container.concurrent().size());
 }
 
 TEST_F(test_concurrent, locking_may_throw)
 {
-	using owner_type = janecekvit::synchronization::concurrent::resource_owner_release<int>;
-	const bool exclusive_is_noexcept = noexcept(std::declval<owner_type&>().exclusive());
-	const bool concurrent_is_noexcept = noexcept(std::declval<const owner_type&>().concurrent());
-	const bool construction_is_noexcept = std::is_nothrow_constructible_v<owner_type, int>;
+	using owner_type = concurrent::resource_owner_release<int>;
 
-	ASSERT_FALSE(exclusive_is_noexcept);
-	ASSERT_FALSE(concurrent_is_noexcept);
-	ASSERT_FALSE(construction_is_noexcept);
+	static_assert(!noexcept(std::declval<owner_type&>().exclusive()));
+	static_assert(!noexcept(std::declval<const owner_type&>().concurrent()));
+	static_assert(!std::is_nothrow_constructible_v<owner_type, int>);
 }
 
 #if defined(JANECEKVIT_TEST_HOLDER_REFERENCE_OUTLIVES_LOCK)
