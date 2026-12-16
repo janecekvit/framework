@@ -1025,6 +1025,24 @@ TEST_F(test_lock_owner, runtime_owner_records_nothing_until_tracking_is_enabled)
 	ASSERT_TRUE(owner.get_concurrent_lock_details().empty());
 }
 
+TEST_F(test_lock_owner, exclusive_holder_built_with_location_is_recorded_while_runtime_tracking_is_disabled)
+{
+	runtime_owner owner;
+
+	synchronization::exclusive_lock_holder<std::shared_mutex, synchronization::lock_tracking_runtime> lock(owner, std::source_location::current());
+
+	ASSERT_TRUE(owner.get_exclusive_lock_details().has_value());
+}
+
+TEST_F(test_lock_owner, concurrent_holder_built_with_location_is_recorded_while_runtime_tracking_is_disabled)
+{
+	runtime_owner owner;
+
+	synchronization::concurrent_lock_holder<std::shared_mutex, synchronization::lock_tracking_runtime> lock(owner, std::source_location::current());
+
+	ASSERT_EQ(owner.get_concurrent_lock_details().size(), size_t{ 1 });
+}
+
 TEST_F(test_lock_owner, runtime_owner_records_exclusive_holder_once_tracking_is_enabled)
 {
 	runtime_owner owner;
