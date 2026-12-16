@@ -1,12 +1,16 @@
 #include "janecekvit/synchronization/mirrored.h"
 #include "janecekvit/utility/finally.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
+#include <condition_variable>
 #include <future>
 #include <gtest/gtest.h>
 #include <latch>
+#include <mutex>
 #include <stdexcept>
 #include <thread>
 #include <tuple>
@@ -60,6 +64,61 @@ private:
 	const bool* _assignment_fails = nullptr;
 };
 
+::testing::AssertionResult second_run_stays_out_of_running_read(mirrored::resource_owner<int>& owner)
+{
+	std::atomic<bool> reader_inside = false;
+	std::atomic<bool> second_run_overlapped_read = false;
+	std::promise<void> reader_entered;
+	auto reader_entered_future = reader_entered.get_future();
+	std::promise<void> first_run_done;
+	auto first_run_done_future = first_run_done.get_future();
+	std::latch release_reader(1);
+	int invocations = 0;
+	std::future<void> writer_result;
+
+	std::jthread reader_thread([&]()
+		{
+			std::ignore = owner.read([&](const int& value)
+				{
+					reader_inside = true;
+					reader_entered.set_value();
+					release_reader.wait();
+					reader_inside = false;
+					return value;
+				});
+		});
+	{
+		auto release_guard = janecekvit::utility::make_finally([&]()
+			{
+				release_reader.count_down();
+			});
+		if (reader_entered_future.wait_for(wait_timeout) != std::future_status::ready)
+			return ::testing::AssertionFailure() << "reader did not start";
+
+		writer_result = std::async(std::launch::async, [&]()
+			{
+				owner.update([&](int& value)
+					{
+						value = 2;
+						if (++invocations == 1)
+							first_run_done.set_value();
+						else if (reader_inside)
+							second_run_overlapped_read = true;
+					});
+			});
+		if (first_run_done_future.wait_for(wait_timeout) != std::future_status::ready)
+			return ::testing::AssertionFailure() << "first run did not finish while reader was inside";
+	}
+
+	if (writer_result.wait_for(wait_timeout) != std::future_status::ready)
+		return ::testing::AssertionFailure() << "second run did not finish after reader left";
+
+	if (second_run_overlapped_read)
+		return ::testing::AssertionFailure() << "second run changed instance that reader was still reading";
+
+	return ::testing::AssertionSuccess();
+}
+
 class test_mirrored : public ::testing::Test
 {
 };
@@ -86,6 +145,20 @@ TEST_F(test_mirrored, read_returns_reference_result_as_copy)
 
 	constexpr bool returns_copy = std::is_same_v<read_result, std::vector<int>>;
 	ASSERT_TRUE(returns_copy);
+}
+
+TEST_F(test_mirrored, default_owner_holds_value_initialized_resource)
+{
+	mirrored::resource_owner<std::vector<int>> owner;
+
+	ASSERT_TRUE(copy_numbers(owner).empty());
+}
+
+TEST_F(test_mirrored, in_place_construction_forwards_arguments)
+{
+	mirrored::resource_owner<std::vector<int>> owner(std::in_place, size_t{ 3 }, 7);
+
+	ASSERT_EQ(copy_numbers(owner), (std::vector<int>{ 7, 7, 7 }));
 }
 
 TEST_F(test_mirrored, update_runs_callable_twice)
@@ -253,50 +326,94 @@ TEST_F(test_mirrored, reader_proceeds_while_writer_is_inside_update)
 TEST_F(test_mirrored, second_run_waits_for_running_read)
 {
 	mirrored::resource_owner<int> owner(1);
-	std::atomic<bool> reader_inside = false;
-	std::atomic<bool> second_run_overlapped_read = false;
-	std::promise<void> reader_entered;
-	auto reader_entered_future = reader_entered.get_future();
-	std::promise<void> first_run_done;
-	auto first_run_done_future = first_run_done.get_future();
-	std::latch release_reader(1);
-	int invocations = 0;
-	std::future<void> writer_result;
 
-	std::jthread reader_thread([&]()
+	ASSERT_TRUE(second_run_stays_out_of_running_read(owner));
+}
+
+TEST_F(test_mirrored, second_run_waits_for_read_on_thread_numbered_beyond_stripes)
+{
+	const unsigned stripe_count = std::bit_ceil(std::max(std::thread::hardware_concurrency(), 1u));
+	mirrored::resource_owner<int> owner(1);
+	{
+		std::vector<std::jthread> earlier_readers;
+		for (unsigned reader_index = 0; reader_index < 2 * stripe_count; reader_index++)
+		{
+			earlier_readers.emplace_back([&owner]()
+				{
+					std::ignore = owner.read([](const int& value)
+						{
+							return value;
+						});
+				});
+		}
+	}
+
+	ASSERT_TRUE(second_run_stays_out_of_running_read(owner));
+}
+
+TEST_F(test_mirrored, update_finishes_while_reads_keep_overlapping)
+{
+	mirrored::resource_owner<int> owner(1);
+	std::mutex relay_mutex;
+	std::condition_variable relay;
+	std::array<int, 2> entries{};
+	bool stop = false;
+	bool finished_while_reads_overlapped = false;
+	std::future<void> writer_result;
+	auto overlapping_reader = [&](size_t reader_index)
+	{
+		for (;;)
 		{
 			std::ignore = owner.read([&](const int& value)
 				{
-					reader_inside = true;
-					reader_entered.set_value();
-					release_reader.wait();
-					reader_inside = false;
+					std::unique_lock lock(relay_mutex);
+					const int earlier_entries_of_other = entries[reader_index ^ 1];
+					entries[reader_index]++;
+					relay.notify_all();
+					relay.wait(lock, [&]()
+						{
+							return stop || entries[reader_index ^ 1] != earlier_entries_of_other;
+						});
 					return value;
 				});
-		});
-	{
-		auto release_guard = janecekvit::utility::make_finally([&]()
-			{
-				release_reader.count_down();
-			});
-		ASSERT_EQ(reader_entered_future.wait_for(wait_timeout), std::future_status::ready);
 
-		writer_result = std::async(std::launch::async, [&]()
+			std::lock_guard lock(relay_mutex);
+			if (stop)
+				return;
+		}
+	};
+
+	{
+		std::jthread first_reader(overlapping_reader, size_t{ 0 });
+		std::jthread second_reader(overlapping_reader, size_t{ 1 });
+		auto stop_guard = janecekvit::utility::make_finally([&]()
 			{
-				owner.update([&](int& value)
+				{
+					std::lock_guard lock(relay_mutex);
+					stop = true;
+				}
+
+				relay.notify_all();
+			});
+		{
+			std::unique_lock lock(relay_mutex);
+			ASSERT_TRUE(relay.wait_for(lock, wait_timeout, [&entries]()
+				{
+					return entries[0] > 0 && entries[1] > 0;
+				}));
+		}
+
+		writer_result = std::async(std::launch::async, [&owner]()
+			{
+				owner.update([](int& value)
 					{
 						value = 2;
-						if (++invocations == 1)
-							first_run_done.set_value();
-						else if (reader_inside)
-							second_run_overlapped_read = true;
 					});
 			});
-		ASSERT_EQ(first_run_done_future.wait_for(wait_timeout), std::future_status::ready);
+		finished_while_reads_overlapped = writer_result.wait_for(wait_timeout) == std::future_status::ready;
 	}
 
-	ASSERT_EQ(writer_result.wait_for(wait_timeout), std::future_status::ready);
-	ASSERT_FALSE(second_run_overlapped_read);
+	ASSERT_TRUE(finished_while_reads_overlapped);
 }
 
 TEST_F(test_mirrored, array_alias_takes_element_type_and_size)

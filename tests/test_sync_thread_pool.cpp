@@ -2,13 +2,15 @@
 
 #include <atomic>
 #include <chrono>
-#include <exception>
 #include <future>
 #include <gtest/gtest.h>
 #include <list>
+#include <memory>
 #include <stdexcept>
+#include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 using namespace janecekvit::thread;
 using namespace std::chrono_literals;
@@ -19,7 +21,14 @@ namespace framework_tests
 {
 namespace
 {
-constexpr size_t thread_size = 4;
+constexpr size_t worker_count = 4;
+constexpr auto wait_timeout = 10s;
+
+template <class _Result>
+[[nodiscard]] bool finishes_in_time(const std::future<_Result>& task)
+{
+	return task.wait_for(wait_timeout) == std::future_status::ready;
+}
 
 struct throwing_copy_task
 {
@@ -41,164 +50,58 @@ struct exposed_pool : sync_thread_pool
 	using sync_thread_pool::sync_thread_pool;
 };
 
+class [[nodiscard]] busy_worker
+{
+public:
+	explicit busy_worker(sync_thread_pool& pool)
+	{
+		auto started = _started.get_future();
+		_finished = pool.add_waitable_task([this, released = _release.get_future().share()]()
+			{
+				_started.set_value();
+				released.wait();
+			});
+		_running = started.wait_for(wait_timeout) == std::future_status::ready;
+	}
+
+	busy_worker(const busy_worker&) = delete;
+	busy_worker(busy_worker&&) = delete;
+	busy_worker& operator=(const busy_worker&) = delete;
+	busy_worker& operator=(busy_worker&&) = delete;
+
+	~busy_worker()
+	{
+		release();
+	}
+
+	[[nodiscard]] bool is_running() const noexcept
+	{
+		return _running;
+	}
+
+	void release()
+	{
+		if (!std::exchange(_released, true))
+			_release.set_value();
+	}
+
+private:
+	std::promise<void> _started;
+	std::promise<void> _release;
+	std::future<void> _finished;
+	bool _running = false;
+	bool _released = false;
+};
+
 class test_sync_thread_pool : public ::testing::Test
 {
 };
 
-TEST_F(test_sync_thread_pool, pool_size)
+TEST_F(test_sync_thread_pool, pool_size_is_number_of_workers)
 {
-	sync_thread_pool pool(thread_size);
-	ASSERT_EQ(pool.pool_size(), thread_size);
-}
+	sync_thread_pool pool(worker_count);
 
-TEST_F(test_sync_thread_pool, size)
-{
-	std::promise<void> promise;
-	auto future = promise.get_future().share();
-
-	sync_thread_pool pool(thread_size);
-	pool.add_task(std::packaged_task<void()>([future]
-		{
-			future.wait();
-		}));
-
-	pool.add_task(std::packaged_task<void()>([future]
-		{
-			future.wait();
-		}));
-
-	const auto queued = pool.size();
-	promise.set_value();
-
-	ASSERT_LE(queued, size_t{ 2 });
-}
-
-TEST_F(test_sync_thread_pool, add_task)
-{
-	std::atomic<int> counter = 0;
-	{
-		sync_thread_pool pool(thread_size);
-
-		std::packaged_task<void()> task([&counter]()
-			{
-				counter++;
-			});
-
-		pool.add_task(std::move(task));
-	}
-	ASSERT_EQ(counter, 1);
-}
-
-TEST_F(test_sync_thread_pool, add_task_lambda)
-{
-	std::atomic<int> counter = 0;
-	{
-		sync_thread_pool pool(thread_size);
-		pool.add_task([&counter]()
-			{
-				counter++;
-			});
-	}
-	ASSERT_EQ(counter, 1);
-}
-
-TEST_F(test_sync_thread_pool, add_waitable_task)
-{
-	std::atomic<int> counter = 0;
-	sync_thread_pool pool(thread_size);
-
-	auto result = pool.add_waitable_task(std::packaged_task<void()>([&counter]
-		{
-			counter++;
-		}));
-
-	result.wait();
-	ASSERT_EQ(counter, 1);
-}
-
-TEST_F(test_sync_thread_pool, add_waitable_task_with_result)
-{
-	sync_thread_pool pool(thread_size);
-	auto result = pool.add_waitable_task(std::packaged_task<int()>([]()
-		{
-			return 5;
-		}));
-	ASSERT_EQ(result.get(), 5);
-}
-
-TEST_F(test_sync_thread_pool, add_waitable_task_with_result_lambda)
-{
-	sync_thread_pool pool(thread_size);
-	auto result = pool.add_waitable_task([]()
-		{
-			return 5;
-		});
-	ASSERT_EQ(result.get(), 5);
-}
-
-TEST_F(test_sync_thread_pool, add_waitable_task_exception)
-{
-	sync_thread_pool pool(thread_size);
-	std::packaged_task<void()> task([]()
-		{
-			throw std::exception();
-		});
-
-	auto result = pool.add_waitable_task(std::move(task));
-	ASSERT_THROW(result.get(), std::exception);
-}
-
-TEST_F(test_sync_thread_pool, add_multiple_tasks)
-{
-	constexpr int task_count = 1000;
-	std::atomic<int> counter = 0;
-
-	sync_thread_pool pool(thread_size);
-	std::list<std::future<void>> results;
-
-	for (int i = 0; i < task_count; i++)
-	{
-		results.emplace_back(pool.add_waitable_task([&counter]()
-			{
-				counter++;
-			}));
-	}
-
-	for (auto& result : results)
-		result.wait();
-	ASSERT_EQ(counter, task_count);
-}
-
-TEST_F(test_sync_thread_pool, add_task_exception_keeps_worker_alive)
-{
-	std::atomic<int> counter = 0;
-	{
-		sync_thread_pool pool(1);
-		pool.add_task([]()
-			{
-				throw std::runtime_error("task failure");
-			});
-		pool.add_task([&counter]()
-			{
-				counter++;
-			});
-	}
-
-	ASSERT_EQ(counter, 1);
-}
-
-TEST_F(test_sync_thread_pool, add_task_propagates_exception_from_task_copy)
-{
-	sync_thread_pool pool(thread_size);
-	throwing_copy_task task;
-	ASSERT_THROW(pool.add_task(task), std::runtime_error);
-}
-
-TEST_F(test_sync_thread_pool, add_waitable_task_propagates_exception_from_task_copy)
-{
-	sync_thread_pool pool(thread_size);
-	throwing_copy_task task;
-	ASSERT_THROW(static_cast<void>(pool.add_waitable_task(task)), std::runtime_error);
+	ASSERT_EQ(pool.pool_size(), worker_count);
 }
 
 TEST_F(test_sync_thread_pool, pool_without_workers_is_rejected)
@@ -208,42 +111,249 @@ TEST_F(test_sync_thread_pool, pool_without_workers_is_rejected)
 
 TEST_F(test_sync_thread_pool, size_does_not_convert_to_pool)
 {
-	const bool converts = std::is_convertible_v<size_t, sync_thread_pool>;
-	ASSERT_FALSE(converts);
+	static_assert(std::is_constructible_v<sync_thread_pool, size_t>);
+	static_assert(!std::is_convertible_v<size_t, sync_thread_pool>);
+}
+
+TEST_F(test_sync_thread_pool, callable_added_to_idle_pool_runs_before_pool_is_destroyed)
+{
+	std::promise<void> executed;
+	sync_thread_pool pool(1);
+	auto earlier_task = pool.add_waitable_task([]()
+		{
+		});
+	ASSERT_TRUE(finishes_in_time(earlier_task));
+
+	pool.add_task([&executed]()
+		{
+			executed.set_value();
+		});
+
+	ASSERT_TRUE(finishes_in_time(executed.get_future()));
+}
+
+TEST_F(test_sync_thread_pool, packaged_task_added_to_idle_pool_runs_before_pool_is_destroyed)
+{
+	std::packaged_task<void()> task([]()
+		{
+		});
+	auto executed = task.get_future();
+	sync_thread_pool pool(1);
+	auto earlier_task = pool.add_waitable_task([]()
+		{
+		});
+	ASSERT_TRUE(finishes_in_time(earlier_task));
+
+	pool.add_task(std::move(task));
+
+	ASSERT_TRUE(finishes_in_time(executed));
+}
+
+TEST_F(test_sync_thread_pool, waitable_task_gives_result_of_callable)
+{
+	sync_thread_pool pool(worker_count);
+
+	auto result = pool.add_waitable_task([]()
+		{
+			return 5;
+		});
+
+	ASSERT_TRUE(finishes_in_time(result));
+	ASSERT_EQ(result.get(), 5);
+}
+
+TEST_F(test_sync_thread_pool, waitable_packaged_task_gives_its_result)
+{
+	sync_thread_pool pool(worker_count);
+
+	auto result = pool.add_waitable_task(std::packaged_task<int()>([]()
+		{
+			return 5;
+		}));
+
+	ASSERT_TRUE(finishes_in_time(result));
+	ASSERT_EQ(result.get(), 5);
+}
+
+TEST_F(test_sync_thread_pool, exception_from_waitable_task_is_stored_in_its_future)
+{
+	sync_thread_pool pool(worker_count);
+
+	auto result = pool.add_waitable_task([]()
+		{
+			throw std::runtime_error("task failure");
+		});
+
+	ASSERT_TRUE(finishes_in_time(result));
+	ASSERT_THROW(result.get(), std::runtime_error);
+}
+
+TEST_F(test_sync_thread_pool, exception_from_task_is_discarded_and_worker_runs_next_task)
+{
+	sync_thread_pool pool(1);
+	pool.add_task([]()
+		{
+			throw std::runtime_error("task failure");
+		});
+
+	auto next = pool.add_waitable_task([]()
+		{
+			return 5;
+		});
+
+	ASSERT_TRUE(finishes_in_time(next));
+	ASSERT_EQ(next.get(), 5);
+}
+
+TEST_F(test_sync_thread_pool, every_added_task_runs_once)
+{
+	constexpr int task_count = 1000;
+	std::atomic<int> executed = 0;
+	sync_thread_pool pool(worker_count);
+	std::list<std::future<void>> results;
+
+	for (int task_index = 0; task_index < task_count; task_index++)
+	{
+		results.emplace_back(pool.add_waitable_task([&executed]()
+			{
+				executed++;
+			}));
+	}
+
+	for (const auto& result : results)
+		ASSERT_TRUE(finishes_in_time(result));
+
+	ASSERT_EQ(executed.load(), task_count);
+}
+
+TEST_F(test_sync_thread_pool, single_worker_runs_tasks_in_order_they_were_added)
+{
+	std::vector<int> order;
+	sync_thread_pool pool(1);
+	busy_worker busy(pool);
+	ASSERT_TRUE(busy.is_running());
+	pool.add_task([&order]()
+		{
+			order.emplace_back(1);
+		});
+	pool.add_task([&order]()
+		{
+			order.emplace_back(2);
+		});
+	auto last = pool.add_waitable_task([&order]()
+		{
+			order.emplace_back(3);
+		});
+
+	busy.release();
+
+	ASSERT_TRUE(finishes_in_time(last));
+	ASSERT_EQ(order, (std::vector<int>{ 1, 2, 3 }));
+}
+
+TEST_F(test_sync_thread_pool, workers_run_tasks_at_same_time)
+{
+	std::promise<void> first_started;
+	std::promise<void> second_started;
+	auto first_started_future = first_started.get_future().share();
+	auto second_started_future = second_started.get_future().share();
+	sync_thread_pool pool(2);
+
+	auto first = pool.add_waitable_task([&first_started, second_started_future]()
+		{
+			first_started.set_value();
+			return second_started_future.wait_for(wait_timeout) == std::future_status::ready;
+		});
+	auto second = pool.add_waitable_task([&second_started, first_started_future]()
+		{
+			second_started.set_value();
+			return first_started_future.wait_for(wait_timeout) == std::future_status::ready;
+		});
+
+	ASSERT_TRUE(first.get());
+	ASSERT_TRUE(second.get());
+}
+
+TEST_F(test_sync_thread_pool, size_counts_tasks_no_worker_has_taken)
+{
+	sync_thread_pool pool(1);
+	busy_worker busy(pool);
+	ASSERT_TRUE(busy.is_running());
+
+	pool.add_task([]()
+		{
+		});
+	pool.add_task([]()
+		{
+		});
+
+	ASSERT_EQ(pool.size(), size_t{ 2 });
 }
 
 TEST_F(test_sync_thread_pool, clear_drops_queued_tasks)
 {
-	std::promise<void> started;
-	std::promise<void> release;
-	auto released = release.get_future().share();
-
 	sync_thread_pool pool(1);
-	auto running = pool.add_waitable_task([&started, released]
-		{
-			started.set_value();
-			released.wait();
-		});
-	const auto started_status = started.get_future().wait_for(10s);
-
-	auto dropped = pool.add_waitable_task([]
+	busy_worker busy(pool);
+	ASSERT_TRUE(busy.is_running());
+	auto dropped = pool.add_waitable_task([]()
 		{
 			return 5;
 		});
-	pool.clear();
-	const auto queued = pool.size();
-	release.set_value();
 
-	ASSERT_EQ(started_status, std::future_status::ready);
-	ASSERT_EQ(queued, size_t{ 0 });
+	pool.clear();
+
+	ASSERT_EQ(pool.size(), size_t{ 0 });
 	ASSERT_THROW(dropped.get(), std::future_error);
-	ASSERT_EQ(running.wait_for(10s), std::future_status::ready);
+}
+
+TEST_F(test_sync_thread_pool, destructor_runs_every_queued_task)
+{
+	constexpr int task_count = 10;
+	std::atomic<int> executed = 0;
+	auto pool = std::make_unique<sync_thread_pool>(1);
+	auto busy = std::make_unique<busy_worker>(*pool);
+	ASSERT_TRUE(busy->is_running());
+	for (int task_index = 0; task_index < task_count; task_index++)
+	{
+		pool->add_task([&executed]()
+			{
+				executed++;
+			});
+	}
+
+	auto destroyed = std::async(std::launch::async, [&pool]()
+		{
+			pool.reset();
+		});
+	const auto status_while_busy = destroyed.wait_for(50ms);
+	busy->release();
+
+	ASSERT_EQ(status_while_busy, std::future_status::timeout);
+	ASSERT_TRUE(finishes_in_time(destroyed));
+	ASSERT_EQ(executed.load(), task_count);
+}
+
+TEST_F(test_sync_thread_pool, exception_from_copy_of_task_leaves_add_task)
+{
+	sync_thread_pool pool(worker_count);
+	throwing_copy_task task;
+
+	ASSERT_THROW(pool.add_task(task), std::runtime_error);
+}
+
+TEST_F(test_sync_thread_pool, exception_from_copy_of_task_leaves_add_waitable_task)
+{
+	sync_thread_pool pool(worker_count);
+	throwing_copy_task task;
+
+	ASSERT_THROW(std::ignore = pool.add_waitable_task(task), std::runtime_error);
 }
 
 TEST_F(test_sync_thread_pool, add_workers_may_throw)
 {
-	ASSERT_FALSE(noexcept(std::declval<exposed_pool&>()._add_workers(thread_size)));
+	static_assert(!noexcept(std::declval<exposed_pool&>()._add_workers(worker_count)));
 }
+
 } // namespace
 } // namespace framework_tests
 

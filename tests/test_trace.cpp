@@ -490,6 +490,15 @@ TEST_F(test_trace, scope_writes_each_line_as_its_own_event)
 	ASSERT_EQ(second->data(), "second 2");
 }
 
+TEST_F(test_trace, scope_reports_level_it_was_started_at)
+{
+	narrow_trace trace;
+
+	const auto scope = trace.scope(tracing::level::notice);
+
+	ASSERT_EQ(scope.line_level(), tracing::level::notice);
+}
+
 TEST_F(test_trace, scope_event_carries_level_of_its_scope)
 {
 	narrow_trace trace;
@@ -621,6 +630,42 @@ TEST_F(test_trace, exception_from_lazy_argument_becomes_line_text)
 	auto written = trace.get_next_trace();
 	ASSERT_TRUE(written.has_value());
 	ASSERT_NE(written->data().find("Unexpected exception: lazy failure"), std::string::npos);
+}
+
+TEST_F(test_trace, line_of_failed_argument_names_argument_types)
+{
+	narrow_trace trace;
+	int formats = 0;
+	const counted_value value{ &formats };
+
+	trace.log(tracing::level::info, "{} {}", []() -> int
+		{
+			throw std::runtime_error("lazy failure");
+		},
+		value);
+
+	auto written = trace.get_next_trace();
+	ASSERT_TRUE(written.has_value());
+	const auto types_position = written->data().find("Type arguments: ");
+	ASSERT_NE(types_position, std::string::npos);
+	ASSERT_NE(written->data().find("counted_value", types_position), std::string::npos);
+}
+
+TEST_F(test_trace, wide_line_of_failed_argument_names_argument_types)
+{
+	wide_trace trace;
+
+	trace.log(tracing::level::info, L"{} {}", []() -> int
+		{
+			throw std::runtime_error("lazy failure");
+		},
+		returns_wide_string{});
+
+	auto written = trace.get_next_trace();
+	ASSERT_TRUE(written.has_value());
+	const auto types_position = written->data().find(L"Type arguments: ");
+	ASSERT_NE(types_position, std::wstring::npos);
+	ASSERT_NE(written->data().find(L"returns_wide_string", types_position), std::wstring::npos);
 }
 
 TEST_F(test_trace, lazy_arguments_after_throwing_one_are_skipped)
@@ -834,6 +879,78 @@ TEST_F(test_trace, queue_without_room_drops_every_event)
 
 	ASSERT_EQ(trace.dropped_events(), 1u);
 	ASSERT_EQ(trace.size(), size_t{ 0 });
+}
+
+TEST_F(test_trace, lowered_queue_limit_drops_oldest_events_on_next_write)
+{
+	narrow_trace trace;
+	trace.log(tracing::level::info, "first");
+	trace.log(tracing::level::info, "second");
+	trace.log(tracing::level::info, "third");
+	trace.set_queue_limit(1);
+
+	trace.log(tracing::level::info, "fourth");
+
+	const auto kept = trace.get_next_trace();
+	ASSERT_EQ(trace.dropped_events(), 3u);
+	ASSERT_TRUE(kept.has_value());
+	ASSERT_EQ(kept->data(), "fourth");
+	ASSERT_EQ(trace.size(), size_t{ 0 });
+}
+
+TEST_F(test_trace, flush_drops_queued_events)
+{
+	narrow_trace trace;
+	trace.log(tracing::level::info, "first");
+	trace.log(tracing::level::info, "second");
+
+	trace.flush();
+
+	ASSERT_EQ(trace.size(), size_t{ 0 });
+}
+
+TEST_F(test_trace, empty_queue_gives_no_event)
+{
+	narrow_trace trace;
+
+	ASSERT_FALSE(trace.get_next_trace().has_value());
+}
+
+TEST_F(test_trace, wait_returns_queued_event)
+{
+	narrow_trace trace;
+	trace.log(tracing::level::info, "queued");
+
+	const auto event = trace.get_next_trace_wait();
+
+	ASSERT_EQ(event.data(), "queued");
+}
+
+TEST_F(test_trace, timed_wait_gives_no_event_when_no_line_is_written_in_time)
+{
+	narrow_trace trace;
+
+	ASSERT_FALSE(trace.get_next_trace_wait_for(0ms).has_value());
+}
+
+TEST_F(test_trace, timed_wait_is_ended_by_line_written_during_wait)
+{
+	narrow_trace trace;
+	std::promise<void> consumer_started;
+	auto consumer_started_future = consumer_started.get_future();
+	auto waiting = std::async(std::launch::async, [&trace, &consumer_started]
+		{
+			consumer_started.set_value();
+			return trace.get_next_trace_wait_for(60s);
+		});
+	consumer_started_future.wait();
+
+	trace.log(tracing::level::info, "written");
+
+	ASSERT_EQ(waiting.wait_for(10s), std::future_status::ready);
+	const auto event = waiting.get();
+	ASSERT_TRUE(event.has_value());
+	ASSERT_EQ(event->data(), "written");
 }
 
 #if defined(JANECEKVIT_HAS_JTHREAD)
