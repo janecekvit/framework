@@ -53,26 +53,26 @@ public:
 		requires public_access_v<_SetterAccess>
 	= default;
 
-private:
+private: // private setter
 	property& operator=(const property&)
 		requires(!public_access_v<_SetterAccess>)
 	= default;
 
-public:
+public: // public setter
 	template <class _FwdResource = _Resource, class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property>, int> = 0>
 	constexpr property(_FwdResource&& resource)
 		: _resource(std::forward<_FwdResource>(resource))
 	{
 	}
 
-private:
+private: // private setter
 	template <class _FwdResource = _Resource, class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property>, int> = 0>
 	constexpr property(_FwdResource&& resource)
 		: _resource(std::forward<_FwdResource>(resource))
 	{
 	}
 
-public:
+public: // public setter
 	template <
 		class _GetterFwd = getter,
 		class _SetterFwd = setter,
@@ -84,7 +84,7 @@ public:
 	{
 	}
 
-private:
+private: // private setter
 	template <
 		class _GetterFwd = getter,
 		class _SetterFwd = setter,
@@ -96,7 +96,7 @@ private:
 	{
 	}
 
-public:
+public: // public setter
 	template <class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
 	property(property&& other)
 		: _resource(std::forward<_Resource>(other._resource))
@@ -105,7 +105,7 @@ public:
 	{
 	}
 
-private:
+private: // private setter
 	template <class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
 	property(property&& other)
 		: _resource(std::forward<_Resource>(other._resource))
@@ -114,7 +114,7 @@ private:
 	{
 	}
 
-public:
+public: // public setter
 	template <class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
 	property& operator=(property&& other)
 	{
@@ -124,7 +124,7 @@ public:
 		return *this;
 	}
 
-private:
+private: // private setter
 	template <class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
 	property& operator=(property&& other)
 	{
@@ -134,7 +134,7 @@ private:
 		return *this;
 	}
 
-public:
+public: // public setter
 	template <class _FwdResource = _Resource, class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access> && std::is_convertible_v<std::decay_t<_FwdResource>, _Resource> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property>, int> = 0>
 	property& operator=(_FwdResource&& value)
 	{
@@ -142,7 +142,7 @@ public:
 		return *this;
 	}
 
-private:
+private: // private setter
 	template <class _FwdResource = _Resource, class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access> && std::is_convertible_v<std::decay_t<_FwdResource>, _Resource> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property>, int> = 0>
 	property& operator=(_FwdResource&& value)
 	{
@@ -150,6 +150,7 @@ private:
 		return *this;
 	}
 
+private:
 	template <class _FwdResource = _Resource>
 	constexpr void _set(_FwdResource&& resource)
 	{
@@ -169,118 +170,119 @@ private:
 		return _resource;
 	}
 
-public:
+public: // public setter
 	template <class _Input, class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access> && (std::is_same_v<std::remove_cvref_t<_Input>, _Resource> || std::is_same_v<std::remove_cvref_t<_Input>, setter>), int> = 0>
 	constexpr void set(_Input&& value)
 	{
 		_set(std::forward<_Input>(value));
 	}
 
-private:
+private: // private setter
 	template <class _Input, class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
 	constexpr void set(_Input&& value)
 	{
 		_set(std::forward<_Input>(value));
 	}
 
-public:
+public: // public getter
 	template <class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
 	[[nodiscard]] constexpr operator const _Resource&() const&
 	{
 		return _get();
 	}
 
-private:
+private: // private getter
 	template <class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
 	[[nodiscard]] constexpr operator const _Resource&() const&
 	{
 		return _get();
 	}
 
-public:
+public: // public setter and getter
 	template <class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<public_access_v<_Access> && public_access_v<_ReadAccess>, int> = 0>
 	[[nodiscard]] constexpr operator _Resource&() &
 	{
 		return const_cast<_Resource&>(_get());
 	}
 
-private:
+private: // private setter or getter
 	template <class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<!(public_access_v<_Access> && public_access_v<_ReadAccess>), int> = 0>
 	[[nodiscard]] constexpr operator _Resource&() &
 	{
 		return const_cast<_Resource&>(_get());
 	}
 
-public:
+public: // public setter and getter
 	template <class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<public_access_v<_Access> && public_access_v<_ReadAccess>, int> = 0>
 	[[nodiscard]] constexpr operator _Resource&&() &&
 	{
 		return std::move(const_cast<_Resource&&>(_get()));
 	}
 
-private:
+private: // private setter or getter
 	template <class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<!(public_access_v<_Access> && public_access_v<_ReadAccess>), int> = 0>
 	[[nodiscard]] constexpr operator _Resource&&() &&
 	{
 		return std::move(const_cast<_Resource&&>(_get()));
 	}
 
-public:
+public: // public getter
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access> && constraints::is_convertible_v<_Quantified, bool>, int> = 0>
 	[[nodiscard]] constexpr explicit operator bool() const
 	{
 		return static_cast<bool>(_get());
 	}
 
-private:
+private: // private getter
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access> && constraints::is_convertible_v<_Quantified, bool>, int> = 0>
 	[[nodiscard]] constexpr explicit operator bool() const
 	{
 		return static_cast<bool>(_get());
 	}
 
-public:
+public: // public getter
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) begin() const
 	{
 		return _get().begin();
 	}
 
-private:
+private: // private getter
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) begin() const
 	{
 		return _get().begin();
 	}
 
-public:
+public: // public getter
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) end() const
 	{
 		return _get().end();
 	}
 
-private:
+private: // private getter
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) end() const
 	{
 		return _get().end();
 	}
 
-public:
+public: // public getter
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) size() const
 	{
 		return _get().size();
 	}
 
-private:
+private: // private getter
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access> && constraints::is_container_v<_Quantified>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) size() const
 	{
 		return _get().size();
 	}
 
+private:
 	template <bool _IsPointer>
 	[[nodiscard]] constexpr auto _get_pointer() const -> std::conditional_t<_IsPointer, const _Resource&, const _Resource*>
 	{
@@ -294,7 +296,7 @@ private:
 		}
 	}
 
-public:
+public: // public setter and getter
 	template <class _Quantified = _Resource, class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<public_access_v<_Access> && public_access_v<_ReadAccess>, int> = 0>
 	[[nodiscard]] constexpr auto operator->() &
 	{
@@ -302,7 +304,7 @@ public:
 		return const_cast<std::conditional_t<is_pointer, _Resource&, _Resource*>>(_get_pointer<is_pointer>());
 	}
 
-private:
+private: // private setter or getter
 	template <class _Quantified = _Resource, class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<!(public_access_v<_Access> && public_access_v<_ReadAccess>), int> = 0>
 	[[nodiscard]] constexpr auto operator->() &
 	{
@@ -310,42 +312,42 @@ private:
 		return const_cast<std::conditional_t<is_pointer, _Resource&, _Resource*>>(_get_pointer<is_pointer>());
 	}
 
-public:
+public: // public getter
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
 	[[nodiscard]] constexpr auto operator->() const&
 	{
 		return _get_pointer<std::is_pointer_v<_Quantified>>();
 	}
 
-private:
+private: // private getter
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
 	[[nodiscard]] constexpr auto operator->() const&
 	{
 		return _get_pointer<std::is_pointer_v<_Quantified>>();
 	}
 
-public:
+public: // public getter
 	template <class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
 	[[nodiscard]] constexpr const _Resource* operator&() const&
 	{
 		return std::addressof(_get());
 	}
 
-private:
+private: // private getter
 	template <class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
 	[[nodiscard]] constexpr const _Resource* operator&() const&
 	{
 		return std::addressof(_get());
 	}
 
-public:
+public: // public setter and getter
 	template <class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<public_access_v<_Access> && public_access_v<_ReadAccess>, int> = 0>
 	[[nodiscard]] constexpr _Resource* operator&() &
 	{
 		return std::addressof(const_cast<_Resource&>(_get()));
 	}
 
-private:
+private: // private setter or getter
 	template <class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<!(public_access_v<_Access> && public_access_v<_ReadAccess>), int> = 0>
 	[[nodiscard]] constexpr _Resource* operator&() &
 	{
