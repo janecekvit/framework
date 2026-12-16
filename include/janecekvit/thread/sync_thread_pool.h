@@ -15,17 +15,32 @@ Purpose:	header file of static thread pool class
 
 #include <condition_variable>
 #include <coroutine>
+#include <exception>
 #include <functional>
 #include <future>
 #include <list>
+#include <memory>
 #include <mutex>
 #include <queue>
 #include <ranges>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 
 namespace janecekvit::thread
 {
+
+/// <summary>
+/// Thrown where a task finds that its std::stop_token was asked to stop, and where a coroutine was dropped from the queue of a thread pool.
+/// </summary>
+class operation_canceled : public std::exception
+{
+public:
+	[[nodiscard]] const char* what() const noexcept override
+	{
+		return "operation canceled";
+	}
+};
 
 #if defined(JANECEKVIT_HAS_JTHREAD)
 
@@ -116,9 +131,56 @@ public:
 
 	/// <summary>
 	/// Result of schedule(): co_await on it continues the awaiting coroutine on a thread of the pool.
+	/// When clear() drops the coroutine from the queue, co_await throws operation_canceled on the thread that called clear().
 	/// </summary>
 	class schedule_awaiter
 	{
+		class resumption
+		{
+		public:
+			constexpr explicit resumption(schedule_awaiter& awaiter) noexcept
+				: _awaiter(std::addressof(awaiter))
+			{
+			}
+
+			constexpr resumption(resumption&& other) noexcept
+				: _awaiter(std::exchange(other._awaiter, nullptr))
+			{
+			}
+
+			resumption(const resumption&) = delete;
+			resumption& operator=(const resumption&) = delete;
+			resumption& operator=(resumption&&) = delete;
+
+			~resumption()
+			{
+				if (_awaiter == nullptr || !_awaiter->_queued)
+					return;
+
+				_awaiter->_dropped = true;
+				_resume(_awaiter->_awaiting);
+			}
+
+			void operator()()
+			{
+				_resume(std::exchange(_awaiter, nullptr)->_awaiting);
+			}
+
+		private:
+			static void _resume(std::coroutine_handle<> awaiting)
+			{
+				try
+				{
+					awaiting.resume();
+				}
+				catch (...)
+				{
+				}
+			}
+
+			schedule_awaiter* _awaiter;
+		};
+
 	public:
 		constexpr explicit schedule_awaiter(sync_thread_pool& pool) noexcept
 			: _pool(pool)
@@ -130,20 +192,29 @@ public:
 			return false;
 		}
 
-		void await_suspend(std::coroutine_handle<> awaiting) const
+		void await_suspend(std::coroutine_handle<> awaiting)
 		{
-			_pool.add_task([awaiting]()
-				{
-					awaiting.resume();
-				});
+			_awaiting = awaiting;
+			_queued = false;
+			_dropped = false;
+
+			std::scoped_lock lock(_pool._mutex);
+			_pool._tasks.emplace(resumption{ *this });
+			_queued = true;
+			_pool._condition.notify_one();
 		}
 
-		constexpr void await_resume() const noexcept
+		constexpr void await_resume() const
 		{
+			if (_dropped)
+				throw operation_canceled{};
 		}
 
 	private:
 		sync_thread_pool& _pool;
+		std::coroutine_handle<> _awaiting;
+		bool _queued = false;
+		bool _dropped = false;
 	};
 
 public:
@@ -225,6 +296,7 @@ public:
 
 	/// <summary>
 	/// Drops the queued tasks that no worker has taken yet. The future of a dropped waitable task throws std::future_error.
+	/// A coroutine that waited there after co_await schedule() continues on the calling thread, where co_await throws operation_canceled.
 	/// </summary>
 	void clear()
 	{

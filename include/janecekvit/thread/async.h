@@ -421,17 +421,7 @@ task<std::vector<when_all_slot<_T>>> when_all_slots(std::vector<task<_T>> awaite
 }
 } // namespace details
 
-/// <summary>
-/// Thrown where a task finds that its std::stop_token was asked to stop.
-/// </summary>
-class operation_canceled : public std::exception
-{
-public:
-	[[nodiscard]] const char* what() const noexcept override
-	{
-		return "operation canceled";
-	}
-};
+using thread::operation_canceled;
 
 /// <summary>
 /// Starts the task on the calling thread, which runs it up to its first suspension.

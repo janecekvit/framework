@@ -178,6 +178,35 @@ async::task<bool> meet_on_pool(sync_thread_pool& pool, rendezvous& meeting)
 	co_return meeting.arrive_and_wait();
 }
 
+async::task<std::thread::id> thread_of_cancellation_after_schedule(sync_thread_pool& pool)
+{
+	try
+	{
+		co_await pool.schedule();
+	}
+	catch (const async::operation_canceled&)
+	{
+		co_return std::this_thread::get_id();
+	}
+
+	co_return std::thread::id{};
+}
+
+async::task<std::thread::id> thread_after_schedule_repeated_on_cancellation(sync_thread_pool& pool)
+{
+	auto scheduled = pool.schedule();
+	try
+	{
+		co_await scheduled;
+	}
+	catch (const async::operation_canceled&)
+	{
+	}
+
+	co_await scheduled;
+	co_return std::this_thread::get_id();
+}
+
 async::task<int> value_unless_stopped(manual_event& event, std::stop_token token)
 {
 	co_await event;
@@ -531,6 +560,83 @@ TEST_F(test_async, run_on_skips_function_when_stop_was_requested_while_it_waited
 		},
 		source.get_token()));
 	source.request_stop();
+	release.set_value();
+
+	ASSERT_TRUE(finishes(result));
+	ASSERT_THROW(result.get(), async::operation_canceled);
+	ASSERT_FALSE(called);
+}
+
+TEST_F(test_async, coroutine_dropped_from_queue_by_clear_gets_operation_canceled)
+{
+	std::promise<void> release;
+	sync_thread_pool pool(1);
+	pool.add_task([released = release.get_future().share()]()
+		{
+			released.wait();
+		});
+
+	auto result = async::start(thread_after_schedule(pool));
+	pool.clear();
+	release.set_value();
+
+	ASSERT_TRUE(finishes(result));
+	ASSERT_THROW(static_cast<void>(result.get()), async::operation_canceled);
+}
+
+TEST_F(test_async, coroutine_dropped_by_clear_continues_on_thread_that_called_clear)
+{
+	std::promise<void> release;
+	sync_thread_pool pool(1);
+	pool.add_task([released = release.get_future().share()]()
+		{
+			released.wait();
+		});
+
+	auto canceled_on = async::start(thread_of_cancellation_after_schedule(pool));
+	pool.clear();
+	release.set_value();
+
+	ASSERT_TRUE(finishes(canceled_on));
+	ASSERT_EQ(canceled_on.get(), std::this_thread::get_id());
+}
+
+TEST_F(test_async, schedule_awaited_again_after_it_was_dropped_continues_on_pool_thread)
+{
+	std::promise<void> release;
+	sync_thread_pool pool(1);
+	pool.add_task([released = release.get_future().share()]()
+		{
+			released.wait();
+		});
+
+	auto resumed_on = async::start(thread_after_schedule_repeated_on_cancellation(pool));
+	pool.clear();
+	release.set_value();
+	auto pool_thread = pool.add_waitable_task([]()
+		{
+			return std::this_thread::get_id();
+		});
+
+	ASSERT_TRUE(finishes(resumed_on));
+	ASSERT_EQ(resumed_on.get(), pool_thread.get());
+}
+
+TEST_F(test_async, run_on_dropped_by_clear_does_not_call_function)
+{
+	bool called = false;
+	std::promise<void> release;
+	sync_thread_pool pool(1);
+	pool.add_task([released = release.get_future().share()]()
+		{
+			released.wait();
+		});
+
+	auto result = async::start(async::run_on(pool, [&called]()
+		{
+			called = true;
+		}));
+	pool.clear();
 	release.set_value();
 
 	ASSERT_TRUE(finishes(result));
