@@ -926,6 +926,22 @@ TEST_F(test_trace, wait_returns_queued_event)
 	ASSERT_EQ(event.data(), "queued");
 }
 
+TEST_F(test_trace, wait_blocks_until_line_is_written)
+{
+	narrow_trace trace;
+	auto waiting = std::async(std::launch::async, [&trace]
+		{
+			return trace.get_next_trace_wait();
+		});
+	const auto status_before_line = waiting.wait_for(50ms);
+
+	trace.log(tracing::level::info, "written");
+
+	ASSERT_EQ(status_before_line, std::future_status::timeout);
+	ASSERT_EQ(waiting.wait_for(10s), std::future_status::ready);
+	ASSERT_EQ(waiting.get().data(), "written");
+}
+
 TEST_F(test_trace, timed_wait_gives_no_event_when_no_line_is_written_in_time)
 {
 	narrow_trace trace;
