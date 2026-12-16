@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <gtest/gtest.h>
+#include <memory>
 #include <numeric>
 #include <ranges>
 #include <string>
@@ -73,6 +74,21 @@ inline constexpr extensions::extension_method sum{ []<std::ranges::input_range _
 		return std::accumulate(std::ranges::begin(range), std::ranges::end(range), std::ranges::range_value_t<_Range>{});
 	} };
 
+inline constexpr extensions::extension_method width_of{ [](rectangle& shape) noexcept -> int&
+	{
+		return shape.width;
+	} };
+
+inline constexpr extensions::extension_method release_value{ [](std::unique_ptr<int> owned)
+	{
+		return *owned;
+	} };
+
+inline constexpr extensions::extension_method_with_arguments is_between{ [](int value, int low, int high) noexcept
+	{
+		return low <= value && value <= high;
+	} };
+
 inline constexpr extensions::extension_method_with_arguments add{ [](int value, int addend) noexcept
 	{
 		return value + addend;
@@ -133,20 +149,65 @@ TEST_F(test_extension_method, composes_extensions)
 	ASSERT_EQ("\t hello \n" | normalize, "HELLO");
 }
 
-TEST_F(test_extension_method, builds_predicates)
+TEST_F(test_extension_method, composition_applies_first_extension_first)
+{
+	constexpr auto add_one_then_double = add(1) | twice;
+
+	ASSERT_EQ(3 | add_one_then_double, 8);
+}
+
+TEST_F(test_extension_method, pipe_returns_reference_given_by_callable)
+{
+	rectangle shape{ .width = 3, .height = 4 };
+
+	(shape | width_of) = 7;
+
+	ASSERT_EQ(shape.width, 7);
+}
+
+TEST_F(test_extension_method, call_returns_reference_given_by_callable)
+{
+	rectangle shape{ .width = 3, .height = 4 };
+
+	width_of(shape) = 7;
+
+	ASSERT_EQ(shape.width, 7);
+}
+
+TEST_F(test_extension_method, rvalue_subject_is_moved_into_callable)
+{
+	ASSERT_EQ(std::make_unique<int>(5) | release_value, 5);
+}
+
+TEST_F(test_extension_method, conjunction_holds_only_when_both_predicates_hold)
 {
 	constexpr auto is_even_and_positive = is_even && is_positive;
-	constexpr auto is_odd_or_negative = !is_even || !is_positive;
 
 	ASSERT_TRUE(4 | is_even_and_positive);
 	ASSERT_FALSE(-4 | is_even_and_positive);
 	ASSERT_FALSE(3 | is_even_and_positive);
-	ASSERT_TRUE(3 | is_odd_or_negative);
-	ASSERT_TRUE(-4 | is_odd_or_negative);
-	ASSERT_FALSE(4 | is_odd_or_negative);
+	ASSERT_FALSE(-3 | is_even_and_positive);
 }
 
-TEST_F(test_extension_method, predicates_short_circuit)
+TEST_F(test_extension_method, disjunction_holds_when_either_predicate_holds)
+{
+	constexpr auto is_even_or_positive = is_even || is_positive;
+
+	ASSERT_TRUE(4 | is_even_or_positive);
+	ASSERT_TRUE(-4 | is_even_or_positive);
+	ASSERT_TRUE(3 | is_even_or_positive);
+	ASSERT_FALSE(-3 | is_even_or_positive);
+}
+
+TEST_F(test_extension_method, negation_inverts_predicate)
+{
+	constexpr auto is_odd = !is_even;
+
+	ASSERT_TRUE(3 | is_odd);
+	ASSERT_FALSE(4 | is_odd);
+}
+
+TEST_F(test_extension_method, conjunction_skips_second_predicate_when_first_fails)
 {
 	int evaluated_count = 0;
 	const extensions::extension_method counted{ [&evaluated_count](int)
@@ -156,6 +217,19 @@ TEST_F(test_extension_method, predicates_short_circuit)
 		} };
 
 	static_cast<void>(3 | (is_even && counted));
+
+	ASSERT_EQ(evaluated_count, 0);
+}
+
+TEST_F(test_extension_method, disjunction_skips_second_predicate_when_first_holds)
+{
+	int evaluated_count = 0;
+	const extensions::extension_method counted{ [&evaluated_count](int)
+		{
+			++evaluated_count;
+			return true;
+		} };
+
 	static_cast<void>(4 | (is_even || counted));
 
 	ASSERT_EQ(evaluated_count, 0);
@@ -164,6 +238,12 @@ TEST_F(test_extension_method, predicates_short_circuit)
 TEST_F(test_extension_method, binds_arguments)
 {
 	ASSERT_EQ(40 | add(2), 42);
+}
+
+TEST_F(test_extension_method, binds_several_arguments_in_given_order)
+{
+	ASSERT_TRUE(3 | is_between(1, 5));
+	ASSERT_FALSE(7 | is_between(1, 5));
 }
 
 TEST_F(test_extension_method, bound_arguments_are_copied)

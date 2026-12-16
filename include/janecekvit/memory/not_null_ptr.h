@@ -123,11 +123,6 @@ public:
 		std::swap(lhs._deleter, rhs._deleter);
 	}
 
-	[[nodiscard]] constexpr _Type& get() noexcept
-	{
-		return _pointer;
-	}
-
 	[[nodiscard]] constexpr const _Type& get() const noexcept
 	{
 		return _pointer;
