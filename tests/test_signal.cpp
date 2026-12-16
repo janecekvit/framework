@@ -239,6 +239,27 @@ TEST_F(test_signal, reset_lowers_manual_signal)
 	ASSERT_FALSE(signal.wait_for(lock, 0ms));
 }
 
+TEST_F(test_signal, manual_signal_lowered_by_reset_holds_waiter_until_next_signalize)
+{
+	manual_signal signal;
+	signal.signalize();
+	signal.reset();
+	std::latch holding_mutex(1);
+	auto waiter = std::async(std::launch::async, [&]()
+		{
+			std::unique_lock lock(_condition_mutex);
+			holding_mutex.count_down();
+			signal.wait(lock);
+		});
+	wait_until_waiters_released_mutex(holding_mutex);
+	const auto status_before_signal = waiter.wait_for(50ms);
+
+	signal.signalize();
+
+	ASSERT_EQ(status_before_signal, std::future_status::timeout);
+	ASSERT_TRUE(finishes_in_time(waiter));
+}
+
 TEST_F(test_signal, reset_alone_releases_no_waiter)
 {
 	manual_signal signal;
@@ -339,6 +360,69 @@ TEST_F(test_signal, signalize_all_without_waiter_is_kept_for_next_waiter)
 	ASSERT_TRUE(signal.wait_for(lock, 0ms));
 }
 
+TEST_F(test_signal, signalize_all_without_waiter_releases_only_next_waiter)
+{
+	condition_signal signal;
+	signal.signalize_all();
+	{
+		std::unique_lock lock(_condition_mutex);
+		ASSERT_TRUE(signal.wait_for(lock, 0ms));
+	}
+
+	std::latch holding_mutex(1);
+	auto later_waiter = std::async(std::launch::async, [&]()
+		{
+			std::unique_lock lock(_condition_mutex);
+			holding_mutex.count_down();
+			signal.wait(lock);
+		});
+	wait_until_waiters_released_mutex(holding_mutex);
+	const auto status_before_signal = later_waiter.wait_for(50ms);
+
+	signal.signalize();
+
+	ASSERT_EQ(status_before_signal, std::future_status::timeout);
+	ASSERT_TRUE(finishes_in_time(later_waiter));
+}
+
+TEST_F(test_signal, signalize_all_after_waiter_left_is_kept_for_next_waiter)
+{
+	condition_signal signal;
+	std::latch holding_mutex(1);
+	auto earlier_waiter = std::async(std::launch::async, [&]()
+		{
+			std::unique_lock lock(_condition_mutex);
+			holding_mutex.count_down();
+			signal.wait(lock);
+		});
+	wait_until_waiters_released_mutex(holding_mutex);
+	signal.signalize();
+	ASSERT_TRUE(finishes_in_time(earlier_waiter));
+
+	signal.signalize_all();
+
+	ASSERT_TRUE(signal.is_signalized());
+}
+
+TEST_F(test_signal, signalize_all_after_timed_waiter_left_is_kept_for_next_waiter)
+{
+	condition_signal signal;
+	std::latch holding_mutex(1);
+	auto earlier_waiter = std::async(std::launch::async, [&]()
+		{
+			std::unique_lock lock(_condition_mutex);
+			holding_mutex.count_down();
+			return signal.wait_for(lock, 60s);
+		});
+	wait_until_waiters_released_mutex(holding_mutex);
+	signal.signalize();
+	ASSERT_TRUE(finishes_in_time(earlier_waiter));
+
+	signal.signalize_all();
+
+	ASSERT_TRUE(signal.is_signalized());
+}
+
 TEST_F(test_signal, signalize_all_raises_manual_signal)
 {
 	manual_signal signal;
@@ -411,6 +495,43 @@ TEST_F(test_signal, condition_wait_for_takes_raised_signal)
 
 	ASSERT_TRUE(released);
 	ASSERT_FALSE(signal.is_signalized());
+}
+
+TEST_F(test_signal, semaphore_wait_for_checks_predicate_again_when_time_runs_out)
+{
+	semaphore_signal signal;
+	int calls = 0;
+
+	ASSERT_TRUE(signal.wait_for(0ms, [&calls]()
+		{
+			return ++calls > 1;
+		}));
+}
+
+TEST_F(test_signal, semaphore_wait_for_reports_signal_raised_as_time_runs_out)
+{
+	semaphore_signal signal;
+	int calls = 0;
+
+	ASSERT_TRUE(signal.wait_for(0ms, [&signal, &calls]()
+		{
+			if (++calls == 2)
+				signal.signalize();
+
+			return false;
+		}));
+}
+
+TEST_F(test_signal, condition_wait_for_checks_predicate_again_when_time_runs_out)
+{
+	condition_signal signal;
+	std::unique_lock lock(_condition_mutex);
+	int calls = 0;
+
+	ASSERT_TRUE(signal.wait_for(lock, 0ms, [&calls]()
+		{
+			return ++calls > 1;
+		}));
 }
 
 TEST_F(test_signal, semaphore_wait_for_with_true_predicate_reports_release_without_signal)

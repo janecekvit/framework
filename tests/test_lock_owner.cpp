@@ -420,6 +420,36 @@ TEST_F(test_lock_owner, timed_wait_of_unlocked_holder_reports_operation_not_perm
 	ASSERT_EQ(reported, std::errc::operation_not_permitted);
 }
 
+TEST_F(test_lock_owner, wait_without_predicate_of_unlocked_holder_reports_operation_not_permitted)
+{
+	debug_owner owner;
+	std::condition_variable_any condition;
+	auto lock = owner.exclusive();
+	lock.unlock();
+
+	const auto reported = error_reported_by([&lock, &condition]()
+		{
+			lock.wait(condition);
+		});
+
+	ASSERT_EQ(reported, std::errc::operation_not_permitted);
+}
+
+TEST_F(test_lock_owner, timed_wait_without_predicate_of_unlocked_holder_reports_operation_not_permitted)
+{
+	debug_owner owner;
+	std::condition_variable_any condition;
+	auto lock = owner.exclusive();
+	lock.unlock();
+
+	const auto reported = error_reported_by([&lock, &condition]()
+		{
+			std::ignore = lock.wait_for(condition, 0ms);
+		});
+
+	ASSERT_EQ(reported, std::errc::operation_not_permitted);
+}
+
 TEST_F(test_lock_owner, exclusive_holder_is_recorded_while_it_owns_lock)
 {
 	debug_owner owner;
@@ -890,6 +920,70 @@ TEST_F(test_lock_owner, requested_stop_ends_timed_wait)
 
 	ASSERT_FALSE(predicate_held);
 }
+
+TEST_F(test_lock_owner, stoppable_wait_reports_predicate_that_holds)
+{
+	debug_owner owner;
+	std::condition_variable_any condition;
+	auto lock = owner.exclusive();
+
+	const bool predicate_held = lock.wait(condition, std::stop_token{}, []()
+		{
+			return true;
+		});
+
+	ASSERT_TRUE(predicate_held);
+}
+
+TEST_F(test_lock_owner, stoppable_timed_wait_reports_predicate_that_holds)
+{
+	debug_owner owner;
+	std::condition_variable_any condition;
+	auto lock = owner.exclusive();
+
+	const bool predicate_held = lock.wait_for(condition, std::stop_token{}, 0ms, []()
+		{
+			return true;
+		});
+
+	ASSERT_TRUE(predicate_held);
+}
+
+TEST_F(test_lock_owner, stoppable_wait_of_unlocked_holder_reports_operation_not_permitted)
+{
+	debug_owner owner;
+	std::condition_variable_any condition;
+	auto lock = owner.exclusive();
+	lock.unlock();
+
+	const auto reported = error_reported_by([&lock, &condition]()
+		{
+			std::ignore = lock.wait(condition, std::stop_token{}, []()
+				{
+					return true;
+				});
+		});
+
+	ASSERT_EQ(reported, std::errc::operation_not_permitted);
+}
+
+TEST_F(test_lock_owner, stoppable_timed_wait_of_unlocked_holder_reports_operation_not_permitted)
+{
+	debug_owner owner;
+	std::condition_variable_any condition;
+	auto lock = owner.exclusive();
+	lock.unlock();
+
+	const auto reported = error_reported_by([&lock, &condition]()
+		{
+			std::ignore = lock.wait_for(condition, std::stop_token{}, 0ms, []()
+				{
+					return true;
+				});
+		});
+
+	ASSERT_EQ(reported, std::errc::operation_not_permitted);
+}
 #endif
 
 TEST_F(test_lock_owner, wait_leaves_lvalue_predicate_intact)
@@ -906,6 +1000,20 @@ TEST_F(test_lock_owner, wait_leaves_lvalue_predicate_intact)
 	lock.wait(condition, predicate);
 
 	ASSERT_TRUE(predicate());
+}
+
+TEST_F(test_lock_owner, wait_of_untracked_holder_records_nothing)
+{
+	runtime_owner owner;
+	std::condition_variable_any condition;
+	auto lock = owner.exclusive();
+
+	lock.wait(condition, []()
+		{
+			return true;
+		});
+
+	ASSERT_FALSE(owner.get_exclusive_lock_details().has_value());
 }
 
 TEST_F(test_lock_owner, runtime_owner_records_nothing_until_tracking_is_enabled)
