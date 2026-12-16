@@ -35,6 +35,13 @@ Purpose:	header for compiler support
 #define JANECEKVIT_NO_UNIQUE_ADDRESS
 #endif
 
+// Clang accepts an attribute on a concept from version 19.
+#if defined(__clang__) && __clang_major__ < 19
+#define JANECEKVIT_DEPRECATED_CONCEPT(message)
+#else
+#define JANECEKVIT_DEPRECATED_CONCEPT(message) [[deprecated(message)]]
+#endif
+
 #if defined(__clang__) && __has_cpp_attribute(clang::lifetimebound)
 #define JANECEKVIT_LIFETIMEBOUND [[clang::lifetimebound]]
 #elif defined(_MSC_VER) && __has_cpp_attribute(msvc::lifetimebound)

@@ -355,7 +355,7 @@ template <class _String>
 concept format_output = std::is_same_v<_String, std::string> || std::is_same_v<_String, std::wstring>;
 
 template <class _String>
-concept format_outout [[deprecated("use format_output")]] = format_output<_String>;
+concept format_outout JANECEKVIT_DEPRECATED_CONCEPT("use format_output") = format_output<_String>;
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 /// <summary>
