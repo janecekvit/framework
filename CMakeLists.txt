@@ -175,6 +175,9 @@ if(PROJECT_IS_TOP_LEVEL)
         )
     endfunction()
 
+    # Group the targets into folders in IDEs
+    set_property(GLOBAL PROPERTY USE_FOLDERS ON)
+
     # Create a custom target to show headers in IDEs
     add_custom_target(framework_headers SOURCES ${FRAMEWORK_HEADERS})
 
@@ -219,7 +222,9 @@ if(PROJECT_IS_TOP_LEVEL)
             GIT_TAG        52eb8108c5bdec04579160ae17225d66034bd723 # v1.17.0
         )
 
+        set(CMAKE_FOLDER "ThirdParty")
         FetchContent_MakeAvailable(googletest)
+        unset(CMAKE_FOLDER)
 
         # Manual check - fail if GMock exists
         if(TARGET gmock OR TARGET gmock_main)
@@ -287,6 +292,7 @@ if(PROJECT_IS_TOP_LEVEL)
         gtest_discover_tests(framework_tests)
 
         # Targets that must fail to build with the stated diagnostic
+        set(CMAKE_FOLDER "Diagnostics")
         if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
             add_library(holder_reference_outlives_lock OBJECT EXCLUDE_FROM_ALL tests/test_concurrent.cpp)
             target_link_libraries(holder_reference_outlives_lock PRIVATE framework gtest)
@@ -333,6 +339,7 @@ if(PROJECT_IS_TOP_LEVEL)
                 TIMEOUT 300
                 RESOURCE_LOCK build_tree)
         endif()
+        unset(CMAKE_FOLDER)
 
         message(STATUS "Testing enabled with strict warnings")
     endif()
@@ -396,6 +403,7 @@ if(PROJECT_IS_TOP_LEVEL)
     # ======================
     #     CUSTOM TARGETS
     # ======================
+    set(CMAKE_FOLDER "Tools")
 
     # Clear target
     add_custom_target(CLEAN_BUILD
@@ -494,6 +502,7 @@ if(PROJECT_IS_TOP_LEVEL)
             message(STATUS "clang-format not found, formatting targets are disabled")
         endif()
     endif()
+    unset(CMAKE_FOLDER)
 endif()
 
 # Installation

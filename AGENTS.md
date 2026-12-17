@@ -96,10 +96,12 @@ GoogleTest only; GMock is disabled and the configure fails if it gets built.
 ## Examples
 
 - A feature whose use takes more than a few lines has an example: `examples/<name>.cpp` with one function, `examples::run_<name>()`, declared in `examples/examples.h` and listed in `examples/main.cpp` and in `EXAMPLE_NAMES` of `CMakeLists.txt`. The README links it.
+- A feature with variants (a tracking policy, a synchronization primitive, an access tag) gets one case for each: a function in the anonymous namespace named by what it does, called from `run_<name>()`, whose output line starts with the type it uses.
 - All examples build into one program, `framework_examples`, with the warnings of the tests. Without an argument it runs every example, with a name that one; CTest runs each as `example.<name>`.
 - An example uses the public headers only, runs to the end without input, files or network, and prints what it shows. Its output is its explanation, so it carries no comments.
 - Deterministic like a test: threads are ordered by a primitive, never by a sleep, and the output does not depend on timing.
 - The README shows C++ only for a feature that fits in a few lines. Anything longer goes into an example, which is compiled; the README describes the behavior and links it.
+- Targets show in IDE folders: the tests that must fail to build in `Diagnostics`, googletest in `ThirdParty`, the custom targets in `Tools`. A new target of such a kind is created while `CMAKE_FOLDER` names its folder.
 - `examples/trace.cpp` compiles to a notice without `JANECEKVIT_HAS_STD_FORMAT`, because `trace.h` needs `std::format`.
 
 ## Public API

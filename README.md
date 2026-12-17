@@ -150,7 +150,7 @@ The installed package moves from `<prefix>/include/framework/` to `<prefix>/incl
 
 ## Examples
 
-The features whose use takes more than a few lines have an example in [`examples/`](examples): one file with one function that runs to the end and prints what it shows. All of them build into one program, `framework_examples`, when the framework is the top-level project (`FRAMEWORK_BUILD_EXAMPLES`, on by default). Without an argument it runs every example, with a name only that one. CTest runs each as `example.<name>`, so CI builds and runs them with every compiler.
+The features whose use takes more than a few lines have an example in [`examples/`](examples): one file with one function that runs to the end and prints what it shows. A feature with several variants (a tracking policy, a synchronization primitive, an access tag) has one named case for each, and the line a case prints starts with the type it uses. All of them build into one program, `framework_examples`, when the framework is the top-level project (`FRAMEWORK_BUILD_EXAMPLES`, on by default). Without an argument it runs every example, with a name only that one. CTest runs each as `example.<name>`, so CI builds and runs them with every compiler.
 
 ```bash
 cmake --preset cpp23-debug -B out/build/cpp23-debug
@@ -165,15 +165,15 @@ ctest --test-dir out/build/cpp23-debug -C Debug -R "^example\."
 | [`extension_method.cpp`](examples/extension_method.cpp) | `extensions/extension_method.h` | extensions over `std::string_view` and a struct, combined predicates in `std::ranges` |
 | [`cloneable.cpp`](examples/cloneable.cpp) | `memory/cloneable.h` | a vector of shapes copied through the base class |
 | [`not_null_ptr.cpp`](examples/not_null_ptr.cpp) | `memory/not_null_ptr.h` | shared, in-place, owning and non-owning pointers, a rejected null |
-| [`property.cpp`](examples/property.cpp) | `utility/property.h` | a thermostat with a value property, a private setter and two properties behind a getter and setter |
+| [`property.cpp`](examples/property.cpp) | `utility/property.h` | a thermostat with one member for each kind: a stored value, a setter that clamps, a computed value, a private setter, a private getter |
 | [`heterogeneous_container.cpp`](examples/heterogeneous_container.cpp) | `storage/heterogeneous_container.h` | values of several types in one container, read by type |
 | [`parameter_pack.cpp`](examples/parameter_pack.cpp) | `storage/parameter_pack.h` | commands with one signature and different arguments |
 | [`resource_wrapper.cpp`](examples/resource_wrapper.cpp) | `storage/resource_wrapper.h` | a handle closed by a deleter, a deleter that throws |
-| [`concurrent.cpp`](examples/concurrent.cpp) | `synchronization/concurrent.h` | four threads writing one map, a shared read, a copy that shares the map |
+| [`concurrent.cpp`](examples/concurrent.cpp) | `synchronization/concurrent.h` | four threads writing one map, a copy that shares the map, the same resource behind `resource_owner_release`, `resource_owner_debug` and `resource_owner_runtime` |
 | [`mirrored.cpp`](examples/mirrored.cpp) | `synchronization/mirrored.h` | a reader that keeps reading while the writer updates |
-| [`lock_owner.cpp`](examples/lock_owner.cpp) | `synchronization/lock_owner.h` | runtime lock tracking with a logging callback |
-| [`signal.cpp`](examples/signal.cpp) | `synchronization/signal.h` | an auto reset signal for one worker, a manual reset signal for all |
-| [`wait_for_multiple_signals.cpp`](examples/wait_for_multiple_signals.cpp) | `synchronization/wait_for_multiple_signals.h` | a worker that serves requests in the order of the enum until it is stopped |
+| [`lock_owner.cpp`](examples/lock_owner.cpp) | `synchronization/lock_owner.h` | `lock_owner_release`, `lock_owner_debug` and `lock_owner_runtime` side by side, the logging callback, a plain `std::mutex`, what the alias of the build records |
+| [`signal.cpp`](examples/signal.cpp) | `synchronization/signal.h` | an auto reset signal for one worker, a signal kept for a late waiter, a manual reset signal for all, a wait under a shared lock |
+| [`wait_for_multiple_signals.cpp`](examples/wait_for_multiple_signals.cpp) | `synchronization/wait_for_multiple_signals.h` | a worker that serves requests in the order of the enum until it is stopped, a timeout, the condition variable variant |
 | [`sync_thread_pool.cpp`](examples/sync_thread_pool.cpp) | `thread/sync_thread_pool.h` | waitable tasks, a failing task, tasks finished by the destructor |
 | [`trace.cpp`](examples/trace.cpp) | `tracing/trace.h` | levels, a lazy argument, scopes and a custom level, read back from the queue |
 
