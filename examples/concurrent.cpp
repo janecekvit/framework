@@ -5,6 +5,8 @@
 #include <iostream>
 #include <string>
 #include <thread>
+#include <typeindex>
+#include <typeinfo>
 #include <vector>
 
 using namespace janecekvit::synchronization;
@@ -13,10 +15,6 @@ namespace
 {
 template <class _Owner>
 concept records_locks = requires(const _Owner& owner) { owner.get_exclusive_lock_details(); };
-
-static_assert(!records_locks<concurrent::resource_owner_release<std::vector<int>>>);
-static_assert(records_locks<concurrent::resource_owner_debug<std::vector<int>>>);
-static_assert(records_locks<concurrent::resource_owner_runtime<std::vector<int>>>);
 
 void write_one_map_from_four_threads()
 {
@@ -54,6 +52,8 @@ void share_one_map_between_copies()
 
 void own_a_resource_without_tracking()
 {
+	static_assert(!records_locks<concurrent::resource_owner_release<std::vector<int>>>);
+
 	concurrent::resource_owner_release<std::vector<int>> queue;
 	queue.exclusive()->emplace_back(1);
 	std::cout << "resource_owner_release: " << queue.concurrent()->size() << " item, no lock details exist\n";
@@ -61,6 +61,8 @@ void own_a_resource_without_tracking()
 
 void own_a_resource_with_tracking_always_on()
 {
+	static_assert(records_locks<concurrent::resource_owner_debug<std::vector<int>>>);
+
 	concurrent::resource_owner_debug<std::vector<int>> queue;
 
 	auto writer = queue.exclusive();
@@ -80,6 +82,10 @@ void own_a_resource_with_tracking_switched_at_run_time()
 		std::cout << "resource_owner_runtime, tracking off: writer recorded: " << queue.get_exclusive_lock_details().has_value() << '\n';
 	}
 
+	lock_tracking_runtime::set_logging_callback([](const lock_information& information, const void*)
+		{
+			std::cout << "  callback: lock taken at line " << information.Location.line() << ", it guards the vector: " << (information.ResourceType == std::type_index(typeid(std::vector<int>))) << '\n';
+		});
 	lock_tracking_runtime::enable_tracking();
 
 	{
@@ -89,11 +95,7 @@ void own_a_resource_with_tracking_switched_at_run_time()
 	}
 
 	lock_tracking_runtime::disable_tracking();
-}
-
-void own_a_resource_with_the_alias_of_this_build()
-{
-	std::cout << "resource_owner of this build records locks: " << records_locks<concurrent::resource_owner<std::vector<int>>> << '\n';
+	lock_tracking_runtime::clear_logging_callback();
 }
 } // namespace
 
@@ -106,5 +108,4 @@ void examples::run_concurrent()
 	own_a_resource_without_tracking();
 	own_a_resource_with_tracking_always_on();
 	own_a_resource_with_tracking_switched_at_run_time();
-	own_a_resource_with_the_alias_of_this_build();
 }

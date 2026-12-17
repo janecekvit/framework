@@ -4,6 +4,7 @@
 
 #include <iostream>
 #include <mutex>
+#include <shared_mutex>
 #include <thread>
 
 using namespace janecekvit::synchronization;
@@ -16,14 +17,10 @@ concept records_locks = requires(const _Owner& owner) { owner.get_exclusive_lock
 template <class _Owner>
 concept has_readers = requires(const _Owner& owner) { owner.concurrent(); };
 
-static_assert(!records_locks<lock_owner_release<>>);
-static_assert(records_locks<lock_owner_debug<>>);
-static_assert(records_locks<lock_owner_runtime<>>);
-static_assert(has_readers<lock_owner_debug<>>);
-static_assert(!has_readers<lock_owner_debug<std::mutex>>);
-
 void lock_without_tracking()
 {
+	static_assert(!records_locks<lock_owner_release<>>);
+
 	lock_owner_release<> account_lock;
 	int balance = 0;
 
@@ -38,6 +35,8 @@ void lock_without_tracking()
 
 void lock_with_tracking_always_on()
 {
+	static_assert(records_locks<lock_owner_debug<>>);
+
 	lock_owner_debug<> account_lock;
 
 	{
@@ -75,16 +74,17 @@ void lock_with_tracking_switched_at_run_time()
 	lock_tracking_runtime::clear_logging_callback();
 }
 
-void lock_a_plain_mutex()
+void lock_with_a_std_mutex()
 {
-	lock_owner_debug<std::mutex> queue_lock;
-	const auto writer = queue_lock.exclusive();
-	std::cout << "lock_owner_debug<std::mutex>: exclusive locks only, writer recorded: " << queue_lock.get_exclusive_lock_details().has_value() << '\n';
-}
+	static_assert(has_readers<lock_owner_debug<std::shared_mutex>>);
+	static_assert(!has_readers<lock_owner_debug<std::mutex>>);
 
-void lock_with_the_alias_of_this_build()
-{
-	std::cout << "lock_owner of this build records locks: " << records_locks<lock_owner<>> << '\n';
+	lock_owner_debug<std::mutex> queue_lock;
+	int queued = 0;
+
+	const auto writer = queue_lock.exclusive();
+	++queued;
+	std::cout << "lock_owner_debug<std::mutex>: has exclusive() only, queued " << queued << ", writer recorded: " << queue_lock.get_exclusive_lock_details().has_value() << '\n';
 }
 } // namespace
 
@@ -95,6 +95,5 @@ void examples::run_lock_owner()
 	lock_without_tracking();
 	lock_with_tracking_always_on();
 	lock_with_tracking_switched_at_run_time();
-	lock_a_plain_mutex();
-	lock_with_the_alias_of_this_build();
+	lock_with_a_std_mutex();
 }

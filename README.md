@@ -161,7 +161,7 @@ ctest --test-dir out/build/cpp23-debug -C Debug -R "^example\."
 
 | Example | Header under `janecekvit/` | Shows |
 | --- | --- | --- |
-| [`exception.cpp`](examples/exception.cpp) | `exception/exception.h` | a formatted throw with its location, a wide exception read as UTF-8 |
+| [`exception.cpp`](examples/exception.cpp) | `exception/exception.h` | `throw_exception` with a narrow and a wide format and its arguments, the constructor that takes them as a tuple |
 | [`extension_method.cpp`](examples/extension_method.cpp) | `extensions/extension_method.h` | extensions over `std::string_view` and a struct, combined predicates in `std::ranges` |
 | [`cloneable.cpp`](examples/cloneable.cpp) | `memory/cloneable.h` | a vector of shapes copied through the base class |
 | [`not_null_ptr.cpp`](examples/not_null_ptr.cpp) | `memory/not_null_ptr.h` | shared, in-place, owning and non-owning pointers, a rejected null |
@@ -169,9 +169,9 @@ ctest --test-dir out/build/cpp23-debug -C Debug -R "^example\."
 | [`heterogeneous_container.cpp`](examples/heterogeneous_container.cpp) | `storage/heterogeneous_container.h` | values of several types in one container, read by type |
 | [`parameter_pack.cpp`](examples/parameter_pack.cpp) | `storage/parameter_pack.h` | commands with one signature and different arguments |
 | [`resource_wrapper.cpp`](examples/resource_wrapper.cpp) | `storage/resource_wrapper.h` | a handle closed by a deleter, a deleter that throws |
-| [`concurrent.cpp`](examples/concurrent.cpp) | `synchronization/concurrent.h` | four threads writing one map, a copy that shares the map, the same resource behind `resource_owner_release`, `resource_owner_debug` and `resource_owner_runtime` |
+| [`concurrent.cpp`](examples/concurrent.cpp) | `synchronization/concurrent.h` | four threads writing one map, a copy that shares the map, the same resource behind `resource_owner_release`, `resource_owner_debug` and `resource_owner_runtime` with the logging callback |
 | [`mirrored.cpp`](examples/mirrored.cpp) | `synchronization/mirrored.h` | a reader that keeps reading while the writer updates |
-| [`lock_owner.cpp`](examples/lock_owner.cpp) | `synchronization/lock_owner.h` | `lock_owner_release`, `lock_owner_debug` and `lock_owner_runtime` side by side, the logging callback, a plain `std::mutex`, what the alias of the build records |
+| [`lock_owner.cpp`](examples/lock_owner.cpp) | `synchronization/lock_owner.h` | `lock_owner_release`, `lock_owner_debug` and `lock_owner_runtime` side by side, the logging callback, an owner of a `std::mutex`, which has exclusive locks only |
 | [`signal.cpp`](examples/signal.cpp) | `synchronization/signal.h` | an auto reset signal for one worker, a signal kept for a late waiter, a manual reset signal for all, a wait under a shared lock |
 | [`wait_for_multiple_signals.cpp`](examples/wait_for_multiple_signals.cpp) | `synchronization/wait_for_multiple_signals.h` | a worker that serves requests in the order of the enum until it is stopped, a timeout, the condition variable variant |
 | [`sync_thread_pool.cpp`](examples/sync_thread_pool.cpp) | `thread/sync_thread_pool.h` | waitable tasks, a failing task, tasks finished by the destructor |
@@ -424,6 +424,7 @@ It provides the following key components:
 - **`exclusive_lock_owner`**: A class that provides exclusive ownership of a lock, allowing only one thread to hold the lock at a time.
 - **`concurrent_lock_owner`**: A class that provides concurrent ownership of a lock, allowing multiple threads to hold the lock simultaneously.
 - **Debugging Support**: The build-dependent aliases track lock details (thread, time, `std::source_location`) unless `NDEBUG` or `SYNCHRONIZATION_NO_TRACKING` is defined, and switch to runtime-configurable tracking when `SYNCHRONIZATION_RUNTIME_TRACKING` is defined. These macros change the alias type, so every translation unit and library linked together must be built with the same setting; use the explicit `_debug` / `_release` / `_runtime` types to avoid the dependency. With MSVC the linker enforces it: objects built with different settings fail to link with `LNK2038` for `janecekvit_lock_tracking`.
+- **Mutex type**: `lock_owner<>` owns a `std::shared_mutex`. `lock_owner<std::mutex>`, `std::timed_mutex` and `std::shared_timed_mutex` work as well; an owner of a mutex that is not shared has `exclusive()` only. `concurrent::resource_owner` always uses `std::shared_mutex`.
 - **Runtime tracking**: With the `_runtime` types `lock_tracking_runtime::enable_tracking()` and `disable_tracking()` switch the tracking for the whole process, and `set_logging_callback` gets every tracked lock. A lock taken while the tracking is off stays untracked. `get_exclusive_lock_details()` and `get_concurrent_lock_details()` tell who holds the lock now.
 
 Example: [`examples/lock_owner.cpp`](examples/lock_owner.cpp)
