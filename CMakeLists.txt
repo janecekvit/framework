@@ -294,7 +294,8 @@ if(PROJECT_IS_TOP_LEVEL)
                 COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target holder_reference_outlives_lock --config $<CONFIG>)
             set_tests_properties(test_concurrent.holder_reference_outliving_lock_is_reported PROPERTIES
                 PASS_REGULAR_EXPRESSION "will be destroyed at the end of the full-expression"
-                TIMEOUT 300)
+                TIMEOUT 300
+                RESOURCE_LOCK build_tree)
         endif()
 
         add_library(raw_pointer_make_required_is_deprecated OBJECT EXCLUDE_FROM_ALL tests/test_not_null_ptr.cpp)
@@ -306,7 +307,8 @@ if(PROJECT_IS_TOP_LEVEL)
             COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target raw_pointer_make_required_is_deprecated --config $<CONFIG>)
         set_tests_properties(test_not_null_ptr.raw_pointer_make_required_is_deprecated PROPERTIES
             PASS_REGULAR_EXPRESSION "make_required\\(raw\\) deletes the pointer"
-            TIMEOUT 300)
+            TIMEOUT 300
+            RESOURCE_LOCK build_tree)
 
         if(MSVC)
             add_library(lock_tracking_default OBJECT EXCLUDE_FROM_ALL tests/test_lock_owner.cpp)
@@ -325,7 +327,8 @@ if(PROJECT_IS_TOP_LEVEL)
                 COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target lock_tracking_mismatch --config $<CONFIG>)
             set_tests_properties(test_lock_owner.mixed_lock_tracking_is_rejected_by_linker PROPERTIES
                 PASS_REGULAR_EXPRESSION "mismatch detected for 'janecekvit_lock_tracking'"
-                TIMEOUT 300)
+                TIMEOUT 300
+                RESOURCE_LOCK build_tree)
         endif()
 
         message(STATUS "Testing enabled with strict warnings")
