@@ -93,6 +93,15 @@ GoogleTest only; GMock is disabled and the configure fails if it gets built.
 - A helper that can fail returns `::testing::AssertionResult`; a helper that asserts itself is called through `ASSERT_NO_FATAL_FAILURE`.
 - A diagnostic the compiler or the linker must give is tested from the component's own test file: code that has to fail to compile sits there under `#if defined(JANECEKVIT_TEST_<CASE>)`, a target excluded from `all` builds the file with that macro, and an `add_test` named `test_<component>.<case>` builds the target and matches the message with `PASS_REGULAR_EXPRESSION`. Each runs only with the toolchain that gives the diagnostic. Every one carries `RESOURCE_LOCK build_tree`: two builds of one tree at a time fail, and `ctest --parallel` would start them together.
 
+## Examples
+
+- A feature whose use takes more than a few lines has an example: `examples/<name>.cpp` with one function, `examples::run_<name>()`, declared in `examples/examples.h` and listed in `examples/main.cpp` and in `EXAMPLE_NAMES` of `CMakeLists.txt`. The README links it.
+- All examples build into one program, `framework_examples`, with the warnings of the tests. Without an argument it runs every example, with a name that one; CTest runs each as `example.<name>`.
+- An example uses the public headers only, runs to the end without input, files or network, and prints what it shows. Its output is its explanation, so it carries no comments.
+- Deterministic like a test: threads are ordered by a primitive, never by a sleep, and the output does not depend on timing.
+- The README shows C++ only for a feature that fits in a few lines. Anything longer goes into an example, which is compiled; the README describes the behavior and links it.
+- `examples/trace.cpp` compiles to a notice without `JANECEKVIT_HAS_STD_FORMAT`, because `trace.h` needs `std::format`.
+
 ## Public API
 
 - Consumers are external, so zero references in this repo does not make an API unused. Do not delete or rename public API for that reason.
@@ -136,7 +145,7 @@ out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1
 - Format only changed lines. `git-clang-format` is a Python script; on Windows its `python3` shebang hits the Microsoft Store alias, so call it through Python:
 
   ```bash
-  python "C:/Program Files/LLVM/bin/git-clang-format" --diff HEAD -- include tests
+  python "C:/Program Files/LLVM/bin/git-clang-format" --diff HEAD -- include tests examples
   ```
 
   Without Python: `clang-format -style=file -i --lines=<first>:<last> <file>` on each changed range.
@@ -144,7 +153,7 @@ out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1
 
 ## Consumer view
 
-- Everything except the `framework` target and the install rules sits under `if(PROJECT_IS_TOP_LEVEL)`. A consumer using `add_subdirectory` or FetchContent gets no tests, no global flags and no install rules; `FRAMEWORK_INSTALL` defaults to `PROJECT_IS_TOP_LEVEL`.
+- Everything except the `framework` target and the install rules sits under `if(PROJECT_IS_TOP_LEVEL)`. A consumer using `add_subdirectory` or FetchContent gets no tests, no examples, no global flags and no install rules; `FRAMEWORK_INSTALL` defaults to `PROJECT_IS_TOP_LEVEL`.
 - A new public header goes into `FRAMEWORK_HEADERS` and into `include/janecekvit/framework.h`. `framework_tests` compiles every header of `FRAMEWORK_HEADERS` in its own translation unit (`header_check/` in the build tree), so a header that misses an include fails the build.
 - `tests/package` is a minimal consumer. CI builds it against the installed package (`find_package(framework 2.0)`) and as a subproject (`-DFRAMEWORK_SOURCE_DIR=<checkout>`).
 

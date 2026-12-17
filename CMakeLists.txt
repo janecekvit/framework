@@ -60,6 +60,7 @@ if(PROJECT_IS_TOP_LEVEL)
 
     # Options
     option(BUILD_TESTING "Build tests" ON)
+    option(FRAMEWORK_BUILD_EXAMPLES "Build the examples" ON)
     option(BUILD_SHARED_LIBS "Build shared libraries" OFF)
     option(ENABLE_COVERAGE "Enable code coverage" OFF)
     option(ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
@@ -189,6 +190,8 @@ if(PROJECT_IS_TOP_LEVEL)
         ${CMAKE_SOURCE_DIR}/include/*.h
         ${CMAKE_SOURCE_DIR}/tests/*.cpp
         ${CMAKE_SOURCE_DIR}/tests/*.h
+        ${CMAKE_SOURCE_DIR}/examples/*.cpp
+        ${CMAKE_SOURCE_DIR}/examples/*.h
     )
 
     # Testing
@@ -332,6 +335,46 @@ if(PROJECT_IS_TOP_LEVEL)
         endif()
 
         message(STATUS "Testing enabled with strict warnings")
+    endif()
+
+    # Examples
+    if(FRAMEWORK_BUILD_EXAMPLES)
+        set(EXAMPLE_NAMES
+            cloneable
+            concurrent
+            exception
+            extension_method
+            heterogeneous_container
+            lock_owner
+            mirrored
+            not_null_ptr
+            parameter_pack
+            property
+            resource_wrapper
+            signal
+            sync_thread_pool
+            trace
+            wait_for_multiple_signals
+        )
+
+        set(EXAMPLE_SOURCES examples/main.cpp examples/examples.h)
+        foreach(EXAMPLE_NAME ${EXAMPLE_NAMES})
+            list(APPEND EXAMPLE_SOURCES examples/${EXAMPLE_NAME}.cpp)
+        endforeach()
+        source_group("Examples" FILES ${EXAMPLE_SOURCES})
+
+        add_executable(framework_examples ${EXAMPLE_SOURCES})
+        add_strict_warnings(framework_examples)
+        target_link_libraries(framework_examples PRIVATE framework::framework)
+
+        if(BUILD_TESTING)
+            foreach(EXAMPLE_NAME ${EXAMPLE_NAMES})
+                add_test(NAME example.${EXAMPLE_NAME} COMMAND framework_examples ${EXAMPLE_NAME})
+                set_tests_properties(example.${EXAMPLE_NAME} PROPERTIES TIMEOUT 60)
+            endforeach()
+        endif()
+
+        message(STATUS "Examples enabled")
     endif()
 
     # CppCheck
