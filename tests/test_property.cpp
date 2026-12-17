@@ -21,6 +21,12 @@ const _Resource& value_of(const utility::property<_Resource>& source)
 	return source;
 }
 
+template <class _Resource>
+_Resource value_of(const utility::accessor_property<_Resource>& source)
+{
+	return source;
+}
+
 template <class _Property, class _Value>
 concept settable = requires(_Property property, _Value value) {
 	property.set(value);
@@ -41,9 +47,9 @@ struct backing_store
 	int value = 0;
 	int writes = 0;
 
-	utility::property<int> make_property()
+	utility::accessor_property<int> make_property()
 	{
-		return utility::property<int>([this]() -> const int&
+		return utility::accessor_property<int>([this]()
 			{
 				return value;
 			},
@@ -132,10 +138,10 @@ struct guarded_pointer_owner
 struct guarded_accessor_owner
 {
 	int stored = 0;
-	utility::property<int, guarded_accessor_owner, guarded_accessor_owner> value;
+	utility::accessor_property<int, guarded_accessor_owner, guarded_accessor_owner> value;
 
 	guarded_accessor_owner()
-		: value([this]() -> const int&
+		: value([this]()
 			  {
 				  return stored;
 			  },
@@ -151,9 +157,76 @@ struct guarded_accessor_owner
 		value = new_value;
 	}
 
+	void set(int new_value)
+	{
+		value.set(new_value);
+	}
+
+	void assign_from(const guarded_accessor_owner& other)
+	{
+		value = other.value;
+	}
+
+	void move_assign_from(guarded_accessor_owner&& other)
+	{
+		value = std::move(other.value);
+	}
+
 	int read() const
 	{
 		return value;
+	}
+
+	bool is_set() const
+	{
+		return static_cast<bool>(value);
+	}
+};
+
+struct guarded_text_owner
+{
+	std::string stored;
+	utility::accessor_property<std::string, guarded_text_owner, guarded_text_owner> text;
+
+	explicit guarded_text_owner(std::string initial_text)
+		: stored(std::move(initial_text))
+		, text([this]()
+			  {
+				  return stored;
+			  },
+			  [this](const std::string& new_text)
+			  {
+				  stored = new_text;
+			  })
+	{
+	}
+
+	std::size_t length() const
+	{
+		return text->size();
+	}
+};
+
+struct guarded_pointer_accessor_owner
+{
+	std::string pointee;
+	utility::accessor_property<std::string*, guarded_pointer_accessor_owner, guarded_pointer_accessor_owner> text;
+
+	explicit guarded_pointer_accessor_owner(std::string initial_text)
+		: pointee(std::move(initial_text))
+		, text([this]()
+			  {
+				  return &pointee;
+			  },
+			  [](std::string* const&)
+			  {
+			  })
+	{
+	}
+
+	std::size_t length() const
+	{
+		return text->size();
 	}
 };
 
@@ -277,68 +350,145 @@ TEST_F(test_property, set_goes_through_setter)
 	ASSERT_EQ(store.writes, 1);
 }
 
-TEST_F(test_property, set_given_setter_installs_it)
+TEST_F(test_property, getter_may_compute_its_value)
 {
-	utility::property<int> value(1);
-	int received = 0;
-
-	value.set(utility::property<int>::setter([&received](const int& new_value)
+	int width = 3;
+	int height = 4;
+	const utility::accessor_property<int> area([&width, &height]()
 		{
-			received = new_value;
-		}));
-	value = 9;
+			return width * height;
+		},
+		[](const int&)
+		{
+		});
 
-	ASSERT_EQ(received, 9);
+	height = 5;
+
+	ASSERT_EQ(value_of(area), 15);
 }
 
-TEST_F(test_property, copy_of_property_keeps_accessors)
+TEST_F(test_property, accessor_assignment_accepts_value_convertible_to_resource)
 {
-	backing_store store;
-	const auto source = store.make_property();
+	std::string stored;
+	utility::accessor_property<std::string> text([&stored]()
+		{
+			return stored;
+		},
+		[&stored](const std::string& new_text)
+		{
+			stored = new_text;
+		});
 
-	auto copy = source;
-	copy = 42;
+	text = "literal";
 
-	ASSERT_EQ(store.value, 42);
-	ASSERT_EQ(value_of(copy), 42);
+	ASSERT_EQ(stored, "literal");
 }
 
-TEST_F(test_property, moved_property_keeps_accessors)
+TEST_F(test_property, assignment_from_accessor_property_writes_its_value_through_setter)
 {
-	backing_store store;
-	auto source = store.make_property();
+	backing_store source_store{ 7, 0 };
+	backing_store target_store;
+	const auto source = source_store.make_property();
+	auto target = target_store.make_property();
 
-	auto target = std::move(source);
-	target = 42;
+	target = source;
 
-	ASSERT_EQ(store.value, 42);
-	ASSERT_EQ(value_of(target), 42);
+	ASSERT_EQ(target_store.value, 7);
+	ASSERT_EQ(target_store.writes, 1);
 }
 
-TEST_F(test_property, copy_assignment_takes_accessors)
+TEST_F(test_property, assignment_from_accessor_property_keeps_accessors_of_target)
 {
-	backing_store store;
-	const auto source = store.make_property();
-	utility::property<int> target;
+	backing_store source_store;
+	backing_store target_store;
+	const auto source = source_store.make_property();
+	auto target = target_store.make_property();
 
 	target = source;
 	target = 42;
 
-	ASSERT_EQ(store.value, 42);
-	ASSERT_EQ(value_of(target), 42);
+	ASSERT_EQ(target_store.value, 42);
+	ASSERT_EQ(source_store.value, 0);
 }
 
-TEST_F(test_property, move_assignment_takes_accessors)
+TEST_F(test_property, move_assignment_from_accessor_property_writes_its_value_and_leaves_source)
 {
-	backing_store store;
-	auto source = store.make_property();
-	utility::property<int> target;
+	backing_store source_store{ 7, 0 };
+	backing_store target_store;
+	auto source = source_store.make_property();
+	auto target = target_store.make_property();
 
 	target = std::move(source);
-	target = 42;
 
-	ASSERT_EQ(store.value, 42);
-	ASSERT_EQ(value_of(target), 42);
+	ASSERT_EQ(target_store.value, 7);
+	ASSERT_EQ(source_store.value, 7);
+}
+
+TEST_F(test_property, accessor_property_is_not_copied_or_moved)
+{
+	using bound = utility::accessor_property<int>;
+
+	static_assert(!std::is_copy_constructible_v<bound>);
+	static_assert(!std::is_move_constructible_v<bound>);
+	static_assert(!std::is_copy_constructible_v<guarded_accessor_owner>);
+}
+
+TEST_F(test_property, accessor_property_gives_no_way_to_write_behind_setter)
+{
+	using bound = utility::accessor_property<std::vector<int>>;
+
+	static_assert(!std::is_convertible_v<bound&, std::vector<int>&>);
+	static_assert(std::is_same_v<decltype(std::declval<bound&>().operator->().operator->()), const std::vector<int>*>);
+	static_assert(std::is_same_v<decltype(&std::declval<bound&>()), bound*>);
+}
+
+TEST_F(test_property, accessor_property_converts_to_bool_of_value_from_getter)
+{
+	backing_store store;
+	const auto value = store.make_property();
+
+	const bool before = static_cast<bool>(value);
+	store.value = 3;
+
+	ASSERT_FALSE(before);
+	ASSERT_TRUE(static_cast<bool>(value));
+}
+
+TEST_F(test_property, arrow_of_accessor_property_reaches_member_of_value_from_getter)
+{
+	const std::string stored = "text";
+	const utility::accessor_property<std::string> text([&stored]()
+		{
+			return stored;
+		},
+		[](const std::string&)
+		{
+		});
+
+	ASSERT_EQ(text->size(), std::size_t{ 4 });
+}
+
+TEST_F(test_property, arrow_of_pointer_accessor_property_reaches_pointee)
+{
+	std::string pointee = "text";
+	const utility::accessor_property<std::string*> text([&pointee]()
+		{
+			return &pointee;
+		},
+		[](std::string* const&)
+		{
+		});
+
+	text->push_back('s');
+
+	ASSERT_EQ(pointee, "texts");
+}
+
+TEST_F(test_property, property_adds_nothing_to_its_value)
+{
+	static_assert(sizeof(utility::property<int>) == sizeof(int));
+	static_assert(sizeof(guarded_owner::guarded_property) == sizeof(std::vector<int>));
+	static_assert(!std::has_virtual_destructor_v<utility::property<int>>);
 }
 
 TEST_F(test_property, property_converts_to_bool_of_its_value)
@@ -358,17 +508,6 @@ TEST_F(test_property, mutable_reference_writes_into_stored_value)
 	reference = 7;
 
 	ASSERT_EQ(value_of(value), 7);
-}
-
-TEST_F(test_property, mutable_reference_writes_into_value_behind_getter)
-{
-	backing_store store;
-	auto value = store.make_property();
-
-	int& reference = value;
-	reference = 7;
-
-	ASSERT_EQ(store.value, 7);
 }
 
 TEST_F(test_property, rvalue_property_gives_its_value_away)
@@ -449,7 +588,7 @@ TEST_F(test_property, address_of_const_property_is_address_of_stored_value)
 
 TEST_F(test_property, throw_from_getter_reaches_caller)
 {
-	const utility::property<int> value([]() -> const int&
+	const utility::accessor_property<int> value([]() -> int
 		{
 			throw std::runtime_error("getter");
 		},
@@ -459,7 +598,21 @@ TEST_F(test_property, throw_from_getter_reaches_caller)
 
 	ASSERT_THROW(static_cast<void>(static_cast<int>(value)), std::runtime_error);
 	ASSERT_THROW(static_cast<void>(static_cast<bool>(value)), std::runtime_error);
-	ASSERT_THROW(static_cast<void>(&value), std::runtime_error);
+}
+
+TEST_F(test_property, throw_from_setter_reaches_caller)
+{
+	utility::accessor_property<int> value([]()
+		{
+			return 0;
+		},
+		[](const int&)
+		{
+			throw std::runtime_error("setter");
+		});
+
+	ASSERT_THROW(value = 5, std::runtime_error);
+	ASSERT_THROW(value.set(5), std::runtime_error);
 }
 
 TEST_F(test_property, private_setter_hides_writing_from_others)
@@ -516,6 +669,35 @@ TEST_F(test_property, copy_assignment_follows_setter_access)
 	static_assert(!std::is_copy_assignable_v<utility::property<int, guarded_owner>>);
 }
 
+TEST_F(test_property, accessor_property_with_private_setter_hides_writing_from_others)
+{
+	using open = utility::accessor_property<int>;
+	using guarded = utility::accessor_property<int, guarded_accessor_owner>;
+
+	static_assert(settable<open, int>);
+	static_assert(std::is_assignable_v<open&, int>);
+	static_assert(std::is_copy_assignable_v<open>);
+	static_assert(std::is_constructible_v<open, int (*)(), void (*)(const int&)>);
+	static_assert(!settable<guarded, int>);
+	static_assert(!std::is_assignable_v<guarded&, int>);
+	static_assert(!std::is_copy_assignable_v<guarded>);
+	static_assert(!std::is_constructible_v<guarded, int (*)(), void (*)(const int&)>);
+	static_assert(std::is_convertible_v<const guarded&, int>);
+}
+
+TEST_F(test_property, accessor_property_with_private_getter_hides_reading_from_others)
+{
+	using open = utility::accessor_property<int>;
+	using hidden = utility::accessor_property<int, utility::public_access, guarded_accessor_owner>;
+
+	static_assert(std::is_convertible_v<const open&, int>);
+	static_assert(arrow_reachable<const open&>);
+	static_assert(!std::is_convertible_v<const hidden&, int>);
+	static_assert(!std::is_constructible_v<bool, const hidden&>);
+	static_assert(!arrow_reachable<const hidden&>);
+	static_assert(std::is_assignable_v<hidden&, int>);
+}
+
 TEST_F(test_property, owner_builds_property_with_private_setter)
 {
 	const guarded_owner owner(std::vector<int>{ 1, 2, 3 });
@@ -549,6 +731,17 @@ TEST_F(test_property, owner_copies_property_with_private_setter)
 	target = source;
 
 	ASSERT_EQ(target.read(), (std::vector<int>{ 1, 2, 3 }));
+}
+
+TEST_F(test_property, owner_moves_property_with_private_setter)
+{
+	guarded_owner source(std::vector<int>{ 1, 2, 3 });
+	guarded_owner target;
+
+	target = std::move(source);
+
+	ASSERT_EQ(target.read(), (std::vector<int>{ 1, 2, 3 }));
+	ASSERT_TRUE(source.read().empty());
 }
 
 TEST_F(test_property, owner_reaches_member_through_arrow_of_private_property)
@@ -595,6 +788,62 @@ TEST_F(test_property, owner_reads_and_writes_private_property_through_accessors)
 
 	ASSERT_EQ(owner.stored, 10);
 	ASSERT_EQ(owner.read(), 10);
+}
+
+TEST_F(test_property, owner_sets_private_accessor_property)
+{
+	guarded_accessor_owner owner;
+
+	owner.set(5);
+
+	ASSERT_EQ(owner.stored, 10);
+}
+
+TEST_F(test_property, owner_assigns_private_accessor_property_from_another)
+{
+	guarded_accessor_owner source;
+	guarded_accessor_owner target;
+	source.assign(3);
+
+	target.assign_from(source);
+
+	ASSERT_EQ(target.stored, 12);
+}
+
+TEST_F(test_property, owner_move_assigns_private_accessor_property_from_another)
+{
+	guarded_accessor_owner source;
+	guarded_accessor_owner target;
+	source.assign(3);
+
+	target.move_assign_from(std::move(source));
+
+	ASSERT_EQ(target.stored, 12);
+}
+
+TEST_F(test_property, owner_converts_private_accessor_property_to_bool)
+{
+	guarded_accessor_owner owner;
+
+	const bool set_before = owner.is_set();
+	owner.assign(1);
+
+	ASSERT_FALSE(set_before);
+	ASSERT_TRUE(owner.is_set());
+}
+
+TEST_F(test_property, owner_reaches_member_through_arrow_of_private_accessor_property)
+{
+	const guarded_text_owner owner("text");
+
+	ASSERT_EQ(owner.length(), std::size_t{ 4 });
+}
+
+TEST_F(test_property, owner_reaches_pointee_through_arrow_of_private_pointer_accessor_property)
+{
+	const guarded_pointer_accessor_owner owner("text");
+
+	ASSERT_EQ(owner.length(), std::size_t{ 4 });
 }
 
 } // namespace
