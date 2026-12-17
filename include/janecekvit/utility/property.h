@@ -233,40 +233,28 @@ public: // public setter and getter
 	template <class _Quantified = _Resource, class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<public_access_v<_Access> && public_access_v<_ReadAccess>, int> = 0>
 	[[nodiscard]] constexpr auto operator->() & -> std::conditional_t<std::is_pointer_v<_Quantified>, _Resource&, _Resource*>
 	{
-		if constexpr (std::is_pointer_v<_Quantified>)
-			return _resource;
-		else
-			return std::addressof(_resource);
+		return _arrow_target(_resource);
 	}
 
 private: // private setter or getter
 	template <class _Quantified = _Resource, class _Access = _SetterAccess, class _ReadAccess = _GetterAccess, std::enable_if_t<!(public_access_v<_Access> && public_access_v<_ReadAccess>), int> = 0>
 	[[nodiscard]] constexpr auto operator->() & -> std::conditional_t<std::is_pointer_v<_Quantified>, _Resource&, _Resource*>
 	{
-		if constexpr (std::is_pointer_v<_Quantified>)
-			return _resource;
-		else
-			return std::addressof(_resource);
+		return _arrow_target(_resource);
 	}
 
 public: // public getter
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
 	[[nodiscard]] constexpr auto operator->() const& -> std::conditional_t<std::is_pointer_v<_Quantified>, const _Resource&, const _Resource*>
 	{
-		if constexpr (std::is_pointer_v<_Quantified>)
-			return _resource;
-		else
-			return std::addressof(_resource);
+		return _arrow_target(_resource);
 	}
 
 private: // private getter
 	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
 	[[nodiscard]] constexpr auto operator->() const& -> std::conditional_t<std::is_pointer_v<_Quantified>, const _Resource&, const _Resource*>
 	{
-		if constexpr (std::is_pointer_v<_Quantified>)
-			return _resource;
-		else
-			return std::addressof(_resource);
+		return _arrow_target(_resource);
 	}
 
 public: // public getter
@@ -298,6 +286,16 @@ private: // private setter or getter
 	}
 
 private:
+	template <class _Value>
+		requires std::same_as<std::remove_const_t<_Value>, _Resource>
+	[[nodiscard]] static constexpr auto _arrow_target(_Value& value) noexcept -> std::conditional_t<std::is_pointer_v<_Resource>, _Value&, _Value*>
+	{
+		if constexpr (std::is_pointer_v<_Resource>)
+			return value;
+		else
+			return std::addressof(value);
+	}
+
 	_Resource _resource = {};
 };
 
@@ -461,15 +459,18 @@ public: // public getter
 	[[nodiscard]] auto operator->() const
 		requires public_access_v<_GetterAccess>
 	{
-		if constexpr (std::is_pointer_v<_Resource>)
-			return _getter();
-		else
-			return arrow_proxy(_getter());
+		return _arrow_target();
 	}
 
 private: // private getter
 	[[nodiscard]] auto operator->() const
 		requires(!public_access_v<_GetterAccess>)
+	{
+		return _arrow_target();
+	}
+
+private:
+	[[nodiscard]] auto _arrow_target() const
 	{
 		if constexpr (std::is_pointer_v<_Resource>)
 			return _getter();
@@ -477,7 +478,6 @@ private: // private getter
 			return arrow_proxy(_getter());
 	}
 
-private:
 	getter _getter;
 	setter _setter;
 };
