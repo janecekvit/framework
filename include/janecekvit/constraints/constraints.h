@@ -214,16 +214,21 @@ struct is_iterator : std::bool_constant<std::input_or_output_iterator<typename s
 template <class _T>
 inline constexpr bool is_iterator_v = is_iterator<_T>::value;
 
-/// <summary>
-/// Whether _T is a std::tuple.
-/// </summary>
 template <typename _T>
-struct is_tuple : std::false_type
+struct is_tuple_helper : std::false_type
 {
 };
 
 template <typename... _Args>
-struct is_tuple<std::tuple<_Args...>> : std::true_type
+struct is_tuple_helper<std::tuple<_Args...>> : std::true_type
+{
+};
+
+/// <summary>
+/// Whether _T is a std::tuple, cv qualifier ignored.
+/// </summary>
+template <typename _T>
+struct is_tuple : is_tuple_helper<std::remove_cv_t<_T>>
 {
 };
 
@@ -347,7 +352,7 @@ template <class _Fmt>
 concept format_view = format_string_view<_Fmt> || format_wstring_view<_Fmt>;
 
 template <class _String>
-concept format_outout = std::is_same_v<_String, std::string> || std::is_same_v<_String, std::wstring>;
+concept format_output = std::is_same_v<_String, std::string> || std::is_same_v<_String, std::wstring>;
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 /// <summary>
@@ -366,8 +371,24 @@ concept string_type = std::is_same_v<_String, std::string> || std::is_same_v<_St
 template <class _Condition>
 concept condition_variable_type = std::is_same_v<std::condition_variable, _Condition> || std::is_same_v<std::condition_variable_any, _Condition>;
 
+template <class _Semaphore>
+struct is_counting_semaphore : std::false_type
+{
+};
+
+template <std::ptrdiff_t _LeastMaxValue>
+struct is_counting_semaphore<std::counting_semaphore<_LeastMaxValue>> : std::true_type
+{
+};
+
+template <class _Semaphore>
+inline constexpr bool is_counting_semaphore_v = is_counting_semaphore<_Semaphore>::value;
+
+/// <summary>
+/// Any std::counting_semaphore with the default _LeastMaxValue, otherwise the one with exactly that largest value.
+/// </summary>
 template <class _Semaphore, std::ptrdiff_t _LeastMaxValue = std::numeric_limits<std::ptrdiff_t>::max()>
-concept semaphore_type = std::is_same_v<std::binary_semaphore, _Semaphore> || std::is_same_v<std::counting_semaphore<_LeastMaxValue>, _Semaphore>;
+concept semaphore_type = is_counting_semaphore_v<_Semaphore> && (_LeastMaxValue == std::numeric_limits<std::ptrdiff_t>::max() || std::is_same_v<std::counting_semaphore<_LeastMaxValue>, _Semaphore>);
 
 template <class _Semaphore>
 concept binary_semaphore_type = std::is_same_v<std::binary_semaphore, _Semaphore>;
