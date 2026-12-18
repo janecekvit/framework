@@ -174,6 +174,7 @@ ctest --test-dir out/build/cpp23-debug -C Debug -R "^example\."
 | [`lock_owner.cpp`](examples/lock_owner.cpp) | `synchronization/lock_owner.h` | `lock_owner_release`, `lock_owner_debug` and `lock_owner_runtime` side by side, the logging callback, an owner of a `std::mutex`, which has exclusive locks only |
 | [`signal.cpp`](examples/signal.cpp) | `synchronization/signal.h` | an auto reset signal for one worker, a signal kept for a late waiter, a manual reset signal for all, a wait under a shared lock |
 | [`wait_for_multiple_signals.cpp`](examples/wait_for_multiple_signals.cpp) | `synchronization/wait_for_multiple_signals.h` | a worker that serves requests in the order of the enum until it is stopped, a timeout, the condition variable variant |
+| [`async.cpp`](examples/async.cpp) | `thread/async.h` | a task that runs when it is awaited, an exception rethrown by `co_await`, `when_all` over a pack and a vector, `spawn` with work before the `co_await`, `run_on`, a `std::stop_token` that cancels, `clear()` that cancels a queued coroutine |
 | [`sync_thread_pool.cpp`](examples/sync_thread_pool.cpp) | `thread/sync_thread_pool.h` | waitable tasks, tasks finished by the destructor, a failing task whose future outlives the pool |
 | [`trace.cpp`](examples/trace.cpp) | `tracing/trace.h` | levels, a lazy argument, scopes and a custom level, read back from the queue |
 
@@ -487,72 +488,6 @@ This header file, `janecekvit/thread/async.h` provides coroutine tasks in the st
 | `Task.Run(fn, token)` | `async::run_on(pool, fn, token)` |
 | `ConfigureAwait(false)` | always |
 
-```cpp
-#include "janecekvit/thread/async.h"
-#include <iostream>
-
-using namespace janecekvit::thread;
-
-async::task<int> square(sync_thread_pool& pool, int value)
-{
-	co_await pool.schedule();
-	co_return value * value;
-}
-
-async::task<int> sum_of_squares(sync_thread_pool& pool)
-{
-	auto [first, second] = co_await async::when_all(square(pool, 3), square(pool, 4));
-	co_return first + second;
-}
-
-sync_thread_pool pool(4);
-int result = async::sync_wait(sum_of_squares(pool));
-std::cout << "Task result: " << result << std::endl; // 25
-```
-\
-Start now and await later with `spawn`
-```cpp
-async::task<int> sum_with_local_work(sync_thread_pool& pool)
-{
-	auto running = async::spawn(square(pool, 3)); // runs on the pool from now on
-	const int local = 4 * 4; // meanwhile on this thread
-	co_return co_await std::move(running) + local; // waits only for what is left
-}
-```
-\
-Cancellation with `std::stop_token`
-```cpp
-async::task<int> count_items(sync_thread_pool& pool, std::stop_token token)
-{
-	int count = 0;
-	for (int batch = 0; batch < 10; ++batch)
-	{
-		async::throw_if_stop_requested(token);
-		count += co_await async::run_on(pool, []()
-			{
-				return 100;
-			},
-			token);
-	}
-
-	co_return count;
-}
-
-std::stop_source source;
-std::future<int> pending = async::start(count_items(pool, source.get_token()));
-source.request_stop();
-
-try
-{
-	int counted = pending.get(); // 1000 when the task finished before the stop
-	std::cout << "Counted: " << counted << std::endl;
-}
-catch (const async::operation_canceled&)
-{
-	std::cout << "Canceled" << std::endl;
-}
-```
-
 Rules that the compiler does not check:
 
 - **No lock across `co_await`**: The coroutine may continue on another thread, and a mutex has to be unlocked by the thread that locked it. Release a holder of `concurrent::resource_owner` (`exclusive()`, `concurrent()`) and every `std::lock_guard` before the next `co_await`.
@@ -560,6 +495,8 @@ Rules that the compiler does not check:
 - **`sync_wait` on a pool thread**: It blocks that worker. When every worker waits for tasks queued on the same pool, none of them can run.
 - **A task is awaited once**: As an rvalue, `co_await std::move(pending)`.
 - **GCC below `-O2`**: GCC 14 does not turn the hand-over between a task and its awaiter into a tail call there, so a loop that awaits a long run of tasks which finish without suspending grows the stack with every iteration. MSVC and Clang keep the stack flat without optimization too.
+
+Example: [`examples/async.cpp`](examples/async.cpp)
 
 #### Sync Thread Pool
 This header file, `janecekvit/thread/sync_thread_pool.h` provides a fixed-size thread pool that executes tasks from a queue. 

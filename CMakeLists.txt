@@ -347,6 +347,7 @@ if(PROJECT_IS_TOP_LEVEL)
     # Examples
     if(FRAMEWORK_BUILD_EXAMPLES)
         set(EXAMPLE_NAMES
+            async
             cloneable
             concurrent
             exception

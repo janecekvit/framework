@@ -2,6 +2,7 @@
 
 namespace examples
 {
+void run_async();
 void run_cloneable();
 void run_concurrent();
 void run_exception();
