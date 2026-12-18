@@ -174,7 +174,7 @@ ctest --test-dir out/build/cpp23-debug -C Debug -R "^example\."
 | [`lock_owner.cpp`](examples/lock_owner.cpp) | `synchronization/lock_owner.h` | `lock_owner_release`, `lock_owner_debug` and `lock_owner_runtime` side by side, the logging callback, an owner of a `std::mutex`, which has exclusive locks only |
 | [`signal.cpp`](examples/signal.cpp) | `synchronization/signal.h` | an auto reset signal for one worker, a signal kept for a late waiter, a manual reset signal for all, a wait under a shared lock |
 | [`wait_for_multiple_signals.cpp`](examples/wait_for_multiple_signals.cpp) | `synchronization/wait_for_multiple_signals.h` | a worker that serves requests in the order of the enum until it is stopped, a timeout, the condition variable variant |
-| [`sync_thread_pool.cpp`](examples/sync_thread_pool.cpp) | `thread/sync_thread_pool.h` | waitable tasks, a failing task, tasks finished by the destructor |
+| [`sync_thread_pool.cpp`](examples/sync_thread_pool.cpp) | `thread/sync_thread_pool.h` | waitable tasks, tasks finished by the destructor, a failing task whose future outlives the pool |
 | [`trace.cpp`](examples/trace.cpp) | `tracing/trace.h` | levels, a lazy argument, scopes and a custom level, read back from the queue |
 
 ## Features
