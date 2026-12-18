@@ -9,6 +9,11 @@ using namespace janecekvit;
 
 namespace
 {
+struct limit_error : exception::exception
+{
+	using janecekvit::exception::exception::exception;
+};
+
 void throw_with_arguments()
 {
 	try
@@ -43,19 +48,20 @@ void throw_wide_text()
 	}
 }
 
-void throw_with_the_helper()
+void throw_own_exception_type()
 {
 	try
 	{
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
-		exception::throw_exception("Value {} is above {}", 42, 10);
+		throw limit_error("Value {} is above {}", 42, 10);
 #else
-		exception::throw_exception("Value is above the limit");
+		throw limit_error("Value is above the limit");
 #endif
 	}
 	catch (const exception::exception& error)
 	{
-		std::cout << "throw_exception: throws by itself: " << error.what() << '\n';
+		std::cout << "limit_error: inherits the constructors: " << error.what() << '\n';
+		std::cout << "limit_error: thrown at line " << error.source_location().line() << '\n';
 	}
 }
 } // namespace
@@ -64,5 +70,5 @@ void examples::run_exception()
 {
 	throw_with_arguments();
 	throw_wide_text();
-	throw_with_the_helper();
+	throw_own_exception_type();
 }

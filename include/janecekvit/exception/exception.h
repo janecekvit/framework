@@ -178,30 +178,6 @@ private:
 	std::thread::id _thread;
 };
 
-/// <summary>
-/// Throws _Exception from its constructor, built from the format, the arguments and the call site.
-/// Without _Exception given, a narrow format throws exception and a wide format wide_exception.
-/// </summary>
-template <class _Exception, janecekvit::constraints::format_view _Fmt, class... _Args>
-class throw_exception
-{
-public:
-#if defined(JANECEKVIT_HAS_STD_FORMAT)
-	constexpr throw_exception(_Fmt&& format = {}, _Args&&... arguments, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
-	{
-		throw _Exception(std::move(location), std::move(thread), std::move(format), std::forward<_Args>(arguments)...);
-	}
-#else
-	constexpr throw_exception(_Fmt&& message, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
-	{
-		throw _Exception(std::move(message), std::move(location), std::move(thread));
-	}
-#endif
-};
-
-template <janecekvit::constraints::format_string_view _Fmt, class... _Args>
-throw_exception(_Fmt&&, _Args&&...) -> throw_exception<exception, _Fmt, _Args...>;
-
 } // namespace janecekvit::exception
 
 #include "janecekvit/exception/wide_exception.h"

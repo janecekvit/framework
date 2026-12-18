@@ -95,7 +95,4 @@ private:
 	std::wstring _wide_error;
 };
 
-template <janecekvit::constraints::format_wstring_view _Fmt, class... _Args>
-throw_exception(_Fmt&&, _Args&&...) -> throw_exception<wide_exception, _Fmt, _Args...>;
-
 } // namespace janecekvit::exception

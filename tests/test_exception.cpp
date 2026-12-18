@@ -1,8 +1,6 @@
 #include "janecekvit/compatibility/compiler_support.h"
 #include "janecekvit/exception/exception.h"
 
-#include <cstdint>
-#include <exception>
 #include <gtest/gtest.h>
 #include <source_location>
 #include <sstream>
@@ -11,8 +9,6 @@
 #include <thread>
 #include <tuple>
 #include <type_traits>
-#include <typeindex>
-#include <typeinfo>
 #include <utility>
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
@@ -135,43 +131,13 @@ TEST_F(test_exception, wide_exception_takes_given_location_and_thread)
 	ASSERT_STREQ(thrown.what(), expected.c_str());
 }
 
-TEST_F(test_exception, throw_exception_with_narrow_format_throws_exception)
+TEST_F(test_exception, exception_with_inherited_constructors_reports_place_of_its_construction)
 {
-	std::type_index thrown_type = typeid(void);
+	const auto expected_line = std::source_location::current().line() + 1;
+	const custom_error thrown("text");
 
-	try
-	{
-		exception::throw_exception("Ano: true, Ne: false.");
-	}
-	catch (const std::exception& thrown)
-	{
-		thrown_type = typeid(thrown);
-	}
-
-	ASSERT_EQ(thrown_type, std::type_index(typeid(exception::exception)));
-}
-
-TEST_F(test_exception, throw_exception_reports_place_of_call)
-{
-	std::uint_least32_t expected_line = 0;
-	std::uint_least32_t thrown_line = 0;
-
-	try
-	{
-		expected_line = std::source_location::current().line() + 1;
-		exception::throw_exception("text");
-	}
-	catch (const exception::exception& thrown)
-	{
-		thrown_line = thrown.source_location().line();
-	}
-
-	ASSERT_EQ(thrown_line, expected_line);
-}
-
-TEST_F(test_exception, throw_exception_with_given_type_throws_that_type)
-{
-	ASSERT_THROW((exception::throw_exception<custom_error, const char*>("text")), custom_error);
+	ASSERT_EQ(thrown.source_location().line(), expected_line);
+	ASSERT_EQ(thrown.thread_id(), std::this_thread::get_id());
 }
 
 TEST_F(test_exception, wide_error_has_location_and_thread_of_what_before_text)
@@ -251,36 +217,11 @@ TEST_F(test_exception, argument_without_formatter_is_rejected)
 	ASSERT_FALSE(takes_unformattable);
 }
 
-TEST_F(test_exception, throw_exception_fills_format_with_arguments)
+TEST_F(test_exception, arguments_fill_wide_format)
 {
-	std::string text;
+	const exception::wide_exception thrown(L"Ano: {}, Ne: {}.", true, false);
 
-	try
-	{
-		exception::throw_exception("Ano: {}, Ne: {}.", true, false);
-	}
-	catch (const exception::exception& thrown)
-	{
-		text = thrown.what();
-	}
-
-	ASSERT_TRUE(text.ends_with(". Ano: true, Ne: false."));
-}
-
-TEST_F(test_exception, throw_exception_fills_wide_format_with_arguments)
-{
-	std::wstring text;
-
-	try
-	{
-		exception::throw_exception(L"Ano: {}, Ne: {}.", true, false);
-	}
-	catch (const exception::wide_exception& thrown)
-	{
-		text = thrown.wide_error();
-	}
-
-	ASSERT_TRUE(text.ends_with(L". Ano: true, Ne: false."));
+	ASSERT_TRUE(thrown.wide_error().ends_with(L". Ano: true, Ne: false."));
 }
 
 TEST_F(test_exception, exception_reports_format_failure_in_what)
@@ -344,11 +285,6 @@ TEST_F(test_exception, wide_text_is_utf8_in_what)
 
 	const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "P\xC5\x99\xC3\xADli\xC5\xA1 dlouh\xC3\xA1 cesta \xE4\xB8\xAD");
 	ASSERT_STREQ(thrown.what(), expected.c_str());
-}
-
-TEST_F(test_exception, throw_exception_with_wide_format_throws_wide_exception)
-{
-	ASSERT_THROW(exception::throw_exception(L"Ano: true, Ne: false."), exception::wide_exception);
 }
 
 TEST_F(test_exception, exception_takes_narrow_format_only)
