@@ -120,7 +120,7 @@ Version 2.0.0 moves every header and some names, with no forwarding headers. Rep
 | --- | --- | --- | --- |
 | `compatibility/compiler_support.h` | macros | `janecekvit/compatibility/compiler_support.h` | unchanged |
 | `exception/exception.h` | `janecekvit::exception::*` | `janecekvit/exception/exception.h` | unchanged |
-| `exception/exception.h` | `exception(format, std::make_tuple(arguments...))` | `janecekvit/exception/exception.h` | `exception(format, arguments...)`; the tuple no longer compiles |
+| `exception/exception.h` | `exception(format, std::make_tuple(arguments...))` | `janecekvit/exception/exception.h` | `exception(format, arguments...)`; a tuple left in an old call is now one argument, formatted as a tuple where the standard library formats tuples (C++23) and rejected elsewhere |
 | `exception/exception.h` | `throw_exception(format, arguments...)` | `janecekvit/exception/exception.h` | removed: `throw exception(format, arguments...)`, `throw wide_exception(...)` for a wide format |
 | `extensions/constraints.h` | `janecekvit::constraints::*` | `janecekvit/constraints/constraints.h` | unchanged |
 | `extensions/extension_method.h` | `janecekvit::extensions::extension_method`, `extension_method_with_arguments` | `janecekvit/extensions/extension_method.h` | unchanged |
@@ -191,7 +191,7 @@ It extends the standard std::exception to include detailed error messages with `
 - **Custom exception class**: Extends std::exception for more informative error handling.
 - **Formatted error messages**: The constructors take the text and then its arguments: `exception("Cannot open {}, error {}", path, code)`. The text is a `std::format` string only when arguments follow it; a text without arguments is kept as written, braces included. A format that fails does not throw: `what()` reports the failure and keeps the format.
 - **Place of the throw**: The source location and the thread come with the text, in `exception::located_format`, which a text converts to at the place of the call. A derived exception keeps the place of its caller when it inherits the constructors (`using exception::exception;`) or takes a `located_format` and passes it on; one that takes the text as `const char*` reports the line of its own constructor. `exception(location, thread, format, arguments...)` sets both by hand.
-- **No tuple**: A `std::tuple` as the only argument after the format does not compile; pass its elements as the arguments.
+- **A tuple is one argument**: `exception("{}", std::make_tuple(1, 2))` formats the tuple itself where the standard library has a formatter for it (C++23) and does not compile without one. To fill several placeholders, pass the elements as the arguments.
 - **Wide text**: `exception` takes narrow formats only. `wide_exception` derives from it, takes a wide format and keeps the wide text in `wide_error()`.
 
 Example: [`examples/exception.cpp`](examples/exception.cpp)

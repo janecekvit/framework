@@ -1,4 +1,5 @@
 #include "janecekvit/compatibility/compiler_support.h"
+#include "janecekvit/constraints/constraints.h"
 #include "janecekvit/exception/exception.h"
 
 #include <gtest/gtest.h>
@@ -199,13 +200,15 @@ TEST_F(test_exception, format_held_in_string_is_filled_with_arguments)
 	ASSERT_TRUE(thrown.error().ends_with(". Port 8080 is taken"));
 }
 
-TEST_F(test_exception, tuple_as_only_argument_is_rejected)
+TEST_F(test_exception, tuple_argument_is_accepted_exactly_where_it_has_formatter)
 {
+	const bool tuple_has_formatter = constraints::has_formatter<std::tuple<int>, char>;
+	const bool tuple_has_wide_formatter = constraints::has_formatter<std::tuple<int>, wchar_t>;
 	const bool exception_takes_tuple = std::is_constructible_v<exception::exception, const char*, std::tuple<int>>;
 	const bool wide_exception_takes_tuple = std::is_constructible_v<exception::wide_exception, const wchar_t*, std::tuple<int>>;
 
-	ASSERT_FALSE(exception_takes_tuple);
-	ASSERT_FALSE(wide_exception_takes_tuple);
+	ASSERT_EQ(exception_takes_tuple, tuple_has_formatter);
+	ASSERT_EQ(wide_exception_takes_tuple, tuple_has_wide_formatter);
 }
 
 TEST_F(test_exception, argument_without_formatter_is_rejected)

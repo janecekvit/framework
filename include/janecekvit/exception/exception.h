@@ -63,12 +63,6 @@ public:
 		_inner_processing(_format(format.text, arguments...));
 	}
 
-	/// <summary>
-	/// A tuple is not unpacked into the format: pass its elements as the arguments.
-	/// </summary>
-	template <class... _Args>
-	exception(located_format<char>, std::tuple<_Args...>) = delete;
-
 	template <janecekvit::constraints::format_string_view _Fmt, class... _Args>
 	exception(std::source_location&& location, std::thread::id&& thread, _Fmt&& format, _Args&&... arguments)
 		: exception(located_format<char>(format, std::move(location), std::move(thread)), std::forward<_Args>(arguments)...)
