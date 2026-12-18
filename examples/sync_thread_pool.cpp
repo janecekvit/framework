@@ -13,6 +13,7 @@ using namespace janecekvit;
 void examples::run_sync_thread_pool()
 {
 	std::atomic<int> fired = 0;
+	std::future<int> failing;
 
 	{
 		thread::sync_thread_pool pool(4);
@@ -32,19 +33,10 @@ void examples::run_sync_thread_pool()
 
 		std::cout << "sum of squares: " << total << '\n';
 
-		auto failing = pool.add_waitable_task([]() -> int
+		failing = pool.add_waitable_task([]() -> int
 			{
 				throw std::runtime_error("task failed");
 			});
-
-		try
-		{
-			static_cast<void>(failing.get());
-		}
-		catch (const std::exception& error)
-		{
-			std::cout << "the future rethrows: " << error.what() << '\n';
-		}
 
 		for (int task = 0; task < 10; ++task)
 		{
@@ -56,4 +48,13 @@ void examples::run_sync_thread_pool()
 	}
 
 	std::cout << "the destructor ran every queued task: " << fired << '\n';
+
+	try
+	{
+		static_cast<void>(failing.get());
+	}
+	catch (const std::exception& error)
+	{
+		std::cout << "the future outlives the pool and rethrows: " << error.what() << '\n';
+	}
 }

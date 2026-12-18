@@ -11,6 +11,7 @@ namespace
 using example = std::pair<std::string_view, void (*)()>;
 
 constexpr std::array all_examples{
+	example("async", examples::run_async),
 	example("cloneable", examples::run_cloneable),
 	example("concurrent", examples::run_concurrent),
 	example("exception", examples::run_exception),
