@@ -60,6 +60,7 @@ if(PROJECT_IS_TOP_LEVEL)
 
     # Options
     option(BUILD_TESTING "Build tests" ON)
+    option(FRAMEWORK_BUILD_EXAMPLES "Build the examples" ON)
     option(BUILD_SHARED_LIBS "Build shared libraries" OFF)
     option(ENABLE_COVERAGE "Enable code coverage" OFF)
     option(ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
@@ -174,6 +175,9 @@ if(PROJECT_IS_TOP_LEVEL)
         )
     endfunction()
 
+    # Group the targets into folders in IDEs
+    set_property(GLOBAL PROPERTY USE_FOLDERS ON)
+
     # Create a custom target to show headers in IDEs
     add_custom_target(framework_headers SOURCES ${FRAMEWORK_HEADERS})
 
@@ -189,6 +193,8 @@ if(PROJECT_IS_TOP_LEVEL)
         ${CMAKE_SOURCE_DIR}/include/*.h
         ${CMAKE_SOURCE_DIR}/tests/*.cpp
         ${CMAKE_SOURCE_DIR}/tests/*.h
+        ${CMAKE_SOURCE_DIR}/examples/*.cpp
+        ${CMAKE_SOURCE_DIR}/examples/*.h
     )
 
     # Testing
@@ -216,7 +222,9 @@ if(PROJECT_IS_TOP_LEVEL)
             GIT_TAG        52eb8108c5bdec04579160ae17225d66034bd723 # v1.17.0
         )
 
+        set(CMAKE_FOLDER "ThirdParty")
         FetchContent_MakeAvailable(googletest)
+        unset(CMAKE_FOLDER)
 
         # Manual check - fail if GMock exists
         if(TARGET gmock OR TARGET gmock_main)
@@ -284,6 +292,7 @@ if(PROJECT_IS_TOP_LEVEL)
         gtest_discover_tests(framework_tests)
 
         # Targets that must fail to build with the stated diagnostic
+        set(CMAKE_FOLDER "Diagnostics")
         if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
             add_library(holder_reference_outlives_lock OBJECT EXCLUDE_FROM_ALL tests/test_concurrent.cpp)
             target_link_libraries(holder_reference_outlives_lock PRIVATE framework gtest)
@@ -294,7 +303,8 @@ if(PROJECT_IS_TOP_LEVEL)
                 COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target holder_reference_outlives_lock --config $<CONFIG>)
             set_tests_properties(test_concurrent.holder_reference_outliving_lock_is_reported PROPERTIES
                 PASS_REGULAR_EXPRESSION "will be destroyed at the end of the full-expression"
-                TIMEOUT 300)
+                TIMEOUT 300
+                RESOURCE_LOCK build_tree)
         endif()
 
         add_library(raw_pointer_make_required_is_deprecated OBJECT EXCLUDE_FROM_ALL tests/test_not_null_ptr.cpp)
@@ -306,7 +316,8 @@ if(PROJECT_IS_TOP_LEVEL)
             COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target raw_pointer_make_required_is_deprecated --config $<CONFIG>)
         set_tests_properties(test_not_null_ptr.raw_pointer_make_required_is_deprecated PROPERTIES
             PASS_REGULAR_EXPRESSION "make_required\\(raw\\) deletes the pointer"
-            TIMEOUT 300)
+            TIMEOUT 300
+            RESOURCE_LOCK build_tree)
 
         if(MSVC)
             add_library(lock_tracking_default OBJECT EXCLUDE_FROM_ALL tests/test_lock_owner.cpp)
@@ -325,10 +336,52 @@ if(PROJECT_IS_TOP_LEVEL)
                 COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target lock_tracking_mismatch --config $<CONFIG>)
             set_tests_properties(test_lock_owner.mixed_lock_tracking_is_rejected_by_linker PROPERTIES
                 PASS_REGULAR_EXPRESSION "mismatch detected for 'janecekvit_lock_tracking'"
-                TIMEOUT 300)
+                TIMEOUT 300
+                RESOURCE_LOCK build_tree)
         endif()
+        unset(CMAKE_FOLDER)
 
         message(STATUS "Testing enabled with strict warnings")
+    endif()
+
+    # Examples
+    if(FRAMEWORK_BUILD_EXAMPLES)
+        set(EXAMPLE_NAMES
+            cloneable
+            concurrent
+            exception
+            extension_method
+            heterogeneous_container
+            lock_owner
+            mirrored
+            not_null_ptr
+            parameter_pack
+            property
+            resource_wrapper
+            signal
+            sync_thread_pool
+            trace
+            wait_for_multiple_signals
+        )
+
+        set(EXAMPLE_SOURCES examples/main.cpp examples/examples.h)
+        foreach(EXAMPLE_NAME ${EXAMPLE_NAMES})
+            list(APPEND EXAMPLE_SOURCES examples/${EXAMPLE_NAME}.cpp)
+        endforeach()
+        source_group("Examples" FILES ${EXAMPLE_SOURCES})
+
+        add_executable(framework_examples ${EXAMPLE_SOURCES})
+        add_strict_warnings(framework_examples)
+        target_link_libraries(framework_examples PRIVATE framework::framework)
+
+        if(BUILD_TESTING)
+            foreach(EXAMPLE_NAME ${EXAMPLE_NAMES})
+                add_test(NAME example.${EXAMPLE_NAME} COMMAND framework_examples ${EXAMPLE_NAME})
+                set_tests_properties(example.${EXAMPLE_NAME} PROPERTIES TIMEOUT 60)
+            endforeach()
+        endif()
+
+        message(STATUS "Examples enabled")
     endif()
 
     # CppCheck
@@ -350,6 +403,7 @@ if(PROJECT_IS_TOP_LEVEL)
     # ======================
     #     CUSTOM TARGETS
     # ======================
+    set(CMAKE_FOLDER "Tools")
 
     # Clear target
     add_custom_target(CLEAN_BUILD
@@ -448,6 +502,7 @@ if(PROJECT_IS_TOP_LEVEL)
             message(STATUS "clang-format not found, formatting targets are disabled")
         endif()
     endif()
+    unset(CMAKE_FOLDER)
 endif()
 
 # Installation

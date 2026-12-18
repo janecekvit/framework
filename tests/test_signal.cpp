@@ -763,6 +763,11 @@ TEST_F(test_signal, manual_reset_needs_condition_variable)
 	static_assert(!signal_exists<std::binary_semaphore, true>);
 }
 
+TEST_F(test_signal, semaphore_signal_needs_binary_semaphore)
+{
+	static_assert(!signal_exists<std::counting_semaphore<5>, false>);
+}
+
 TEST_F(test_signal, reset_needs_manual_reset_signal)
 {
 	static_assert(resettable<manual_signal>);

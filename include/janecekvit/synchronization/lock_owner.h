@@ -457,13 +457,13 @@ public:
 	}
 
 	constexpr exclusive_lock_holder(lock_owner_base<_Type, _Policy>& owner, std::source_location&& location)
-		: base_type(owner, base_type::_should_track(), std::unique_lock<_Type>(*owner.get_mutex()))
+		: base_type(owner, base_type::_needs_runtime_tracking(), std::unique_lock<_Type>(*owner.get_mutex()))
 	{
 		this->_track_acquired(std::move(location));
 	}
 
 	constexpr exclusive_lock_holder(lock_owner_base<_Type, _Policy>& owner, std::source_location&& location, std::type_index&& resource_type)
-		: base_type(owner, base_type::_should_track(), std::unique_lock<_Type>(*owner.get_mutex()), std::move(resource_type))
+		: base_type(owner, base_type::_needs_runtime_tracking(), std::unique_lock<_Type>(*owner.get_mutex()), std::move(resource_type))
 	{
 		this->_track_acquired(std::move(location));
 	}
@@ -510,13 +510,13 @@ public:
 	}
 
 	constexpr concurrent_lock_holder(lock_owner_base<_Type, _Policy>& owner, std::source_location&& location)
-		: base_type(owner, base_type::_should_track(), std::shared_lock<_Type>(*owner.get_mutex()))
+		: base_type(owner, base_type::_needs_runtime_tracking(), std::shared_lock<_Type>(*owner.get_mutex()))
 	{
 		this->_track_acquired(std::move(location));
 	}
 
 	constexpr concurrent_lock_holder(lock_owner_base<_Type, _Policy>& owner, std::source_location&& location, std::type_index&& resource_type)
-		: base_type(owner, base_type::_should_track(), std::shared_lock<_Type>(*owner.get_mutex()), std::move(resource_type))
+		: base_type(owner, base_type::_needs_runtime_tracking(), std::shared_lock<_Type>(*owner.get_mutex()), std::move(resource_type))
 	{
 		this->_track_acquired(std::move(location));
 	}
