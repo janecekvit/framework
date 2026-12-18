@@ -9,6 +9,7 @@ This project provides a set of modern C++ utilities, including custom exception 
 - [Installation](#installation)
 - [Header layout](#header-layout)
 - [Migrating from 1.x](#migrating-from-1x)
+- [Examples](#examples)
 - [Features](#features)
   - [Exception Handling](#exception-handling)
   - [Extension Methods](#extension-methods)
@@ -76,7 +77,7 @@ FetchContent_MakeAvailable(framework)
 target_link_libraries(my_app PRIVATE framework::framework)
 ```
 
-Pulled in as a subproject, the framework builds no tests, adds no global compiler flags and generates no install rules (set `FRAMEWORK_INSTALL=ON` if you need them).
+Pulled in as a subproject, the framework builds no tests and no examples, adds no global compiler flags and generates no install rules (set `FRAMEWORK_INSTALL=ON` if you need them).
 
 ### Installed package
 
@@ -147,6 +148,35 @@ Version 2.0.0 moves every header and some names, with no forwarding headers. Rep
 
 The installed package moves from `<prefix>/include/framework/` to `<prefix>/include/`, and `find_package(framework 1.x)` no longer accepts 2.0.
 
+## Examples
+
+The features whose use takes more than a few lines have an example in [`examples/`](examples): one file with one function that runs to the end and prints what it shows. A feature with several variants (a tracking policy, a synchronization primitive, an access tag) has one named case for each, and the line a case prints starts with the type it uses. All of them build into one program, `framework_examples`, when the framework is the top-level project (`FRAMEWORK_BUILD_EXAMPLES`, on by default). Without an argument it runs every example, with a name only that one. CTest runs each as `example.<name>`, so CI builds and runs them with every compiler.
+
+```bash
+cmake --preset cpp23-debug -B out/build/cpp23-debug
+cmake --build out/build/cpp23-debug --config Debug --target framework_examples
+out/build/cpp23-debug/bin/framework_examples property
+ctest --test-dir out/build/cpp23-debug -C Debug -R "^example\."
+```
+
+| Example | Header under `janecekvit/` | Shows |
+| --- | --- | --- |
+| [`exception.cpp`](examples/exception.cpp) | `exception/exception.h` | `throw_exception` with a narrow and a wide format and its arguments, the constructor that takes them as a tuple |
+| [`extension_method.cpp`](examples/extension_method.cpp) | `extensions/extension_method.h` | extensions over `std::string_view` and a struct, combined predicates in `std::ranges` |
+| [`cloneable.cpp`](examples/cloneable.cpp) | `memory/cloneable.h` | a vector of shapes copied through the base class |
+| [`not_null_ptr.cpp`](examples/not_null_ptr.cpp) | `memory/not_null_ptr.h` | shared, in-place, owning and non-owning pointers, a rejected null |
+| [`property.cpp`](examples/property.cpp) | `utility/property.h` | a thermostat with one member for each kind: a stored value, a setter that clamps, a computed value, a private setter, a private getter |
+| [`heterogeneous_container.cpp`](examples/heterogeneous_container.cpp) | `storage/heterogeneous_container.h` | values of several types in one container, read by type |
+| [`parameter_pack.cpp`](examples/parameter_pack.cpp) | `storage/parameter_pack.h` | commands with one signature and different arguments |
+| [`resource_wrapper.cpp`](examples/resource_wrapper.cpp) | `storage/resource_wrapper.h` | a handle closed by a deleter, a deleter that throws |
+| [`concurrent.cpp`](examples/concurrent.cpp) | `synchronization/concurrent.h` | four threads writing one map, a copy that shares the map, the same resource behind `resource_owner_release`, `resource_owner_debug` and `resource_owner_runtime` with the logging callback |
+| [`mirrored.cpp`](examples/mirrored.cpp) | `synchronization/mirrored.h` | a reader that keeps reading while the writer updates |
+| [`lock_owner.cpp`](examples/lock_owner.cpp) | `synchronization/lock_owner.h` | `lock_owner_release`, `lock_owner_debug` and `lock_owner_runtime` side by side, the logging callback, an owner of a `std::mutex`, which has exclusive locks only |
+| [`signal.cpp`](examples/signal.cpp) | `synchronization/signal.h` | an auto reset signal for one worker, a signal kept for a late waiter, a manual reset signal for all, a wait under a shared lock |
+| [`wait_for_multiple_signals.cpp`](examples/wait_for_multiple_signals.cpp) | `synchronization/wait_for_multiple_signals.h` | a worker that serves requests in the order of the enum until it is stopped, a timeout, the condition variable variant |
+| [`sync_thread_pool.cpp`](examples/sync_thread_pool.cpp) | `thread/sync_thread_pool.h` | waitable tasks, a failing task, tasks finished by the destructor |
+| [`trace.cpp`](examples/trace.cpp) | `tracing/trace.h` | levels, a lazy argument, scopes and a custom level, read back from the queue |
+
 ## Features
 
 ### Exception Handling
@@ -161,92 +191,17 @@ The `throw_exception` template class simplifies throwing exceptions with formatt
 - **Formatted error messages**: Supports formatting error messages using std::format and std::vformat. The text is a format string only when arguments follow it; a text without arguments is kept as written, braces included.
 - **Wide text**: `exception` takes narrow formats only. `wide_exception` derives from it, takes a wide format and keeps the wide text in `wide_error()`.
 
-```cpp
-#include "janecekvit/exception/exception.h"
-#include <iostream>
-
-using namespace janecekvit;
-
-// With std::format support (C++20, requires macOS 13.3+ or Linux/Windows)
-#if defined(JANECEKVIT_HAS_STD_FORMAT)
-try
-{
-	throw exception::exception("Error code {}: {}", std::make_tuple(404, "Not Found"));
-	throw exception::exception(std::source_location::current(), std::this_thread::get_id(), "Error code {}: {}", 404, "Not Found");
-}
-catch (const std::exception& ex)
-{
-	std::cerr << ex.what() << std::endl;
-}
-#else
-// Without std::format support (macOS < 13.3) - use pre-formatted messages
-try
-{
-	throw exception::exception("Error code 404: Not Found");
-	throw exception::exception("Error code 404: Not Found", std::source_location::current(), std::this_thread::get_id());
-}
-catch (const std::exception& ex)
-{
-	std::cerr << ex.what() << std::endl;
-}
-#endif
-```
-\
-Using `wide_exception` for wide text
-```cpp
-#include "janecekvit/exception/exception.h"
-#include <iostream>
-
-using namespace janecekvit;
-
-try
-{
-	throw exception::wide_exception(L"Cannot open {}", std::make_tuple(std::wstring(L"report.txt")));
-}
-catch (const exception::wide_exception& ex)
-{
-	std::wcerr << ex.wide_error() << std::endl;
-}
-```
+Example: [`examples/exception.cpp`](examples/exception.cpp)
 
 `wide_error()` holds the same location and thread as `what()`, followed by the text exactly as it was thrown. A `wide_exception` is an `exception`, so `catch (const exception::exception&)` and `what()` work for it as well: `what()` holds the text encoded as UTF-8, whatever the locale. `throw_exception` with a wide format throws a `wide_exception`.
-
-\
-Using `throw_exception` helper
-```cpp
-#include "janecekvit/exception/exception.h"
-#include <iostream>
-
-using namespace janecekvit;
-
-// With std::format support (C++20)
-#if defined(JANECEKVIT_HAS_STD_FORMAT)
-try
-{
-	exception::throw_exception("Error code {}: {}", 404, "Not Found");
-}
-catch (const std::exception& ex)
-{
-	std::cerr << ex.what() << std::endl;
-}
-#else
-// Without std::format support - use pre-formatted message
-try
-{
-	exception::throw_exception("Error code 404: Not Found");
-}
-catch (const std::exception& ex)
-{
-	std::cerr << ex.what() << std::endl;
-}
-#endif
-```
 
 **Note:** Format string support requires `std::format` (C++20) with full floating-point support, which is available on:
 - ✅ Linux with GCC 14+ or Clang 18+
 - ✅ Windows with MSVC 2022+
 - ✅ macOS 13.3 (Ventura) or later
 - ❌ macOS < 13.3 - use pre-formatted strings instead
+
+`JANECEKVIT_HAS_STD_FORMAT` (`janecekvit/compatibility/compiler_support.h`) is defined where the format strings work; the example tests it to choose between the two.
 
 ### Extension Methods
 This header file, `janecekvit/extensions/extension_method.h` brings C#-style extension methods to any type, including standard and third-party types, through `operator |`.
@@ -259,54 +214,7 @@ This header file, `janecekvit/extensions/extension_method.h` brings C#-style ext
 - **Function objects**: Every extension is callable as `extension(subject)`, so it can be passed to `std::ranges` algorithms and views as a predicate or a projection.
 - **Compile-time checks**: A subject the extension does not accept removes `operator |` from overload resolution ("no match for operator|") instead of failing inside the lambda. Application is `constexpr` and propagates `noexcept`, and a stateless extension is an empty object.
 
-Example: `person` gets "methods" without touching its definition, and its `std::string` member takes a string extension.
-
-```cpp
-#include "janecekvit/extensions/extension_method.h"
-#include <algorithm>
-#include <ranges>
-#include <string>
-#include <string_view>
-#include <vector>
-
-using namespace janecekvit;
-
-struct person
-{
-	std::string name;
-	int age = 0;
-	std::string email;
-};
-
-inline constexpr extensions::extension_method trim{ [](std::string_view text) noexcept
-	{
-		const auto first = text.find_first_not_of(' ');
-		if (first == std::string_view::npos)
-			return std::string_view{};
-
-		return text.substr(first, text.find_last_not_of(' ') - first + 1);
-	} };
-
-inline constexpr extensions::extension_method is_adult{ [](const person& value) noexcept
-	{
-		return value.age >= 18;
-	} };
-
-inline constexpr extensions::extension_method_with_arguments has_email_domain{ [](const person& value, std::string_view domain) noexcept
-	{
-		return value.email.ends_with(domain);
-	} };
-
-const person alice{ "  Alice  ", 34, "alice@example.com" };
-std::string_view name = alice.name | trim; // "Alice"
-static_assert(("  Bob  " | trim) == "Bob");
-bool colleague = alice | (is_adult && has_email_domain("@example.com")); // true
-
-const auto is_external_adult = is_adult && !has_email_domain("@example.com");
-std::vector<person> people{ alice, { "Bob", 16, "bob@mail.com" }, { "Carol", 41, "carol@mail.com" } };
-auto external_adult_count = std::ranges::count_if(people, is_external_adult); // 1
-auto external_adults = people | std::views::filter(is_external_adult);        // Carol
-```
+Example: [`examples/extension_method.cpp`](examples/extension_method.cpp) gives `person` "methods" without touching its definition, and its `std::string` member takes a string extension.
 
 `|` applies an extension to a subject you already have. `!`, `&&` and `||` build a predicate before there is any subject, so `is_external_adult` is named once and passed to `count_if` or `filter` instead of a lambda such as `[](const person& value) { return (value | is_adult) && !(value | has_email_domain("@example.com")); }`.
 
@@ -324,36 +232,7 @@ This header file, `janecekvit/memory/cloneable.h` provides the clone pattern: a 
 - **`memory::cloneable<T>`**: the interface, the base of a hierarchy. It declares `std::unique_ptr<T> clone() const` and a virtual destructor.
 - **`memory::cloneable<T, Base>`**: a class of the hierarchy. It derives from `Base` and implements `clone()` with the copy constructor of `T`, so the copy has the type and the state of `T`. It inherits the constructors of `Base`. A class derived further derives through `cloneable` again; a class that does not gets the clone of its base.
 
-```cpp
-#include "janecekvit/memory/cloneable.h"
-#include <iostream>
-#include <memory>
-
-using namespace janecekvit;
-
-struct shape : memory::cloneable<shape>
-{
-	virtual double area() const = 0;
-};
-
-struct circle : memory::cloneable<circle, shape>
-{
-	double radius = 1.0;
-
-	double area() const override
-	{
-		return 3.14159 * radius * radius;
-	}
-};
-
-circle original;
-original.radius = 2.0;
-
-const shape& base = original;
-std::unique_ptr<shape> copy = base.clone();
-
-std::cout << "Area of the copy: " << copy->area() << std::endl;
-```
+Example: [`examples/cloneable.cpp`](examples/cloneable.cpp)
 
 #### Not Null Pointer
 This header file, `janecekvit/memory/not_null_ptr.h` provides simple wrapper around a pointer that ensures the contained pointer is never nullptr. 
@@ -370,48 +249,14 @@ It includes optimizations to ensure minimal performance impact and supports all 
 - **Move semantics**: A moved-from raw or `std::shared_ptr` based `not_null_ptr` keeps its pointer. `not_null_ptr<std::unique_ptr<T>>` is neither copyable nor movable, because a moved-from `std::unique_ptr` would be null.
 - **`get()` is for reading**: `get()` returns a const reference to the stored pointer, so the pointer cannot be replaced, reset or moved out through it (`ptr.get() = nullptr` and `ptr.get().reset()` do not compile). The pointee is reached by `*ptr` and `ptr->`.
 
-```cpp
-#include "janecekvit/memory/not_null_ptr.h"
-#include <memory>
-#include <iostream>
-
-using namespace janecekvit;
-
-auto intPtr = std::make_shared<int>(5);
-memory::not_null_ptr<std::shared_ptr<int>> ptr(intPtr);
-std::cout << "Pointer value: " << *ptr << std::endl;
-
-// In-place allocation
-auto ptr2 = memory::make_not_null_ptr<int>(42);
-std::cout << "Pointer value: " << *ptr2 << std::endl;
-
-// Raw pointers state their ownership
-int stackValue = 7;
-memory::not_null_ptr<int*> observer(&stackValue, memory::non_owning);
-memory::not_null_ptr<int*> owner(new int(8), memory::owning);
-```
+Example: [`examples/not_null_ptr.cpp`](examples/not_null_ptr.cpp)
 
 #### Recast
 This header file, `janecekvit/memory/recast.h` casts a `std::unique_ptr` to a base or derived form of its type. An empty pointer gives an empty pointer. It throws `std::bad_cast` when the object is not of the target type, and the source keeps its object in that case.
 
 ```cpp
-#include "janecekvit/memory/recast.h"
-#include <memory>
-
-using namespace janecekvit;
-
-struct Base
-{
-	virtual ~Base() = default;
-};
-
-struct Derived : Base
-{
-	int value = 10;
-};
-
-std::unique_ptr<Base> basePtr = std::make_unique<Derived>();
-std::unique_ptr<Derived> derivedPtr = memory::recast<Base, Derived>(std::move(basePtr));
+std::unique_ptr<base> item = std::make_unique<derived>();
+std::unique_ptr<derived> typed = memory::recast<base, derived>(std::move(item));
 ```
 
 ### Utility
@@ -425,32 +270,9 @@ Small helpers over STL containers, tuples, hashes and strings, one header each:
 - **`janecekvit/utility/conversions.h`**: `utility::conversions::to_string` and `utility::conversions::to_wstring` convert between wide text and UTF-8, whatever the locale, and join containers; text that is not valid becomes U+FFFD. `utility::conversions::to_locale_string` and `utility::conversions::to_locale_wstring` convert by the current C locale and return an empty string for text that locale cannot convert. The nested namespace keeps them apart from `std::to_string` and `std::to_wstring`.
 
 ```cpp
-#include "janecekvit/utility/container.h"
-#include "janecekvit/utility/hash.h"
-#include "janecekvit/utility/tuple.h"
-#include <unordered_map>
-#include <iostream>
-
-using namespace janecekvit;
-
-// Container operation
-std::unordered_map<int, int> mapInts;
-mapInts.emplace(5, 10);
-auto result = utility::execute_on_container(mapInts, 5, [](int& value)
-	{
-		value += 1;
-		return value;
-	});
-std::cout << "Container operation result: " << result << std::endl;
-
-// Tuple manipulation
-auto t = std::make_tuple(1, 2, 3);
-std::stringstream ss = utility::tuple::print(t, ", ");
-std::cout << "Tuple: " << ss.str() << std::endl;
-
-// Hash computation
-size_t hashValue = utility::hash_combine(1, 2.5, std::string("test"));
-std::cout << "Combined hash: " << hashValue << std::endl;
+int count = utility::execute_on_container(stock, key, [](int& value) { return ++value; });
+std::size_t hash = utility::hash_combine(route.from, route.to);
+std::wstring wide = utility::conversions::to_wstring(utf8_text);
 ```
 
 #### Finally
@@ -464,46 +286,9 @@ This is similar to the "finally" block in other programming languages and is use
 - **Type Safety**: Uses C++ concepts and type traits to ensure that the callback function is invocable.
 
 ```cpp
-#include "janecekvit/utility/finally.h"
-#include <fstream>
-#include <iostream>
-
-std::fstream file("test.txt", std::ios::out);
-auto cleanup = janecekvit::utility::make_finally([&]
-	{
-		file.close();
-		std::cout << "Cleanup code executed." << std::endl;
-	});
-
-std::cout << "Function body." << std::endl;
-// Cleanup code will be executed when `cleanup` goes out of scope
-```
-\
-Using a custom exception callback:
-```cpp
-#include "janecekvit/utility/finally.h"
-#include <fstream>
-#include <iostream>
-#include <stdexcept>
-
-std::fstream file("test.txt", std::ios::out);
-auto cleanup = janecekvit::utility::make_finally([&]
-	{
-		if (file.is_open())
-		{
-			file.close();
-			std::cout << "Cleanup code executed." << std::endl;
-		}
-		else
-			throw std::runtime_error("Exception in cleanup.");
-	},
-	[](const std::exception& ex)
-	{
-		std::cerr << "Exception caught: " << ex.what() << std::endl;
-	});
-
-std::cout << "Function body." << std::endl;
-// Cleanup code will be executed when `cleanup` goes out of scope
+const auto cleanup = utility::make_finally(
+	[&] { connection.close(); },
+	[](const std::exception& error) { std::cerr << error.what(); });
 ```
 
 #### Lazy
@@ -517,26 +302,10 @@ The `lazy_action` class template and the `make_lazy` function template provide a
 - **Trace argument**: a `lazy_action` passed to `trace::log` runs only when the line is written.
 
 ```cpp
-#include "janecekvit/utility/lazy.h"
-#include <iostream>
-
-using namespace janecekvit;
-
-auto multiply = [](int a, int b)
-{
-	return a * b;
-};
-int factor = 5;
-auto lazyMultiply = utility::make_lazy(std::move(multiply), 2, factor);
-
-// The function is not evaluated until this point
-int result = lazyMultiply();
-std::cout << "Result: " << result << std::endl; // Output: Result: 10
-
-// factor is an lvalue, so it is stored by reference and the next call sees its new value
-factor = 9;
-int newResult = lazyMultiply();
-std::cout << "New Result: " << newResult << std::endl; // Output: New Result: 18
+int tax_percent = 21;
+auto total = utility::make_lazy(price_with_tax, 200, tax_percent);
+tax_percent = 10;
+int result = total(); // computed here, with a tax of 10
 ```
 
 #### Property
@@ -545,13 +314,21 @@ This header file, `janecekvit/utility/property.h`, gives a member the get and se
 - `property<T>` holds the value itself and is as large as `T`.
 - `accessor_property<T>` holds a getter and a setter; the value lives elsewhere or is computed.
 
-The second and the third template parameter choose who may write and who may read: `public_access` (the default) or the owner type, which makes that side private to the owner.
+The second and the third template parameter choose who may write and who may read: `public_access` (the default) or the owner type, which makes that side private to the owner. `accessor_property` takes the same parameters.
+
+| Declaration | Read | Write |
+| --- | --- | --- |
+| `property<int>` | anyone | anyone |
+| `property<int, owner>` | anyone | `owner` |
+| `property<int, utility::public_access, owner>` | `owner` | anyone |
+| `property<int, owner, owner>` | `owner` | `owner` |
 
 `property`
 - **Read and write**: Read by conversion (`int x = obj.value`), write by assignment or `set()`.
 - **Direct access**: With a public setter and getter the value is also reachable as a reference and a pointer (`int& r = prop`, `prop->member`, `&prop`).
 - **Private getter**: With a private getter the reference and the pointer to the value are private to the owner as well, also when the setter is public; assignment and `set()` follow the setter access alone.
 - **Assignment from another property**: It follows the setter access: with a private setter only the owner can do it.
+- **Reading with a private setter**: `int x = obj.value` on a non-const `obj` selects the conversion to a mutable reference, which is private to the owner then, and does not compile. Read through a const view: `std::as_const(obj).value`.
 
 `accessor_property`
 - **Getter and setter**: Every read calls the getter and every write calls the setter. There is no reference or pointer to write through; `prop->member` reads a member of the value the getter returned.
@@ -559,65 +336,7 @@ The second and the third template parameter choose who may write and who may rea
 - **Not copied or moved**: The accessors usually capture the object the property belongs to, and a copy would keep reading and writing the original. A type with an `accessor_property` member therefore needs its own copy constructor. `a.value = b.value` writes the value of `b.value` through the setter of `a.value`.
 - **Exceptions**: An exception thrown by a getter or setter reaches the caller of the property.
 
-```cpp
-#include "janecekvit/utility/property.h"
-#include <iostream>
-
-using namespace janecekvit;
-
-int hiddenValue = 10;
-utility::accessor_property<int> property(
-    [&]() { return hiddenValue; },
-    [&](const int& newValue) { hiddenValue = newValue * newValue; }
-);
-
-std::cout << "Initial value: " << static_cast<int>(property) << std::endl;
-
-property = 5;
-std::cout << "Updated value: " << static_cast<int>(property) << std::endl;
-```
-\
-Property visibility control in parent class
-```cpp
-#include "janecekvit/utility/property.h"
-
-using namespace janecekvit;
-
-struct private_property
-{ // private get and set
-	utility::property<int, private_property, private_property> value = 20;
-};
-
-struct public_property
-{ // public get and set
-	utility::property<int> value = 20;
-};
-
-struct public_get_property
-{ // public get and private set
-	utility::property<int, public_get_property> value = 20;
-};
-
-struct public_set_property
-{ // private get and public set
-	utility::property<int, utility::public_access, public_set_property> value = 20;
-};
-
-private_property privProperty;
-// privProperty.value = 10;
-// auto valuePriv = privProperty.value;
-
-public_property pubProperty;
-pubProperty.value = 10;
-auto valuePub = pubProperty.value;
-
-public_get_property pubGetProperty;
-// pubGetProperty.value = 10;
-const int& valuePubGet = const_cast<const public_get_property&>(pubGetProperty).value;
-
-public_set_property pubSetProperty;
-pubSetProperty.value = 10;
-```
+Example: [`examples/property.cpp`](examples/property.cpp)
 
 ### Storages
 
@@ -637,34 +356,7 @@ The container supports type-safe access to the stored objects and provides vario
 - **Missing types**: `size<T>()`, `empty<T>()`, `contains<T>()` and `clear<T>()` accept a type the container does not hold; `get<T>()`, `first<T>()`, `visit<T>()` and the `call` functions throw `bad_access` for a type that was never stored.
 - **Arrays and pointers**: A string literal is stored as `const char*` and a pointer as the pointer it is; the container does not copy what they point to. An array with writable elements, such as a local `char buffer[16]`, does not compile, because it would be stored as a pointer into that buffer. Pass a `std::string`, or pass the pointer explicitly.
 
-```cpp
-#include "janecekvit/storage/heterogeneous_container.h"
-#include <iostream>
-#include <string>
-#include <functional>
-
-using namespace janecekvit;
-
-storage::heterogeneous_container<> container;
-
-container.emplace(42);
-container.emplace(std::string("Hello World"));
-container.emplace(3.14);
-container.emplace(std::function<int(int)>([](int x)
-	{
-		return x * 2;
-	}));
-
-int intValue = container.first<int>();
-auto strings = container.get<std::string>();
-for (const auto& str : strings)
-{
-	std::cout << str.get() << std::endl;
-}
-
-int result = container.call_first<std::function<int(int)>>(21);
-std::cout << "Result: " << result << std::endl;
-```
+Example: [`examples/heterogeneous_container.cpp`](examples/heterogeneous_container.cpp)
 
 #### Parameter Pack
 This header file, `janecekvit/storage/parameter_pack.h` and provides a utility for managing variadic arguments using the parameter pack pattern. 
@@ -678,90 +370,17 @@ It could be used in virtual interface functions or in functions that require a v
 - **Exception Handling**: Throws `std::invalid_argument` when the number of arguments received in `get` methods is incorrect.
 - **Arrays and pointers**: As in `heterogeneous_container`, a string literal is packed as `const char*`, and an array with writable elements does not compile.
 
-```cpp
-#include "janecekvit/storage/parameter_pack.h"
-#include <iostream>
-#include <string>
-
-using namespace janecekvit;
-
-// Create a parameter pack
-storage::parameter_pack pack(42, std::string("Hello"), 3.14);
-
-// Retrieve parameters as a tuple (C++20 and above)
-auto [intValue, strValue, doubleValue] = pack.get_pack<int, std::string, double>();
-
-// Print the retrieved values
-std::cout << "Integer: " << intValue << std::endl;
-std::cout << "String: " << strValue << std::endl;
-std::cout << "Double: " << doubleValue << std::endl;
-```
+Example: [`examples/parameter_pack.cpp`](examples/parameter_pack.cpp)
 
 #### Resource Wrapper
 This header file, `janecekvit/storage/resource_wrapper.h` provides a way to manage resources by the RAII pattern, ensuring that resources are properly released when the wrapper goes out of scope. 
-
 
 - **RAII Pattern Implementation**: The template wraps resources and ensures they are properly released using a custom deleter when the wrapper goes out of scope.
 - **Custom Deleters**: Allows specifying custom deleter functions to manage resources that require special cleanup procedures.
 - **Exception Handling in Destructors**: Optionally allows handling exceptions in destructors via a custom exception callback, while being cautious of the risks involved.
 - **Null resource**: As with `std::unique_ptr`, the deleter never runs for a resource that compares equal to `nullptr`: neither for one passed in, such as the result of a failed `fopen`, nor for the one `reset()` leaves behind.
 
-```cpp
-#include "janecekvit/storage/resource_wrapper.h"
-#include <fstream>
-#include <iostream>
-
-using namespace janecekvit;
-
-auto fileWrapper = storage::resource_wrapper(
-	std::fstream("example.txt", std::ios::out),
-	[](std::fstream& file)
-	{
-		if (file.is_open())
-		{
-			file.close();
-		}
-	});
-
-if (fileWrapper->is_open())
-	fileWrapper->clear();
-
-fileWrapper.update([](std::fstream& file)
-	{
-		file << "Additional content." << std::endl;
-	});
-```
-\
-Using a custom exception callback:
-```cpp
-#include "janecekvit/storage/resource_wrapper.h"
-#include <fstream>
-#include <iostream>
-#include <stdexcept>
-
-using namespace janecekvit;
-
-auto fileWrapperWithExceptionHandling = storage::resource_wrapper(
-		std::fstream("example.txt", std::ios::out),
-		[](std::fstream& file)
-		{
-			// Custom deleter logic that might throw
-			if (file.bad())
-			{
-				throw std::runtime_error("File stream is in a bad state.");
-			}
-			if (file.is_open())
-			{
-				file.close();
-			}
-		},
-		[](const std::exception& ex)
-		{
-			// Custom exception handling logic
-			std::cerr << "Exception in resource deleter: " << ex.what() << std::endl;
-		});
-```
-
+Example: [`examples/resource_wrapper.cpp`](examples/resource_wrapper.cpp)
 
 ### Synchronization primitives
 
@@ -778,92 +397,10 @@ It provides the following key components:
 - **`concurrent_resource_holder`**: Grants concurrent (read) access to the resource, allowing multiple threads to read the resource simultaneously. The access is read-only: it exposes const references and const iterators only, so use `at()` or `find()` instead of `operator[]` on maps.
 - **Holder lifetime**: A reference, pointer or iterator taken from a holder is valid only while that holder lives. Taken from a temporary holder, as in `const auto& values = owner.concurrent().get();`, it outlives the lock. Clang reports this as `-Wdangling`; other compilers accept it silently. Keep the holder in a variable, or copy the value.
 - **Debugging Support**: The build-dependent aliases track lock details (thread, time, `std::source_location`) unless `NDEBUG` or `SYNCHRONIZATION_NO_TRACKING` is defined, and switch to runtime-configurable tracking when `SYNCHRONIZATION_RUNTIME_TRACKING` is defined. These macros change the alias type, so every translation unit and library linked together must be built with the same setting; use the explicit `_debug` / `_release` / `_runtime` types to avoid the dependency. With MSVC the linker enforces it: objects built with different settings fail to link with `LNK2038` for `janecekvit_lock_tracking`.
+- **Aliases**: `concurrent::vector<T>`, `concurrent::map<K, V>`, `concurrent::unordered_map<K, V>` and the like name the owner of a standard container.
+- **Runtime tracking**: With the `_runtime` types `lock_tracking_runtime::enable_tracking()` and `disable_tracking()` switch the tracking for the whole process, and `set_logging_callback` gets every tracked lock. A lock taken while the tracking is off stays untracked. `get_exclusive_lock_details()` and `get_concurrent_lock_details()` tell who holds the lock now. [`examples/lock_owner.cpp`](examples/lock_owner.cpp) shows it.
 
-```cpp
-#include "janecekvit/synchronization/concurrent.h"
-#include <unordered_map>
-#include <iostream>
-
-using namespace janecekvit::synchronization;
-
-concurrent::resource_owner<std::unordered_map<int, int>> resourceMap;
-concurrent::unordered_map<int, int> resourceMapAlias;
-
-// Exclusive access to modify the resource
-{
-	auto&& exclusiveAccess = resourceMap.exclusive();
-	exclusiveAccess->emplace(1, 42);
-} // The resource is unlocked here
-
-// Concurrent(shared) access to read the resource
-{
-	auto&& concurrentAccess = resourceMap.concurrent();
-	int value = concurrentAccess->at(1);
-	std::cout << "Value: " << value << std::endl;
-} // Multiple threads can perform concurrent reads
-```
-\
-Example for getting information about the locks in debug mode
-```cpp
-#include "janecekvit/synchronization/concurrent.h"
-#include <unordered_map>
-
-using namespace janecekvit::synchronization;
-
-// Release version - no lock tracking
-concurrent::resource_owner_release<std::unordered_map<int, int>> resourceMapRelease;
-
-// Debug version - compile-time enabled lock tracking
-concurrent::resource_owner_debug<std::unordered_map<int, int>> resourceMapDebug;
-
-// Runtime version - runtime-configurable lock tracking with custom callbacks
-concurrent::resource_owner_runtime<std::unordered_map<int, int>> resourceMapRuntime;
-
-// Build-dependent alias
-// debug tracking when NDEBUG is not defined (debug build)
-// no tracking when NDEBUG is defined (release build) or SYNCHRONIZATION_NO_TRACKING is defined
-// runtime tracking when SYNCHRONIZATION_RUNTIME_TRACKING is defined
-concurrent::unordered_map<int, int> resourceMapAlias;
-
-// Get the lock details for tracked resource owners
-auto exclusiveDetails = resourceMapDebug.get_exclusive_lock_details();
-auto concurrentDetails = resourceMapDebug.get_concurrent_lock_details();
-```
-\
-Example for runtime policy with enable/disable and logging
-```cpp
-#include "janecekvit/synchronization/concurrent.h"
-#include <unordered_map>
-#include <iostream>
-
-using namespace janecekvit::synchronization;
-
-// Enable tracking
-lock_tracking_runtime::enable_tracking();
-
-// Register static logging callback for lock events
-lock_tracking_runtime::set_logging_callback(
-    [](const lock_information& info, const void* mutex_ptr)
-    {
-        std::cout << "Lock acquired at: "
-		  		  << info.Location.file_name() << ":"
-		  		  << info.Location.line() << " for mutex: "
-		  		  << mutex_ptr << std::endl;
-    });
-
-// Create runtime policy resource owner
-concurrent::resource_owner_runtime<std::unordered_map<int, int>> resourceMap;
-
-// Lock operations will now trigger the logging callback
-{
-    auto exclusive = resourceMap.exclusive();
-    exclusive->emplace(1, 42);
-}
-
-// Disable tracking and clear logging
-lock_tracking_runtime::disable_tracking();
-lock_tracking_runtime::clear_logging_callback();
-```
+Example: [`examples/concurrent.cpp`](examples/concurrent.cpp)
 
 The callback runs on the locking thread, under the lock it reports, so it must not lock the same owner. Locks that the callback takes on other tracked owners are not reported, so it may write into a `concurrent::` container or a `tracing::trace`. `set_logging_callback` and `clear_logging_callback` wait for a running callback to return; a lock acquired meanwhile does not wait for them and is not reported.
 
@@ -876,29 +413,7 @@ The header `janecekvit/synchronization/mirrored.h` provides `mirrored::resource_
 - Without `NDEBUG`, `update()` called from inside `read()` or `update()` of the same owner on the same thread throws `std::logic_error` instead of deadlocking; with `NDEBUG` the check costs nothing and the call deadlocks. Build every translation unit that shares an owner with the same `NDEBUG` setting.
 - **When to use it.** It fits read-mostly data next to reads that must scale or keep a low latency, also a large `T` written often, such as a map with thousands of nodes: a write costs two applications of the change, never a copy of the whole `T`. A reader that needs a consistent snapshot beyond one call can keep a `std::shared_ptr<const X>` inside `T` and copy it out. A change that cannot run twice, writes running back to back, or a `T` that must not exist twice in memory stay with `std::mutex` or `concurrent::resource_owner`.
 
-```cpp
-#include "janecekvit/synchronization/mirrored.h"
-#include <iostream>
-#include <string>
-#include <unordered_map>
-
-using namespace janecekvit::synchronization;
-
-mirrored::resource_owner<std::unordered_map<std::string, int>> settings;
-
-// The change is applied to both instances, so it must be deterministic
-settings.update([](std::unordered_map<std::string, int>& values)
-	{
-		values["timeout"] = 30;
-	});
-
-// The result comes back by value, never as a reference into an instance
-const int timeout = settings.read([](const std::unordered_map<std::string, int>& values)
-	{
-		return values.at("timeout");
-	});
-std::cout << timeout << std::endl; // 30
-```
+Example: [`examples/mirrored.cpp`](examples/mirrored.cpp)
 
 #### Lock-owner Mechanisms
 This header file, `janecekvit/synchronization/lock_owner.h` provides a set of synchronizing primitives for managing thread synchronization.
@@ -909,97 +424,16 @@ It provides the following key components:
 - **`exclusive_lock_owner`**: A class that provides exclusive ownership of a lock, allowing only one thread to hold the lock at a time.
 - **`concurrent_lock_owner`**: A class that provides concurrent ownership of a lock, allowing multiple threads to hold the lock simultaneously.
 - **Debugging Support**: The build-dependent aliases track lock details (thread, time, `std::source_location`) unless `NDEBUG` or `SYNCHRONIZATION_NO_TRACKING` is defined, and switch to runtime-configurable tracking when `SYNCHRONIZATION_RUNTIME_TRACKING` is defined. These macros change the alias type, so every translation unit and library linked together must be built with the same setting; use the explicit `_debug` / `_release` / `_runtime` types to avoid the dependency. With MSVC the linker enforces it: objects built with different settings fail to link with `LNK2038` for `janecekvit_lock_tracking`.
+- **Mutex type**: `lock_owner<>` owns a `std::shared_mutex`. `lock_owner<std::mutex>`, `std::timed_mutex` and `std::shared_timed_mutex` work as well; an owner of a mutex that is not shared has `exclusive()` only. `concurrent::resource_owner` always uses `std::shared_mutex`.
+- **Runtime tracking**: With the `_runtime` types `lock_tracking_runtime::enable_tracking()` and `disable_tracking()` switch the tracking for the whole process, and `set_logging_callback` gets every tracked lock. A lock taken while the tracking is off stays untracked. `get_exclusive_lock_details()` and `get_concurrent_lock_details()` tell who holds the lock now.
 
-```cpp
-#include "janecekvit/synchronization/lock_owner.h"
-
-using namespace janecekvit::synchronization;
-
-lock_owner<> lock;
-bool nonThreadSafeLogic = false;
-
-// Exclusive access
-{
-	auto&& exclusiveAccess = lock.exclusive();
-	nonThreadSafeLogic = true; // Simulate some non-thread-safe logic
-}
-
-// Concurrent(shared) access
-{
-	auto&& concurrentAccess = lock.concurrent();
-	auto result = nonThreadSafeLogic; // Simulate reading the resource
-}
-```
-\
-Example for getting information about the locks in debug mode
-```cpp
-#include "janecekvit/synchronization/lock_owner.h"
-
-using namespace janecekvit::synchronization;
-
-// Release version - no lock tracking
-lock_owner_release<> lockRelease;
-
-// Debug version - compile-time enabled lock tracking
-lock_owner_debug<> lockDebug;
-
-// Runtime version - runtime-configurable lock tracking with custom callbacks
-lock_owner_runtime<> lockRuntime;
-
-// Build-dependent alias
-// debug tracking when NDEBUG is not defined (debug build)
-// no tracking when NDEBUG is defined (release build) or SYNCHRONIZATION_NO_TRACKING is defined
-// runtime tracking when SYNCHRONIZATION_RUNTIME_TRACKING is defined
-lock_owner<> lockAlias;
-
-// Get the lock details for tracked lock owners
-auto exclusiveDetails = lockDebug.get_exclusive_lock_details();
-auto concurrentDetails = lockDebug.get_concurrent_lock_details();
-```
-\
-Example for runtime policy with enable/disable and logging
-```cpp
-#include "janecekvit/synchronization/lock_owner.h"
-#include <iostream>
-
-using namespace janecekvit::synchronization;
-
-// Enable tracking
-lock_tracking_runtime::enable_tracking();
-
-// Register static logging callback for lock events
-lock_tracking_runtime::set_logging_callback(
-    [](const lock_information& info, const void* mutex_ptr)
-    {
-        std::cout << "Lock acquired at: "
-		  		  << info.Location.file_name() << ":"
-		  		  << info.Location.line() << " for mutex: "
-		  		  << mutex_ptr << std::endl;
-    });
-
-// Create runtime policy lock owner
-lock_owner_runtime<> lock;
-
-bool nonThreadSafeLogic = false;
-
-// Lock operations will now trigger the logging callback
-{
-    auto exclusive = lock.exclusive();
-    nonThreadSafeLogic = true;
-}
-
-// Disable tracking and clear logging
-lock_tracking_runtime::disable_tracking();
-lock_tracking_runtime::clear_logging_callback();
-```
-
+Example: [`examples/lock_owner.cpp`](examples/lock_owner.cpp)
 
 #### Signalization
 This header file, `janecekvit/synchronization/signal.h` provides a mechanism for thread synchronization. 
 It allows threads to wait for a signal and can be configured to reset automatically after each wait or to require manual reset. 
 It supports different synchronization primitives such as `std::condition_variable_any`, `std::condition_variable`, and `std::binary_semaphore`.
 Manual reset works only with `std::condition_variable_any` and `std::condition_variable`.
-
 
 - **Thread Synchronization**: Provides a mechanism for synchronizing threads using signals.
 - **Auto-Reset**: `signalize()` releases one waiter and the signal is consumed. `signalize_all()` releases all current waiters; when nobody waits, the signal stays set for the next waiter.
@@ -1008,55 +442,7 @@ Manual reset works only with `std::condition_variable_any` and `std::condition_v
 - **Flexible Synchronization Primitives**: Can be used with std::condition_variable_any, std::condition_variable, and std::binary_semaphore.
 - **Predicate Support**: Allows waiting with a predicate to customize the wake-up condition.
 
-Using `std::condition_variable_any` and `std::condition_variable`
-```cpp
-#include "janecekvit/synchronization/signal.h"
-#include <condition_variable>
-#include <mutex>
-#include <thread>
-#include <chrono>
-#include <iostream>
-
-using namespace janecekvit;
-
-synchronization::signal<std::condition_variable, true> s; // manual reset = true
-
-std::mutex mtx;
-std::thread t([&]() mutable
-	{
-		std::unique_lock<std::mutex> lock(mtx);
-		s.wait(lock);
-		std::cout << "Worker thread signaled." << std::endl;
-	});
-
-std::this_thread::sleep_for(std::chrono::seconds(1));
-s.signalize();
-
-t.join();
-```
-\
-Using `std::binary_semaphore`
-```cpp
-#include "janecekvit/synchronization/signal.h"
-#include <semaphore>
-#include <thread>
-#include <chrono>
-#include <iostream>
-
-using namespace janecekvit;
-
-synchronization::signal<std::binary_semaphore> s; // auto reset, manual reset is not supported with semaphores
-std::thread t([&]() mutable
-	{
-		s.wait();
-		std::cout << "Worker thread signaled." << std::endl;
-	});
-
-std::this_thread::sleep_for(std::chrono::seconds(1));
-s.signalize();
-
-t.join();
-```
+Example: [`examples/signal.cpp`](examples/signal.cpp)
 
 #### Wait for Multiple Signals
 This header file, `janecekvit/synchronization/wait_for_multiple_signals.h` provides a mechanism for waiting on multiple signals in C++. 
@@ -1071,67 +457,7 @@ It supported synchronization primitives are, `std::condition_variable_any`, `std
 - **Predicate Support**: Allows waiting with a predicate to customize the wake-up condition. A wait that its predicate ends while no state is signaled returns the state that was signalized last.
 - **Timeout Support**: Supports waiting with timeouts using wait_for and wait_until methods; they return an empty `std::optional` when the time runs out.
 
-Using `std::condition_variable_any` and `std::condition_variable`
-```cpp
-#include "janecekvit/synchronization/wait_for_multiple_signals.h"
-#include <condition_variable>
-#include <mutex>
-#include <thread>
-#include <chrono>
-#include <iostream>
-
-using namespace janecekvit;
-
-enum class signal_state
-{
-	signal1,
-	signal2
-};
-
-synchronization::wait_for_multiple_signals<signal_state, std::condition_variable> wfms;
-
-std::mutex mtx;
-std::thread t([&]() mutable
-	{
-		std::unique_lock<std::mutex> lock(mtx);
-		signal_state state = wfms.wait(lock);
-		std::cout << "Worker thread signaled with state: " << static_cast<int>(state) << std::endl;
-	});
-
-std::this_thread::sleep_for(std::chrono::seconds(1));
-wfms.signalize(signal_state::signal1);
-
-t.join();
-```
-\
-Using `std::binary_semaphore`
-```cpp
-#include "janecekvit/synchronization/wait_for_multiple_signals.h"
-#include <semaphore>
-#include <thread>
-#include <chrono>
-#include <iostream>
-
-using namespace janecekvit;
-
-enum class signal_state
-{
-	signal1,
-	signal2
-};
-
-synchronization::wait_for_multiple_signals<signal_state, std::binary_semaphore> wfms;
-std::thread t([&]() mutable
-	{
-		signal_state state = wfms.wait();
-		std::cout << "Worker thread signaled with state: " << static_cast<int>(state) << std::endl;
-	});
-
-std::this_thread::sleep_for(std::chrono::seconds(1));
-wfms.signalize(signal_state::signal1);
-
-t.join();
-```
+Example: [`examples/wait_for_multiple_signals.cpp`](examples/wait_for_multiple_signals.cpp)
 
 ### Multi-threaded Extensions
 
@@ -1141,21 +467,8 @@ This header file, `janecekvit/thread/async.h` provides a utility for creating as
 It simplifies the creation of asynchronous tasks and returns a `std::future` object representing the result of the task.
 
 ```cpp
-#include "janecekvit/thread/async.h"
-#include <iostream>
-
-using namespace janecekvit::thread;
-
-auto future = async::create([](int a, int b)
-	{
-		return a + b;
-	},
-	3, 4);
-
-int result = future.get(); // Wait for the task to complete and get the result
-std::cout << "Task result: " << result << std::endl;
+std::future<int> sum = thread::async::create([](int left, int right) { return left + right; }, 3, 4);
 ```
-
 
 #### Sync Thread Pool
 This header file, `janecekvit/thread/sync_thread_pool.h` provides a fixed-size thread pool that executes tasks from a queue. 
@@ -1170,31 +483,7 @@ The class uses various synchronization primitives to manage the task queue and w
 - **Exceptions when queuing**: `add_task` and `add_waitable_task` propagate exceptions thrown while copying the task or allocating the queue entry; nothing is queued then.
 - **Move semantics**: Uses move semantics for tasks, ensuring efficient task management.
 
-```cpp
-#include "janecekvit/thread/sync_thread_pool.h"
-#include <iostream>
-
-using namespace janecekvit;
-
-// Create a thread pool with 4 worker threads
-thread::sync_thread_pool pool(4);
-
-// Add a simple task to the thread pool
-pool.add_task([]
-	{
-		std::cout << "Task executed." << std::endl;
-	});
-
-// Add a waitable task to the thread pool
-auto future = pool.add_waitable_task([]
-	{
-		return 42;
-	});
-
-int result = future.get(); // Wait for the task to complete and get the result
-std::cout << "Task result: " << result << std::endl;
-```
-
+Example: [`examples/sync_thread_pool.cpp`](examples/sync_thread_pool.cpp)
 
 #### Tracing and Logging
 
@@ -1211,46 +500,7 @@ This header file, `janecekvit/tracing/trace.h`, provides level-filtered tracing 
 - **Consumers**: `get_next_trace`, `get_next_trace_wait` and `get_next_trace_wait_for` take the events in order; a derived class can override `_process` to handle them synchronously. `get_next_trace_wait(stop_token)` ends an endless wait: it returns an empty `std::optional` once a stop is requested and the queue is empty, so a `std::jthread` consumer stops with its thread.
 - **Queue limit**: The queue grows without a limit while nobody consumes it. `set_queue_limit(n)` keeps at most `n` events: a line written to a full queue drops the oldest event, and `dropped_events()` counts them.
 
-```cpp
-#include "janecekvit/tracing/trace.h"
-#include <chrono>
-#include <iostream>
-#include <string>
-
-using namespace janecekvit;
-
-// std::wstring lines; tracing::trace<std::string> is the narrow one
-tracing::trace<> tracer;
-tracer.set_level(tracing::level::info);
-
-int user_id = 42;
-tracer.log(tracing::level::info, L"User {} logged in", user_id);
-
-// Not called: debug is off
-tracer.log(tracing::level::debug, L"Report: {}", [&] { return build_report(); });
-
-// The whole block is skipped while debug is off
-if (auto scope = tracer.scope(tracing::level::debug))
-{
-	const auto report = build_report();
-	scope.log(L"Report of {} characters: {}", report.size(), report);
-}
-
-// Started before the work: every line is an event of its own that carries the time since the start
-const auto request_scope = tracer.scope(tracing::level::info);
-load(request);
-request_scope.log(L"Request {} loaded", request_id);
-process(request);
-request_scope.log(L"Request {} processed", request_id);
-
-// A level of your own beyond debug; syslog sees it as debug
-constexpr auto verbose = static_cast<tracing::level>(225);
-tracer.set_level(verbose);
-tracer.log(verbose, L"Cache holds {} items", cache_size);
-
-while (auto event = tracer.get_next_trace_wait_for(std::chrono::seconds(1)))
-	std::wcout << static_cast<int>(tracing::to_syslog_severity(event->line_level())) << L' ' << event->data() << L'\n';
-```
+Example: [`examples/trace.cpp`](examples/trace.cpp)
 
 ## License
 
