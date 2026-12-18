@@ -120,6 +120,7 @@ Version 2.0.0 moves every header and some names, with no forwarding headers. Rep
 | --- | --- | --- | --- |
 | `compatibility/compiler_support.h` | macros | `janecekvit/compatibility/compiler_support.h` | unchanged |
 | `exception/exception.h` | `janecekvit::exception::*` | `janecekvit/exception/exception.h` | unchanged |
+| `exception/exception.h` | `exception(format, std::make_tuple(arguments...))` | `janecekvit/exception/exception.h` | `exception(format, arguments...)`; the tuple no longer compiles |
 | `extensions/constraints.h` | `janecekvit::constraints::*` | `janecekvit/constraints/constraints.h` | unchanged |
 | `extensions/extension_method.h` | `janecekvit::extensions::extension_method`, `extension_method_with_arguments` | `janecekvit/extensions/extension_method.h` | unchanged |
 | `extensions/cloneable.h` | `janecekvit::extensions::cloneable` | `janecekvit/memory/cloneable.h` | `janecekvit::memory::cloneable` |
@@ -161,7 +162,7 @@ ctest --test-dir out/build/cpp23-debug -C Debug -R "^example\."
 
 | Example | Header under `janecekvit/` | Shows |
 | --- | --- | --- |
-| [`exception.cpp`](examples/exception.cpp) | `exception/exception.h` | `throw_exception` with a narrow and a wide format and its arguments, the constructor that takes them as a tuple |
+| [`exception.cpp`](examples/exception.cpp) | `exception/exception.h` | an exception thrown with a format and its arguments, a wide one read as UTF-8, `throw_exception`, which throws by itself |
 | [`extension_method.cpp`](examples/extension_method.cpp) | `extensions/extension_method.h` | extensions over `std::string_view` and a struct, combined predicates in `std::ranges` |
 | [`cloneable.cpp`](examples/cloneable.cpp) | `memory/cloneable.h` | a vector of shapes copied through the base class |
 | [`not_null_ptr.cpp`](examples/not_null_ptr.cpp) | `memory/not_null_ptr.h` | shared, in-place, owning and non-owning pointers, a rejected null |
@@ -188,7 +189,9 @@ The `throw_exception` template class simplifies throwing exceptions with formatt
 `wide_exception` lives in `janecekvit/exception/wide_exception.h`; `exception.h` includes it, so one include gives both classes.
 
 - **Custom exception class**: Extends std::exception for more informative error handling.
-- **Formatted error messages**: Supports formatting error messages using std::format and std::vformat. The text is a format string only when arguments follow it; a text without arguments is kept as written, braces included.
+- **Formatted error messages**: The constructors take the text and then its arguments: `exception("Cannot open {}, error {}", path, code)`. The text is a `std::format` string only when arguments follow it; a text without arguments is kept as written, braces included. A format that fails does not throw: `what()` reports the failure and keeps the format.
+- **Place of the throw**: The source location and the thread come with the text, in `exception::located_format`, which a text converts to at the place of the call. A derived exception whose constructor takes a `located_format` and passes it on keeps the place of its caller. `exception(location, thread, format, arguments...)` sets both by hand.
+- **No tuple**: A `std::tuple` as the only argument after the format does not compile; pass its elements as the arguments.
 - **Wide text**: `exception` takes narrow formats only. `wide_exception` derives from it, takes a wide format and keeps the wide text in `wide_error()`.
 
 Example: [`examples/exception.cpp`](examples/exception.cpp)

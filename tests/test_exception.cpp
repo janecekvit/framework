@@ -13,6 +13,7 @@
 #include <type_traits>
 #include <typeindex>
 #include <typeinfo>
+#include <utility>
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 #include <format>
@@ -59,6 +60,21 @@ struct custom_error : exception::exception
 {
 	using janecekvit::exception::exception::exception;
 };
+
+struct unformattable
+{
+};
+
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
+struct error_with_own_constructor : exception::exception
+{
+	template <class... _Args>
+	explicit error_with_own_constructor(janecekvit::exception::located_format<char> format, _Args&&... arguments)
+		: exception::exception(std::move(format), std::forward<_Args>(arguments)...)
+	{
+	}
+};
+#endif
 
 std::source_location other_place()
 {
@@ -174,12 +190,65 @@ TEST_F(test_exception, wide_error_keeps_text_locale_cannot_convert)
 }
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
-TEST_F(test_exception, arguments_in_tuple_fill_format)
+TEST_F(test_exception, arguments_fill_format)
 {
-	const exception::exception thrown("Ano: {}, Ne: {}.", std::make_tuple(true, false));
+	const exception::exception thrown("Ano: {}, Ne: {}.", true, false);
 
 	const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "Ano: true, Ne: false.");
 	ASSERT_STREQ(thrown.what(), expected.c_str());
+}
+
+TEST_F(test_exception, exception_with_arguments_reports_place_of_its_construction)
+{
+	const auto expected_line = std::source_location::current().line() + 1;
+	const exception::exception thrown("Ano: {}.", true);
+
+	ASSERT_EQ(thrown.source_location().line(), expected_line);
+	ASSERT_EQ(thrown.thread_id(), std::this_thread::get_id());
+}
+
+TEST_F(test_exception, wide_exception_with_arguments_reports_place_of_its_construction)
+{
+	const auto expected_line = std::source_location::current().line() + 1;
+	const exception::wide_exception thrown(L"Ano: {}.", true);
+
+	ASSERT_EQ(thrown.source_location().line(), expected_line);
+	ASSERT_EQ(thrown.thread_id(), std::this_thread::get_id());
+}
+
+TEST_F(test_exception, format_passed_on_by_derived_exception_keeps_place_of_its_caller)
+{
+	const auto expected_line = std::source_location::current().line() + 1;
+	const error_with_own_constructor thrown("Ano: {}.", true);
+
+	ASSERT_EQ(thrown.source_location().line(), expected_line);
+	ASSERT_TRUE(thrown.error().ends_with(". Ano: true."));
+}
+
+TEST_F(test_exception, format_held_in_string_is_filled_with_arguments)
+{
+	const std::string format = "Port {} is taken";
+	const exception::exception thrown(format, 8080);
+
+	ASSERT_TRUE(thrown.error().ends_with(". Port 8080 is taken"));
+}
+
+TEST_F(test_exception, tuple_as_only_argument_is_rejected)
+{
+	const bool exception_takes_tuple = std::is_constructible_v<exception::exception, const char*, std::tuple<int>>;
+	const bool wide_exception_takes_tuple = std::is_constructible_v<exception::wide_exception, const wchar_t*, std::tuple<int>>;
+
+	ASSERT_FALSE(exception_takes_tuple);
+	ASSERT_FALSE(wide_exception_takes_tuple);
+}
+
+TEST_F(test_exception, argument_without_formatter_is_rejected)
+{
+	const bool takes_formattable = std::is_constructible_v<exception::exception, const char*, int>;
+	const bool takes_unformattable = std::is_constructible_v<exception::exception, const char*, unformattable>;
+
+	ASSERT_TRUE(takes_formattable);
+	ASSERT_FALSE(takes_unformattable);
 }
 
 TEST_F(test_exception, throw_exception_fills_format_with_arguments)
@@ -216,14 +285,14 @@ TEST_F(test_exception, throw_exception_fills_wide_format_with_arguments)
 
 TEST_F(test_exception, exception_reports_format_failure_in_what)
 {
-	const exception::exception thrown("{} of {}", std::make_tuple(1));
+	const exception::exception thrown("{} of {}", 1);
 
 	ASSERT_NE(std::string_view(thrown.what()).find("Unexpected exception: "), std::string_view::npos);
 }
 
 TEST_F(test_exception, wide_exception_reports_format_failure_in_both_texts)
 {
-	const exception::wide_exception thrown(L"{} of {}", std::make_tuple(1));
+	const exception::wide_exception thrown(L"{} of {}", 1);
 
 	ASSERT_NE(thrown.wide_error().find(L"Unexpected exception: "), std::wstring::npos);
 	ASSERT_NE(std::string_view(thrown.what()).find("Unexpected exception: "), std::string_view::npos);
@@ -231,21 +300,21 @@ TEST_F(test_exception, wide_exception_reports_format_failure_in_both_texts)
 
 TEST_F(test_exception, format_failure_keeps_format_text)
 {
-	const exception::exception thrown("Value {} of {", std::make_tuple(42));
+	const exception::exception thrown("Value {} of {", 42);
 
 	ASSERT_NE(thrown.error().find("Value {} of {"), std::string::npos);
 }
 
 TEST_F(test_exception, wide_format_failure_keeps_format_text)
 {
-	const exception::wide_exception thrown(L"Value {} of {", std::make_tuple(42));
+	const exception::wide_exception thrown(L"Value {} of {", 42);
 
 	ASSERT_NE(thrown.wide_error().find(L"Value {} of {"), std::wstring::npos);
 }
 
 TEST_F(test_exception, wide_formatted_text_is_utf8_in_what)
 {
-	const exception::wide_exception thrown(L"P\u0159\u00edli\u0161: {}", std::make_tuple(42));
+	const exception::wide_exception thrown(L"P\u0159\u00edli\u0161: {}", 42);
 
 	const auto expected = format_location(thrown.source_location(), thrown.thread_id(), "P\xC5\x99\xC3\xADli\xC5\xA1: 42");
 	ASSERT_STREQ(thrown.what(), expected.c_str());
