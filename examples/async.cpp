@@ -99,19 +99,23 @@ void run_tasks_together_with_when_all()
 	std::cout << '\n';
 }
 
-async::task<int> download(sync_thread_pool& pool, std::latch& started)
+async::task<int> download(sync_thread_pool& pool, std::latch& moved_to_pool, std::thread::id& started_on)
 {
+	started_on = std::this_thread::get_id();
 	co_await pool.schedule();
-	started.count_down();
+	moved_to_pool.count_down();
 	co_return 42;
 }
 
 async::task<int> download_while_computing(sync_thread_pool& pool)
 {
-	std::latch download_started(1);
-	auto running = async::spawn(download(pool, download_started));
-	download_started.wait();
-	std::cout << "spawn: the task runs on the pool before it is awaited\n";
+	std::latch download_on_pool(1);
+	std::thread::id started_on;
+	auto running = async::spawn(download(pool, download_on_pool, started_on));
+	std::cout << "spawn: the task starts on the calling thread: " << (started_on == std::this_thread::get_id()) << '\n';
+
+	download_on_pool.wait();
+	std::cout << "spawn: its co_await pool.schedule() moved it to the pool, where it runs before it is awaited\n";
 
 	const int computed = 8;
 	const int downloaded = co_await std::move(running);
