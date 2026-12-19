@@ -43,6 +43,11 @@ struct trace_id
 	std::string value;
 };
 
+struct timeout
+{
+	int seconds = 0;
+};
+
 void register_version_1(storage::heterogeneous_container<>& contributions)
 {
 	contributions.emplace(menu_item{ 1, "Orders" }, menu_item{ 1, "Export to CSV" });
@@ -65,8 +70,8 @@ void register_version_2(storage::heterogeneous_container<>& contributions)
 
 void run_application(const storage::heterogeneous_container<>& contributions)
 {
-	for (const auto& item : contributions.get<menu_item>())
-		std::cout << "menu: " << item.get().title << '\n';
+	for (const auto& item : contributions.values<menu_item>())
+		std::cout << "menu: " << item.title << '\n';
 
 	order placed{ 100 };
 	std::cout << "order_created: " << contributions.size<order_created>() << " callbacks\n";
@@ -102,17 +107,24 @@ void write_log(const storage::heterogeneous_container<>& context, const std::str
 {
 	if (const auto* trace = context.find<trace_id>())
 		std::cout << '[' << trace->value << "] ";
-	std::cout << text << '\n';
+	std::cout << text;
+	if (const auto* limit = context.find<timeout>())
+		std::cout << ", timeout " << limit->seconds << " s";
+	std::cout << '\n';
 }
 
 void carry_context_of_request()
 {
 	std::cout << "-- context of a request\n";
 	storage::heterogeneous_container<> context;
-	write_log(context, "request without a trace");
+	write_log(context, "request without a context");
 
-	context.emplace(trace_id{ "7f3a" });
-	write_log(context, "request with a trace");
+	context.set<trace_id>(trace_id{ "7f3a" });
+	context.set<timeout>(timeout{ 30 });
+	write_log(context, "request from the gateway");
+
+	context.set<timeout>(timeout{ 5 });
+	write_log(context, "request with a shorter timeout");
 }
 } // namespace
 

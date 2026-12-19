@@ -226,32 +226,33 @@ Example: [`examples/property.cpp`](examples/property.cpp)
 
 #### Heterogeneous Container
 
-`janecekvit/storage/heterogeneous_container.h` collects what versions and modules of an application contribute, and the type says what kind of contribution it is: a callback of an event, a menu item, a setting. The application asks for everything of one type, so a new version adds its own and the place that uses it stays the same.
+`janecekvit/storage/heterogeneous_container.h` is a bag of values that the code storing them and the code reading them find by their type alone; the code between them does not need to know the types. It fits when nobody knows all the types in one place and a missing value is normal. When they are known, as in a configuration, use a `struct`.
 
 ```cpp
-struct order_created : std::function<void(order&)>
-{
-	using function::function;
-};
-
 storage::heterogeneous_container<> contributions;
-contributions.emplace<order_created>([](order& placed) { placed.total += 10; });
 contributions.emplace(menu_item{ "Orders" });
+contributions.emplace<order_created>([](order& placed) { placed.total += 10; });
 
+for (const auto& item : contributions.values<menu_item>())
+	menu.add(item.title);
 contributions.call_all<order_created>(placed);
-for (const auto& item : contributions.get<menu_item>())
-	menu.add(item.get().title);
+
+storage::heterogeneous_container<> context;
+context.set<timeout>(timeout{ 5 });
+if (const auto* limit = context.find<timeout>())
+	connection.wait(limit->seconds);
 ```
 
-- **The key is the exact type.** `emplace(lambda)` stores the lambda under its own type, and `call_all<std::function<void(order&)>>()` does not find it. Name an event with a type derived from `std::function` and store into it with `emplace<order_created>(...)`, which constructs one value from all its arguments. Two events with the same signature stay apart.
-- **Name the data as well**: `struct port { int value; };` says more than an `int` read by its position, which moves when another module stores its own.
-- **Order**: Values of one type keep the order of insertion and `call_all<T>()` runs callbacks in it; between types there is no order. A callback must not add to the container or remove from it.
-- **Missing types**: An operation over all values, `get<T>()`, `visit<T>()` or `call_all<T>()`, finds nothing when no `T` is stored. It does so for a mistaken type as well; `contains<T>()` tells. `find<T>()` returns a pointer to the first value or `nullptr`, which suits a value that may be absent, such as a trace id in the context of a request. `first<T>()`, `get<T>(position)`, `call_first<T>()` and `call<T>(position)` need a value and throw `bad_access`.
-- **Removal**: `erase_if<T>(predicate)` removes single values and returns their number, `clear<T>()` removes all of a type. An event type can carry a version or a module id to select by.
+- **Many values of a type**, such as the contributions of versions and modules of an application: `emplace` adds, `values<T>()` gives a view of all and `call_all<T>()` calls all, in order of insertion. Between types there is no order. `get<T>()` gives them as a `std::list` of references and allocates for each one.
+- **One value of a type**, such as the context of a request: `set<T>(value)` replaces, `find<T>()` returns a pointer or `nullptr`. `first<T>()` returns the oldest value, not the last one added.
+- **The key is the exact type**, so give every meaning its own: `struct timeout { int seconds; };`, not an `int`. A bare lambda is found only by its own type, and an alias of `std::function` is shared by everything with that signature. Name an event with `struct order_created : std::function<void(order&)> { using function::function; };`; `emplace<order_created>(...)` constructs one value from all its arguments.
+- **Missing types**: An operation over all values finds nothing when no `T` is stored, for a mistaken type as well; `contains<T>()` tells. `first<T>()`, `get<T>(position)`, `call_first<T>()` and `call<T>(position)` need a value and throw `bad_access`.
+- **Removal**: `erase_if<T>(predicate)` removes single values and returns their number, `clear<T>()` removes all of a type. A contribution can carry a version or a module id to select by.
+- **Changes** invalidate references, pointers and views of the type that changes. A callback must not add to the container or remove from it.
 - **Threads**: The container is not synchronized; share it as `synchronization::concurrent::resource_owner<storage::heterogeneous_container<>>`. Callbacks called through a holder run under its lock and must not ask the owner for another one.
 - **Modules loaded at run time**: Before a module is unloaded, remove everything it stored, data too, from the container and from its copies: the code, the destructors and the type information live in the module. Tried with a DLL (MSVC) and with `dlopen` (GCC 14), both sides built by the same compiler with the same runtime and version of this library. Mixing the release and the debug runtime of MSVC crashes.
-- **Values** have to be copyable. Known types are stored in a `std::variant`, all others in a `std::any`. Add your own to the known ones for speed: `storage::heterogeneous_container<my_custom_type>`.
-- **Iteration**: The container is a forward range of its `item`s; `item::is_type<T>()` and `item::get<T>()` read one.
+- **Values** have to be copyable. Known types are stored in a `std::variant`, all others in a `std::any`.
+- **Iteration**: The container is a forward range of its `item`s; `item::is_type<T>()` and `item::get<T>()` read one. An `item` takes only a value of its own type, another one throws `bad_access`.
 - **Construction**: Several values convert implicitly (`heterogeneous_container<> values = { 1, 2.5 };`), a single one does not: write `heterogeneous_container<>(5)`.
 - **Arrays and pointers**: A string literal is stored as `const char*`, a pointer as it is; what they point to is not copied. A writable array, such as a local `char buffer[16]`, does not compile: pass a `std::string`, or the pointer explicitly.
 

@@ -2,7 +2,6 @@
 
 #include "janecekvit/constraints/constraints.h"
 #include "janecekvit/exception/exception.h"
-#include "janecekvit/synchronization/concurrent.h"
 
 #include <any>
 #include <concepts>
@@ -11,6 +10,7 @@
 #include <iterator>
 #include <list>
 #include <memory>
+#include <ranges>
 #include <source_location>
 #include <span>
 #include <stdexcept>
@@ -28,14 +28,14 @@
 namespace janecekvit::storage
 {
 /// <summary>
-/// Container of copyable values of any types, grouped by type and read back by type.
+/// Bag of copyable values that the code storing them and the code reading them find by their type alone.
 /// </summary>
 template <class... _UserDefinedTypes>
 class heterogeneous_container final
 {
 public:
 	using default_known_types = std::variant<
-		bool, short, unsigned short, int, unsigned int, long, unsigned long, unsigned long long, float, double, std::byte,
+		bool, short, unsigned short, int, unsigned int, long, unsigned long, long long, unsigned long long, float, double, std::byte,
 		char, char*, const char*, wchar_t, wchar_t*, const wchar_t*, std::string, std::wstring, std::u8string, std::u16string, std::u32string>;
 
 	using known_types = std::conditional_t<
@@ -80,13 +80,32 @@ public:
 		friend class heterogeneous_container;
 
 	public:
+		~item() = default;
+
 		item(const item&) = default;
 
 		item(item&&) = default;
 
-		item& operator=(const item&) = default;
+		/// <summary>
+		/// Throws bad_access when the other item holds a value of another type.
+		/// </summary>
+		item& operator=(const item& other)
+		{
+			return *this = item(other);
+		}
 
-		item& operator=(item&&) = default;
+		item& operator=(item&& other)
+		{
+			if (*_type != *other._type)
+				throw bad_access(*other._type, std::string("Cannot assign to item of type ") + _type->name());
+
+			if (this != std::addressof(other))
+			{
+				_type = other._type;
+				_value = std::move(other._value);
+			}
+			return *this;
+		}
 
 		item(item& other)
 			: item(std::as_const(other))
@@ -96,7 +115,7 @@ public:
 		template <typename _T>
 			requires is_known_type<std::decay_t<_T>> && (!constraints::mutable_array<_T>)
 		item(_T&& value)
-			: _key(_type_key<std::decay_t<_T>>())
+			: _type(std::addressof(typeid(std::decay_t<_T>)))
 			, _value(std::in_place_type<known_types>, std::in_place_type<std::decay_t<_T>>, std::forward<_T>(value))
 		{
 		}
@@ -104,7 +123,7 @@ public:
 		template <typename _T>
 			requires(!is_known_type<std::decay_t<_T>> && !constraints::mutable_array<_T>)
 		item(_T&& value)
-			: _key(_type_key<std::decay_t<_T>>())
+			: _type(std::addressof(typeid(std::decay_t<_T>)))
 			, _value(std::in_place_type<std::any>, std::in_place_type<std::decay_t<_T>>, std::forward<_T>(value))
 		{
 		}
@@ -112,7 +131,7 @@ public:
 		template <typename _T>
 		[[nodiscard]] constexpr bool is_type() const
 		{
-			return _type_key<_T>() == _key;
+			return typeid(_T) == *_type;
 		}
 
 		template <typename _T>
@@ -124,14 +143,15 @@ public:
 		template <typename _T>
 		constexpr const auto& get() const
 		{
-			if constexpr (heterogeneous_container::is_known_type<_T>)
-				return std::as_const(std::get<_T>(std::get<known_types>(_value)));
+			using value_type = std::remove_cv_t<_T>;
+			if constexpr (heterogeneous_container::is_known_type<value_type>)
+				return std::as_const(std::get<value_type>(std::get<known_types>(_value)));
 			else
-				return std::any_cast<const _T&>(std::get<std::any>(_value));
+				return std::any_cast<const value_type&>(std::get<std::any>(_value));
 		}
 
 	private:
-		std::type_index _key;
+		const std::type_info* _type;
 		std::variant<known_types, std::any> _value;
 	};
 
@@ -227,7 +247,11 @@ public:
 
 	heterogeneous_container(heterogeneous_container&&) noexcept = default;
 
-	heterogeneous_container& operator=(const heterogeneous_container&) = default;
+	heterogeneous_container& operator=(const heterogeneous_container& other)
+	{
+		_values = container(other._values);
+		return *this;
+	}
 
 	heterogeneous_container& operator=(heterogeneous_container&&) noexcept = default;
 
@@ -256,6 +280,18 @@ public:
 	}
 
 	/// <summary>
+	/// Replaces all values of the type _T by one.
+	/// </summary>
+	template <class _T, class _Value = _T>
+		requires(std::is_same_v<_T, std::decay_t<_T>> && std::constructible_from<_T, _Value>)
+	constexpr void set(_Value&& value)
+	{
+		_T replacement(std::forward<_Value>(value));
+		clear<_T>();
+		_store(std::move(replacement));
+	}
+
+	/// <summary>
 	/// Removes the values of the type _T that match the predicate and returns their number.
 	/// </summary>
 	template <class _T, class _Predicate>
@@ -274,7 +310,7 @@ public:
 		auto remaining = _values.extract(storage);
 		if (!remaining.mapped().empty())
 		{
-			remaining.key() = remaining.mapped().front()._key;
+			remaining.key() = *remaining.mapped().front()._type;
 			_values.insert(std::move(remaining));
 		}
 		return removed;
@@ -352,16 +388,39 @@ public:
 		return const_cast<_T*>(std::as_const(*this).template find<_T>());
 	}
 
+	/// <summary>
+	/// View of the values of the type _T; it is valid until the container changes.
+	/// </summary>
 	template <class _T>
-	[[nodiscard]] constexpr decltype(auto) get() const
+	[[nodiscard]] constexpr auto values() const
 	{
-		return _get<_T, true>();
+		return std::views::transform(_get_storage_by_find<_T>(), [](const item& element) -> const _T&
+			{
+				return _get_item<_T>(element);
+			});
 	}
 
 	template <class _T>
-	[[nodiscard]] constexpr decltype(auto) get()
+	[[nodiscard]] constexpr auto values()
 	{
-		return _get<_T, false>();
+		return std::views::transform(_get_storage_by_find<_T>(), [](const item& element) -> _T&
+			{
+				return const_cast<_T&>(_get_item<_T>(element));
+			});
+	}
+
+	template <class _T>
+	[[nodiscard]] constexpr auto get() const
+	{
+		const auto stored = values<_T>();
+		return std::list<std::reference_wrapper<const _T>>(stored.begin(), stored.end());
+	}
+
+	template <class _T>
+	[[nodiscard]] constexpr auto get()
+	{
+		const auto stored = values<_T>();
+		return std::list<std::reference_wrapper<_T>>(stored.begin(), stored.end());
 	}
 
 	template <class _T>
@@ -379,13 +438,15 @@ public:
 	template <class _T, class _Callable>
 	constexpr void visit(_Callable&& callback)
 	{
-		_visit<_T>(std::forward<_Callable>(callback));
+		for (auto& value : values<_T>())
+			std::invoke(callback, value);
 	}
 
 	template <class _T, class _Callable>
 	constexpr void visit(_Callable&& callback) const
 	{
-		_visit<_T>(std::forward<_Callable>(callback));
+		for (auto& value : values<_T>())
+			std::invoke(callback, value);
 	}
 
 	template <class _Func, class... _Args>
@@ -487,17 +548,23 @@ private:
 				for (auto&& element : value)
 					_insert(std::forward<decltype(element)>(element));
 			}
-			else if constexpr (std::is_copy_constructible_v<argument_type>)
-			{
-				_values[_type_key<argument_type>()].emplace_back(std::forward<decltype(value)>(value));
-			}
 			else
 			{
-				static_assert(constraints::always_false_v<argument_type>, "heterogeneous_container stores only values that can be copied");
+				_store(std::forward<decltype(value)>(value));
 			}
 		};
 
 		(process(std::forward<_Args>(args)), ...);
+	}
+
+	template <class _Value>
+	constexpr void _store(_Value&& value)
+	{
+		using value_type = std::decay_t<_Value>;
+		if constexpr (std::is_copy_constructible_v<value_type>)
+			_values[_type_key<value_type>()].emplace_back(std::forward<_Value>(value));
+		else
+			static_assert(constraints::always_false_v<value_type>, "heterogeneous_container stores only values that can be copied");
 	}
 
 	template <class _Arg>
@@ -507,17 +574,6 @@ private:
 			return (arg);
 		else
 			return std::remove_cvref_t<_Arg>(arg);
-	}
-
-	template <class _T, bool _IsConst>
-	[[nodiscard]] constexpr decltype(auto) _get() const
-	{
-		using element_type = std::conditional_t<_IsConst, const _T, _T>;
-		std::list<std::reference_wrapper<element_type>> values = {};
-		for (const auto& element : _get_storage_by_find<_T>())
-			values.emplace_back(const_cast<element_type&>(_get_item<_T>(element)));
-
-		return values;
 	}
 
 	template <class _T>
@@ -554,22 +610,6 @@ private:
 		{
 			throw bad_access(typeid(_T), ex);
 		}
-	}
-
-	template <class _T, class _Callable>
-	constexpr void _visit(const _Callable& callback) const
-	{
-		for (const auto& element : _get_storage_by_find<_T>())
-			std::invoke(callback, _get_item<_T>(element));
-	}
-
-	template <class _T, class _Callable>
-	constexpr void _visit(const _Callable& callback)
-	{
-		std::as_const(*this).template _visit<_T>([&callback](const _T& value)
-			{
-				callback(const_cast<_T&>(value));
-			});
 	}
 
 	template <typename _T>

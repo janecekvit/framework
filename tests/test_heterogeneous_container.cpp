@@ -38,6 +38,11 @@ struct custom_value
 {
 	int number = 0;
 
+	void reset()
+	{
+		number = 0;
+	}
+
 	bool operator==(const custom_value&) const = default;
 };
 
@@ -321,6 +326,67 @@ TEST_F(test_heterogeneous_container, find_of_type_without_value_gives_null)
 	ASSERT_EQ(container.find<int>(), nullptr);
 }
 
+TEST_F(test_heterogeneous_container, first_of_const_qualified_type_reads_stored_value)
+{
+	const auto container = make_container();
+
+	ASSERT_EQ(container.first<const int>(), 25);
+	ASSERT_EQ(container.first<const custom_value>(), custom_value{ 5 });
+}
+
+TEST_F(test_heterogeneous_container, values_of_type_are_listed_in_order)
+{
+	const auto container = make_container();
+
+	ASSERT_TRUE(std::ranges::equal(container.values<std::string>(), std::vector<std::string>{ "first", "second" }));
+	ASSERT_TRUE(std::ranges::equal(container.values<custom_value>(), std::vector<custom_value>{ { 5 }, { 10 } }));
+}
+
+TEST_F(test_heterogeneous_container, values_of_missing_type_are_empty_range)
+{
+	const auto container = make_container();
+
+	ASSERT_TRUE(std::ranges::empty(container.values<float>()));
+}
+
+TEST_F(test_heterogeneous_container, values_write_to_stored_values)
+{
+	auto container = make_container();
+
+	for (auto& number : container.values<int>())
+		number += 1;
+
+	ASSERT_EQ(values_of(container.get<int>()), (std::vector<int>{ 26, 332 }));
+}
+
+TEST_F(test_heterogeneous_container, set_replaces_every_value_of_type)
+{
+	auto container = make_container();
+
+	container.set<custom_value>(custom_value{ 7 });
+
+	ASSERT_EQ(values_of(container.get<custom_value>()), (std::vector<custom_value>{ { 7 } }));
+	ASSERT_EQ(container.size(), size_t{ 5 });
+}
+
+TEST_F(test_heterogeneous_container, set_of_missing_type_stores_converted_value)
+{
+	container_type container;
+
+	container.set<std::string>("text");
+
+	ASSERT_EQ(values_of(container.get<std::string>()), (std::vector<std::string>{ "text" }));
+}
+
+TEST_F(test_heterogeneous_container, set_accepts_value_of_same_container)
+{
+	auto container = make_container();
+
+	container.set<std::string>(container.get<std::string>(1));
+
+	ASSERT_EQ(values_of(container.get<std::string>()), (std::vector<std::string>{ "second" }));
+}
+
 TEST_F(test_heterogeneous_container, get_lists_values_of_type_in_order)
 {
 	const auto container = make_container();
@@ -390,12 +456,14 @@ TEST_F(test_heterogeneous_container, const_container_gives_const_access)
 	const bool first_is_const = std::is_same_v<decltype(std::declval<const_container>().first<int>()), const int&>;
 	const bool find_is_const = std::is_same_v<decltype(std::declval<const_container>().find<int>()), const int*>;
 	const bool position_is_const = std::is_same_v<decltype(std::declval<const_container>().get<int>(0)), const int&>;
+	const bool values_are_const = std::is_same_v<decltype(*std::declval<const_container>().values<int>().begin()), const int&>;
 	const bool list_is_const = std::is_same_v<decltype(std::declval<const_container>().get<int>()), std::list<std::reference_wrapper<const int>>>;
 	const bool first_is_mutable = std::is_same_v<decltype(std::declval<mutable_container>().first<int>()), int&>;
 
 	ASSERT_TRUE(first_is_const);
 	ASSERT_TRUE(find_is_const);
 	ASSERT_TRUE(position_is_const);
+	ASSERT_TRUE(values_are_const);
 	ASSERT_TRUE(list_is_const);
 	ASSERT_TRUE(first_is_mutable);
 }
@@ -462,6 +530,27 @@ TEST_F(test_heterogeneous_container, visit_of_const_container_reads_values_in_or
 		});
 
 	ASSERT_EQ(visited, (std::vector<int>{ 25, 331 }));
+}
+
+TEST_F(test_heterogeneous_container, visit_accepts_pointer_to_member_function)
+{
+	auto container = make_container();
+
+	container.visit<custom_value>(&custom_value::reset);
+
+	ASSERT_EQ(values_of(container.get<custom_value>()), (std::vector<custom_value>{ { 0 }, { 0 } }));
+}
+
+TEST_F(test_heterogeneous_container, visit_accepts_callable_that_changes_its_state)
+{
+	auto container = make_container();
+
+	container.visit<int>([position = 0](int& value) mutable
+		{
+			value = position++;
+		});
+
+	ASSERT_EQ(values_of(container.get<int>()), (std::vector<int>{ 0, 1 }));
 }
 
 TEST_F(test_heterogeneous_container, visit_of_missing_type_visits_nothing)
@@ -711,11 +800,14 @@ TEST_F(test_heterogeneous_container, erase_if_destroys_removed_callback_and_keep
 			log += *captured;
 		},
 		1);
-	container.emplace<versioned_callback>([](std::string& log)
-		{
-			log += "new ";
-		},
-		2);
+	for (const auto& name : { "second "s, "third "s })
+	{
+		container.emplace<versioned_callback>([name](std::string& log)
+			{
+				log += name;
+			},
+			2);
+	}
 	std::string log;
 
 	container.erase_if<versioned_callback>([](const versioned_callback& callback)
@@ -725,7 +817,7 @@ TEST_F(test_heterogeneous_container, erase_if_destroys_removed_callback_and_keep
 	container.call_all<versioned_callback>(log);
 
 	ASSERT_TRUE(observer.expired());
-	ASSERT_EQ(log, "new "s);
+	ASSERT_EQ(log, "second third "s);
 }
 
 TEST_F(test_heterogeneous_container, user_type_joins_known_types)
@@ -822,6 +914,36 @@ TEST_F(test_heterogeneous_container, iteration_gives_items_that_write_to_stored_
 	}
 
 	ASSERT_EQ(values_of(container.get<int>()), (std::vector<int>{ 125, 431 }));
+}
+
+TEST_F(test_heterogeneous_container, item_rejects_value_of_another_type)
+{
+	container_type container(1);
+
+	ASSERT_THROW(*container.begin() = container_type::item("text"s), bad_access);
+	ASSERT_EQ(values_of(container.get<int>()), (std::vector<int>{ 1 }));
+}
+
+TEST_F(test_heterogeneous_container, item_takes_value_of_same_type)
+{
+	container_type container(1);
+	const container_type::item replacement(2);
+
+	*container.begin() = replacement;
+
+	ASSERT_EQ(values_of(container.get<int>()), (std::vector<int>{ 2 }));
+}
+
+TEST_F(test_heterogeneous_container, assigned_container_takes_values_of_other_types)
+{
+	container_type target(1, 2.5, 'c');
+	const container_type source("text"s, custom_value{ 5 });
+
+	target = source;
+
+	ASSERT_EQ(target.size(), size_t{ 2 });
+	ASSERT_EQ(target.first<std::string>(), "text"s);
+	ASSERT_EQ(target.first<custom_value>(), custom_value{ 5 });
 }
 
 TEST_F(test_heterogeneous_container, arrow_of_iterator_reaches_item)
