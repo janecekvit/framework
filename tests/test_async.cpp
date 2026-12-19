@@ -26,21 +26,12 @@ namespace
 {
 constexpr std::chrono::seconds no_wait{ 0 };
 
-class manual_event
+class manual_event : public std::suspend_always
 {
 public:
-	bool await_ready() const noexcept
-	{
-		return false;
-	}
-
 	void await_suspend(std::coroutine_handle<> awaiting) noexcept
 	{
 		_awaiting = awaiting;
-	}
-
-	void await_resume() const noexcept
-	{
 	}
 
 	[[nodiscard]] bool is_awaited() const noexcept
@@ -203,20 +194,11 @@ int subtract(int minuend, int subtrahend)
 
 class scheduler_without_threads
 {
-	struct schedule_awaiter
+	struct schedule_awaiter : std::suspend_always
 	{
-		bool await_ready() const noexcept
-		{
-			return false;
-		}
-
 		void await_suspend(std::coroutine_handle<>) const
 		{
 			throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
-		}
-
-		void await_resume() const noexcept
-		{
 		}
 	};
 

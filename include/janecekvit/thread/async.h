@@ -68,21 +68,12 @@ concept lazy_or_running_task = requires { typename task_result<_Task>::type; };
 
 class task_promise_base
 {
-	struct final_awaiter
+	struct final_awaiter : std::suspend_always
 	{
-		constexpr bool await_ready() const noexcept
-		{
-			return false;
-		}
-
 		template <typename _Promise>
 		std::coroutine_handle<> await_suspend(std::coroutine_handle<_Promise> finished) const noexcept
 		{
 			return finished.promise()._continuation;
-		}
-
-		constexpr void await_resume() const noexcept
-		{
 		}
 	};
 
@@ -169,81 +160,54 @@ private:
 template <typename _T>
 class [[nodiscard]] task
 {
-	class awaiter
+	class awaiter : public std::suspend_always
 	{
 	public:
-		constexpr explicit awaiter(std::coroutine_handle<details::task_promise<_T>> coroutine) noexcept
-			: _coroutine(coroutine)
+		constexpr explicit awaiter(details::task_promise<_T>& promise) noexcept
+			: _promise(promise)
 		{
-		}
-
-		constexpr bool await_ready() const noexcept
-		{
-			return false;
 		}
 
 		std::coroutine_handle<> await_suspend(std::coroutine_handle<> awaiting) const noexcept
 		{
-			_coroutine.promise().set_continuation(awaiting);
-			return _coroutine;
+			_promise.set_continuation(awaiting);
+			return std::coroutine_handle<details::task_promise<_T>>::from_promise(_promise);
 		}
 
 		_T await_resume() const
 		{
-			return _coroutine.promise().take_result();
+			return _promise.take_result();
 		}
 
 	private:
-		std::coroutine_handle<details::task_promise<_T>> _coroutine;
+		details::task_promise<_T>& _promise;
+	};
+
+	struct frame_deleter
+	{
+		void operator()(details::task_promise<_T>* promise) const noexcept
+		{
+			std::coroutine_handle<details::task_promise<_T>>::from_promise(*promise).destroy();
+		}
 	};
 
 public:
 	using promise_type = details::task_promise<_T>;
 
-	task(task&& other) noexcept
-		: _coroutine(std::exchange(other._coroutine, nullptr))
-	{
-	}
-
-	task& operator=(task&& other) noexcept
-	{
-		if (this != std::addressof(other))
-		{
-			_destroy();
-			_coroutine = std::exchange(other._coroutine, nullptr);
-		}
-
-		return *this;
-	}
-
-	task(const task&) = delete;
-	task& operator=(const task&) = delete;
-
-	~task()
-	{
-		_destroy();
-	}
-
 	[[nodiscard]] auto operator co_await() && noexcept
 	{
-		return awaiter{ _coroutine };
+		return awaiter{ *_promise };
 	}
 
 private:
 	friend promise_type;
 
-	explicit task(std::coroutine_handle<promise_type> coroutine) noexcept
-		: _coroutine(coroutine)
+	explicit task(promise_type& promise) noexcept
+		: _promise(std::addressof(promise))
 	{
 	}
 
-	void _destroy() noexcept
-	{
-		if (_coroutine)
-			_coroutine.destroy();
-	}
-
-	std::coroutine_handle<promise_type> _coroutine;
+	std::unique_ptr<promise_type, frame_deleter> _promise;
 };
 
 namespace details
@@ -251,12 +215,12 @@ namespace details
 template <typename _T>
 task<_T> task_promise<_T>::get_return_object() noexcept
 {
-	return task<_T>{ std::coroutine_handle<task_promise<_T>>::from_promise(*this) };
+	return task<_T>{ *this };
 }
 
 inline task<void> task_promise<void>::get_return_object() noexcept
 {
-	return task<void>{ std::coroutine_handle<task_promise<void>>::from_promise(*this) };
+	return task<void>{ *this };
 }
 
 struct detached_coroutine
@@ -331,9 +295,10 @@ struct when_all_slot
 	}
 };
 
-class when_all_counter
+class when_all_counter : public std::suspend_always
 {
-	class child_awaiter
+public:
+	class child_awaiter : public std::suspend_always
 	{
 	public:
 		constexpr explicit child_awaiter(when_all_counter& counter) noexcept
@@ -341,48 +306,24 @@ class when_all_counter
 		{
 		}
 
-		constexpr bool await_ready() const noexcept
-		{
-			return false;
-		}
-
 		std::coroutine_handle<> await_suspend(std::coroutine_handle<>) const noexcept
 		{
 			return _counter.finish_child();
-		}
-
-		constexpr void await_resume() const noexcept
-		{
 		}
 
 	private:
 		when_all_counter& _counter;
 	};
 
-public:
 	constexpr explicit when_all_counter(std::size_t children) noexcept
 		: _pending(children + 1)
 	{
-	}
-
-	constexpr bool await_ready() const noexcept
-	{
-		return false;
 	}
 
 	bool await_suspend(std::coroutine_handle<> awaiting) noexcept
 	{
 		_awaiting = awaiting;
 		return !_release();
-	}
-
-	constexpr void await_resume() const noexcept
-	{
-	}
-
-	[[nodiscard]] constexpr child_awaiter child_finished() noexcept
-	{
-		return child_awaiter{ *this };
 	}
 
 	[[nodiscard]] std::coroutine_handle<> finish_child() noexcept
@@ -423,7 +364,7 @@ task<> when_all_child(_Task awaited, when_all_slot<task_result_t<_Task>>& slot, 
 		slot.error = std::current_exception();
 	}
 
-	co_await counter.child_finished();
+	co_await when_all_counter::child_awaiter{ counter };
 }
 
 inline void start_when_all_child(task<>& child)
@@ -450,17 +391,6 @@ task<std::vector<when_all_slot<task_result_t<_Task>>>> when_all_slots(std::vecto
 		slot.rethrow_error();
 
 	co_return slots;
-}
-
-inline void resume_contained(std::coroutine_handle<> awaiting)
-{
-	try
-	{
-		awaiting.resume();
-	}
-	catch (...)
-	{
-	}
 }
 
 template <typename _T>
@@ -495,7 +425,7 @@ public:
 private:
 	void _resume_awaiting() const
 	{
-		resume_contained(_state->counter.finish_child());
+		thread::details::resume_contained(_state->counter.finish_child());
 	}
 
 	std::shared_ptr<spawn_state<_T>> _state;
@@ -503,17 +433,12 @@ private:
 
 class async_threads
 {
-	class schedule_awaiter
+	class schedule_awaiter : public std::suspend_always
 	{
 	public:
 		constexpr explicit schedule_awaiter(async_threads& threads) noexcept
 			: _threads(threads)
 		{
-		}
-
-		constexpr bool await_ready() const noexcept
-		{
-			return false;
 		}
 
 		void await_suspend(std::coroutine_handle<> awaiting) const
@@ -525,7 +450,7 @@ class async_threads
 			{
 				*own = std::async(std::launch::async, [&threads, own, awaiting]()
 					{
-						resume_contained(awaiting);
+						thread::details::resume_contained(awaiting);
 
 						std::future<void> previous;
 						std::scoped_lock retire_lock(threads._mutex);
@@ -539,10 +464,6 @@ class async_threads
 				threads._running.erase(own);
 				throw;
 			}
-		}
-
-		constexpr void await_resume() const noexcept
-		{
 		}
 
 	private:
@@ -601,17 +522,12 @@ using thread::operation_canceled;
 template <typename _T>
 class [[nodiscard]] spawned_task
 {
-	class awaiter
+	class awaiter : public std::suspend_always
 	{
 	public:
 		explicit awaiter(std::shared_ptr<details::spawn_state<_T>> state) noexcept
 			: _state(std::move(state))
 		{
-		}
-
-		constexpr bool await_ready() const noexcept
-		{
-			return false;
 		}
 
 		bool await_suspend(std::coroutine_handle<> awaiting) const noexcept
