@@ -336,6 +336,22 @@ public:
 		return get<_T>(0);
 	}
 
+	/// <summary>
+	/// Pointer to the first value of the type _T, or nullptr when there is none.
+	/// </summary>
+	template <class _T>
+	[[nodiscard]] constexpr const _T* find() const
+	{
+		const auto storage = _get_storage_by_find<_T>();
+		return storage.empty() ? nullptr : std::addressof(_get_item<_T>(storage.front()));
+	}
+
+	template <class _T>
+	[[nodiscard]] constexpr _T* find()
+	{
+		return const_cast<_T*>(std::as_const(*this).template find<_T>());
+	}
+
 	template <class _T>
 	[[nodiscard]] constexpr decltype(auto) get() const
 	{

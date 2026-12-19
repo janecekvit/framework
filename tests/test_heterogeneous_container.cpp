@@ -303,6 +303,24 @@ TEST_F(test_heterogeneous_container, first_of_cleared_type_throws_bad_access)
 	ASSERT_THROW(std::ignore = container.first<int>(), bad_access);
 }
 
+TEST_F(test_heterogeneous_container, find_gives_pointer_to_first_value_of_type)
+{
+	auto container = make_container();
+
+	*container.find<int>() = 40;
+
+	ASSERT_EQ(values_of(container.get<int>()), (std::vector<int>{ 40, 331 }));
+}
+
+TEST_F(test_heterogeneous_container, find_of_type_without_value_gives_null)
+{
+	auto container = make_container();
+	container.clear<int>();
+
+	ASSERT_EQ(container.find<float>(), nullptr);
+	ASSERT_EQ(container.find<int>(), nullptr);
+}
+
 TEST_F(test_heterogeneous_container, get_lists_values_of_type_in_order)
 {
 	const auto container = make_container();
@@ -370,11 +388,13 @@ TEST_F(test_heterogeneous_container, const_container_gives_const_access)
 	using const_container = const container_type&;
 	using mutable_container = container_type&;
 	const bool first_is_const = std::is_same_v<decltype(std::declval<const_container>().first<int>()), const int&>;
+	const bool find_is_const = std::is_same_v<decltype(std::declval<const_container>().find<int>()), const int*>;
 	const bool position_is_const = std::is_same_v<decltype(std::declval<const_container>().get<int>(0)), const int&>;
 	const bool list_is_const = std::is_same_v<decltype(std::declval<const_container>().get<int>()), std::list<std::reference_wrapper<const int>>>;
 	const bool first_is_mutable = std::is_same_v<decltype(std::declval<mutable_container>().first<int>()), int&>;
 
 	ASSERT_TRUE(first_is_const);
+	ASSERT_TRUE(find_is_const);
 	ASSERT_TRUE(position_is_const);
 	ASSERT_TRUE(list_is_const);
 	ASSERT_TRUE(first_is_mutable);
