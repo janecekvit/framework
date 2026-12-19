@@ -176,7 +176,7 @@ ctest --test-dir out/build/cpp23-debug -C Debug -R "^example\."
 | [`lock_owner.cpp`](examples/lock_owner.cpp) | `synchronization/lock_owner.h` | `lock_owner_release`, `lock_owner_debug` and `lock_owner_runtime` side by side, the logging callback, an owner of a `std::mutex`, which has exclusive locks only |
 | [`signal.cpp`](examples/signal.cpp) | `synchronization/signal.h` | an auto reset signal for one worker, a signal kept for a late waiter, a manual reset signal for all, a wait under a shared lock |
 | [`wait_for_multiple_signals.cpp`](examples/wait_for_multiple_signals.cpp) | `synchronization/wait_for_multiple_signals.h` | a worker that serves requests in the order of the enum until it is stopped, a timeout, the condition variable variant |
-| [`async.cpp`](examples/async.cpp) | `thread/async.h` | a task that runs when it is awaited, an exception rethrown by `co_await`, `when_all` over a pack and a vector, `spawn` with work before the `co_await`, `run_on`, a `std::stop_token` that cancels, `clear()` that cancels a queued coroutine |
+| [`async.cpp`](examples/async.cpp) | `thread/async.h` | a task that runs when it is awaited, an exception rethrown by `co_await`, `when_all` over a pack and a vector, `spawn` with work before the `co_await`, `run` without a pool and with one, `co_await pool.schedule()`, a `std::stop_token` that cancels, `clear()` that cancels a queued coroutine |
 | [`sync_thread_pool.cpp`](examples/sync_thread_pool.cpp) | `thread/sync_thread_pool.h` | waitable tasks, tasks finished by the destructor, a failing task whose future outlives the pool |
 | [`trace.cpp`](examples/trace.cpp) | `tracing/trace.h` | levels, a lazy argument, scopes and a custom level, read back from the queue |
 
@@ -472,31 +472,36 @@ This header file, `janecekvit/thread/async.h` provides coroutine tasks in the st
 - **`sync_wait(task)`**: Runs the task and blocks the calling thread until it finishes. It is the way out of coroutines into ordinary code, such as `main` or a test.
 - **`start(task)`**: Starts the task on the calling thread, which runs it up to its first suspension, and returns a `std::future` of the result. The destructor of that future does not wait, so a task whose future is discarded keeps running on its own.
 - **`spawn(task)`**: Starts the task the same way and returns a `spawned_task<T>` to `co_await` later, the way a C# `Task` runs from the call and is awaited afterwards. Awaiting it does not block a thread: the coroutine is suspended and continues on the thread where the task finishes, or at once when the task has already finished. A `spawned_task` is move-only and awaited once; when it is discarded, the task keeps running on its own.
-- **`when_all(tasks...)`** and **`when_all(std::vector<task<T>>)`**: Start every task and finish when all of them have finished. The results come back in the order of the arguments, as a `std::tuple` (`std::monostate` for a `task<>`) or as a `std::vector`; a vector of `task<>` gives a `task<>`. The first exception in that order is rethrown once the remaining tasks have finished.
-- **`run_on(pool, function)`** and **`co_await pool.schedule()`**: Move the work to a `sync_thread_pool`. A task runs on the thread that started it until it awaits something that changes the thread, and then continues on the thread that finished the awaited operation.
-- **Cancellation**: A task takes a `std::stop_token` parameter, the way a C# method takes a `CancellationToken`, and the caller keeps the `std::stop_source`. `throw_if_stop_requested(token)` throws `async::operation_canceled`, which reaches the awaiting code like any other exception. `run_on(pool, function, token)` does not call the function when the stop was requested before a thread of the pool took it. `co_await pool.schedule()` throws `operation_canceled` as well when `pool.clear()` drops the coroutine from the queue; the coroutine then continues on the thread that called `clear()`.
+- **`when_all(tasks...)`** and **`when_all(std::vector<task<T>>)`**: Start every task and finish when all of them have finished. A `spawned_task` is accepted next to a `task`, as it is by `start` and `sync_wait`. The results come back in the order of the arguments, as a `std::tuple` (`std::monostate` for a `task<>`) or as a `std::vector`; a vector of `task<>` gives a `task<>`. The first exception in that order is rethrown once the remaining tasks have finished.
+- **`run(function)`**: Starts to call the function on another thread at once, like `Task.Run`, and returns the same `spawned_task<T>` as `spawn`: `co_await async::run(f)` waits for the result right away, `auto running = async::run(f);` lets the caller work in the meantime. An exception of the function is rethrown at the `co_await`, and so is the `std::system_error` of a thread that could not be started; when the result is discarded, the function still runs and its exception is lost. The captures of the function are destroyed before its result arrives. The thread is started through `std::async`: every call starts a thread of its own, which costs more than a pool that reuses its threads; MSVC gives `std::async` a thread of the Windows thread pool instead.
+- **`run(pool, function)`**: The same on a thread of a `sync_thread_pool`.
+- **`co_await pool.schedule()`**: Moves the coroutine itself to a thread of the pool. A task runs on the thread that started it until it awaits something that changes the thread, and then continues on the thread that finished the awaited operation.
+- **Cancellation**: A task takes a `std::stop_token` parameter, the way a C# method takes a `CancellationToken`, and the caller keeps the `std::stop_source`. `throw_if_stop_requested(token)` throws `async::operation_canceled`, which reaches the awaiting code like any other exception. `run(function, token)` and `run(pool, function, token)` do not call the function when the stop was requested before its thread got to it; the `co_await` then throws `operation_canceled`. `pool.clear()` cancels in the same way what still waits in the queue, a function of `run(pool, function)` as well as a coroutine after `co_await pool.schedule()`; the coroutine then continues on the thread that called `clear()`.
 
 | C# | `janecekvit::thread::async` |
 | --- | --- |
 | `async Task<int> F()` | `async::task<int> f()` with `co_return` |
 | `await x` | `co_await x` |
-| `Task.Run(fn)` | `async::run_on(pool, fn)` or `co_await pool.schedule()` |
+| `Task.Run(fn)` | `async::run(fn)`, or `async::run(pool, fn)` with a pool |
 | `task.GetAwaiter().GetResult()` | `async::sync_wait(std::move(task))` |
 | `Task.WhenAll(a, b)` | `co_await async::when_all(a(), b())` |
+| `var t = Task.Run(fn); ... await t;` | `auto t = async::run(fn); ... co_await std::move(t);` |
 | `var t = F(); ... await t;` | `auto t = async::spawn(f()); ... co_await std::move(t);` |
 | a `Task` that is already running, in code that is not a coroutine | `async::start(std::move(task))` |
 | `CancellationTokenSource`, `CancellationToken` | `std::stop_source`, `std::stop_token` |
 | `token.ThrowIfCancellationRequested()` | `async::throw_if_stop_requested(token)` |
 | `OperationCanceledException` | `async::operation_canceled` |
-| `Task.Run(fn, token)` | `async::run_on(pool, fn, token)` |
+| `Task.Run(fn, token)` | `async::run(fn, token)` or `async::run(pool, fn, token)` |
 | `ConfigureAwait(false)` | always |
 
 Rules that the compiler does not check:
 
 - **No lock across `co_await`**: The coroutine may continue on another thread, and a mutex has to be unlocked by the thread that locked it. Release a holder of `concurrent::resource_owner` (`exclusive()`, `concurrent()`) and every `std::lock_guard` before the next `co_await`.
-- **References and captures**: A task keeps a reference parameter as a reference. That is safe when the task is awaited in the expression that creates it (`co_await load(name)`) and dangles when the task outlives the argument, typically with `start`. The same holds for the pool passed to `run_on`, and for the captures of a lambda that is a coroutine: they live in the lambda object, not in the task.
+- **References and captures**: A task keeps a reference parameter as a reference. That is safe when the task is awaited in the expression that creates it (`co_await load(name)`) and dangles when the task outlives the argument, typically with `start`. The same holds for what a function passed to `run` captures by reference, because the function runs beside the caller, and for the captures of a lambda that is a coroutine: they live in the lambda object, not in the task. Such a lambda does not belong in `run`, which hands back the task it returned without running it.
 - **`sync_wait` on a pool thread**: It blocks that worker. When every worker waits for tasks queued on the same pool, none of them can run.
-- **`start` and `spawn` add no thread**: They run the task on the calling thread up to its first suspension, and the task reaches a pool only where it awaits `pool.schedule()` or `run_on`. A task that never suspends has run to its end when `start` or `spawn` returns, so nothing ran beside the caller. To run a function beside the caller, hand it to a pool: `async::spawn(async::run_on(pool, function))`.
+- **`start` and `spawn` add no thread**: They run the task on the calling thread up to its first suspension, and the task reaches another thread only where it awaits `pool.schedule()` or a `run` that has not finished yet. A task that never suspends has run to its end when `start` or `spawn` returns, so nothing ran beside the caller. To run a function beside the caller, pass it to `run`.
+- **`co_await async::run(function)` may stay on its thread**: When the function has already finished, the coroutine continues at once on the thread it runs on; otherwise it continues on the thread of the function. Await `pool.schedule()` where the coroutine itself has to move.
+- **No object owns the threads of `run`**: Without a pool they belong to the program, which waits for every one of them when it ends, so a function that never returns keeps the program from ending. Where the threads have to be finished by a certain point, use a `sync_thread_pool`: its destructor waits for them.
 - **A task is awaited once**: As an rvalue, `co_await std::move(pending)`.
 - **GCC below `-O2`**: GCC 14 does not turn the hand-over between a task and its awaiter into a tail call there, so a loop that awaits a long run of tasks which finish without suspending grows the stack with every iteration. MSVC and Clang keep the stack flat without optimization too.
 

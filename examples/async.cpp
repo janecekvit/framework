@@ -129,22 +129,65 @@ void start_a_task_now_and_await_it_later()
 	std::cout << "spawn: co_await gave the result of the running task: " << total << '\n';
 }
 
-async::task<std::pair<std::thread::id, std::thread::id>> thread_of_function_and_of_continuation(sync_thread_pool& pool)
+async::task<int> compute_beside_a_running_function()
 {
-	const std::thread::id of_function = co_await async::run_on(pool, []
+	std::latch function_running(1);
+	auto running = async::run([&function_running]
 		{
-			return std::this_thread::get_id();
+			function_running.count_down();
+			return 42;
 		});
 
-	co_return std::pair{ of_function, std::this_thread::get_id() };
+	function_running.wait();
+	std::cout << "run: the function runs before it is awaited\n";
+
+	const int computed = 8;
+	const int from_function = co_await std::move(running);
+	co_return computed + from_function;
 }
 
-void move_work_to_the_pool()
+int square_when_both_run(std::latch& both_running, int value)
+{
+	both_running.count_down();
+	both_running.wait();
+	return value * value;
+}
+
+void run_a_function_without_a_pool()
+{
+	const int total = async::sync_wait(compute_beside_a_running_function());
+	std::cout << "run: co_await gave the result of the running function: " << total << '\n';
+
+	std::latch both_running(2);
+	const auto [first, second] = async::sync_wait(async::when_all(
+		async::run([&both_running]
+			{
+				return square_when_both_run(both_running, 3);
+			}),
+		async::run([&both_running]
+			{
+				return square_when_both_run(both_running, 4);
+			})));
+	std::cout << "run: two functions ran at once on threads of their own, results in the order of the arguments: " << first << ' ' << second << '\n';
+}
+
+async::task<std::thread::id> thread_after_schedule(sync_thread_pool& pool)
+{
+	co_await pool.schedule();
+	co_return std::this_thread::get_id();
+}
+
+void run_a_function_on_the_pool()
 {
 	sync_thread_pool pool(1);
-	const auto [of_function, of_continuation] = async::sync_wait(thread_of_function_and_of_continuation(pool));
-	std::cout << "run_on: the function ran on a thread of the pool: " << (of_function != std::this_thread::get_id()) << '\n';
-	std::cout << "run_on: the coroutine continued on that thread: " << (of_continuation == of_function) << '\n';
+	const std::thread::id of_function = async::sync_wait(async::run(pool, []
+		{
+			return std::this_thread::get_id();
+		}));
+	std::cout << "run with a pool: the function ran on a thread of the pool: " << (of_function != std::this_thread::get_id()) << '\n';
+
+	const std::thread::id of_coroutine = async::sync_wait(thread_after_schedule(pool));
+	std::cout << "schedule: the coroutine itself moved to that thread: " << (of_coroutine == of_function) << '\n';
 }
 
 async::task<int> count_batches(sync_thread_pool& pool, std::stop_token token)
@@ -153,7 +196,7 @@ async::task<int> count_batches(sync_thread_pool& pool, std::stop_token token)
 	while (batches < 3)
 	{
 		async::throw_if_stop_requested(token);
-		const int counted = co_await async::run_on(pool, []
+		const int counted = co_await async::run(pool, []
 			{
 				return 1;
 			},
@@ -217,7 +260,8 @@ void examples::run_async()
 	catch_an_exception_of_an_awaited_task();
 	run_tasks_together_with_when_all();
 	start_a_task_now_and_await_it_later();
-	move_work_to_the_pool();
+	run_a_function_without_a_pool();
+	run_a_function_on_the_pool();
 	cancel_a_task_through_a_stop_token();
 	cancel_a_queued_coroutine_with_clear();
 }

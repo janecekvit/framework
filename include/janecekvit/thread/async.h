@@ -4,7 +4,8 @@ Copyright (c) 2018 Vit Janecek. All rights reserved.
 async.h
 Purpose:	header file of coroutine tasks in the style of async and await: a lazy task for co_await and co_return,
 			sync_wait and start to leave the coroutine world, spawn to start a task now and await it later,
-			when_all to run tasks together, run_on for a thread pool and cancellation through std::stop_token
+			when_all to run tasks together, run to call a function on a thread of std::async or of a thread pool
+			and cancellation through std::stop_token
 
 @author:  Vit Janecek
 @mailto:  <mailto:janecekvit@outlook.com>
@@ -18,12 +19,15 @@ Purpose:	header file of coroutine tasks in the style of async and await: a lazy 
 #include <array>
 #include <atomic>
 #include <concepts>
+#include <condition_variable>
 #include <coroutine>
 #include <cstddef>
 #include <exception>
 #include <functional>
 #include <future>
+#include <list>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <tuple>
 #include <type_traits>
@@ -36,8 +40,32 @@ namespace janecekvit::thread::async
 template <typename _T = void>
 class task;
 
+template <typename _T = void>
+class spawned_task;
+
 namespace details
 {
+template <typename _Task>
+struct task_result;
+
+template <typename _T>
+struct task_result<task<_T>>
+{
+	using type = _T;
+};
+
+template <typename _T>
+struct task_result<spawned_task<_T>>
+{
+	using type = _T;
+};
+
+template <typename _Task>
+using task_result_t = typename task_result<_Task>::type;
+
+template <typename _Task>
+concept lazy_or_running_task = requires { typename task_result<_Task>::type; };
+
 class task_promise_base
 {
 	struct final_awaiter
@@ -261,25 +289,30 @@ struct detached_coroutine
 	};
 };
 
-template <typename _T, typename _Promise>
-detached_coroutine complete_promise(task<_T> awaited, _Promise result)
+template <lazy_or_running_task _Task, typename _Promise>
+detached_coroutine complete_promise(_Task awaited, _Promise result)
 {
+	std::exception_ptr error;
 	try
 	{
-		if constexpr (std::is_void_v<_T>)
+		if constexpr (std::is_void_v<task_result_t<_Task>>)
 		{
-			co_await std::move(awaited);
+			co_await _Task{ std::move(awaited) };
 			result.set_value();
 		}
 		else
 		{
-			result.set_value(co_await std::move(awaited));
+			auto value = co_await _Task{ std::move(awaited) };
+			result.set_value(std::move(value));
 		}
 	}
 	catch (...)
 	{
-		result.set_exception(std::current_exception());
+		error = std::current_exception();
 	}
+
+	if (error)
+		result.set_exception(std::move(error));
 }
 
 template <typename _T>
@@ -370,12 +403,12 @@ private:
 	std::coroutine_handle<> _awaiting;
 };
 
-template <typename _T>
-task<> when_all_child(task<_T> awaited, when_all_slot<_T>& slot, when_all_counter& counter)
+template <lazy_or_running_task _Task>
+task<> when_all_child(_Task awaited, when_all_slot<task_result_t<_Task>>& slot, when_all_counter& counter)
 {
 	try
 	{
-		if constexpr (std::is_void_v<_T>)
+		if constexpr (std::is_void_v<task_result_t<_Task>>)
 		{
 			co_await std::move(awaited);
 			slot.value.emplace();
@@ -393,8 +426,8 @@ task<> when_all_child(task<_T> awaited, when_all_slot<_T>& slot, when_all_counte
 	co_await counter.child_finished();
 }
 
-template <typename... _T, std::size_t... _I>
-[[nodiscard]] std::array<task<>, sizeof...(_T)> when_all_children(when_all_counter& counter, std::tuple<when_all_slot<_T>...>& slots, std::index_sequence<_I...>, task<_T>&... awaited)
+template <lazy_or_running_task... _Task, std::size_t... _I>
+[[nodiscard]] std::array<task<>, sizeof...(_Task)> when_all_children(when_all_counter& counter, std::tuple<when_all_slot<task_result_t<_Task>>...>& slots, std::index_sequence<_I...>, _Task&... awaited)
 {
 	return { when_all_child(std::move(awaited), std::get<_I>(slots), counter)... };
 }
@@ -404,11 +437,11 @@ inline void start_when_all_child(task<>& child)
 	std::move(child).operator co_await().await_suspend(std::noop_coroutine()).resume();
 }
 
-template <typename _T>
-task<std::vector<when_all_slot<_T>>> when_all_slots(std::vector<task<_T>> awaited)
+template <lazy_or_running_task _Task>
+task<std::vector<when_all_slot<task_result_t<_Task>>>> when_all_slots(std::vector<_Task> awaited)
 {
 	when_all_counter counter(awaited.size());
-	std::vector<when_all_slot<_T>> slots(awaited.size());
+	std::vector<when_all_slot<task_result_t<_Task>>> slots(awaited.size());
 	std::vector<task<>> children;
 	children.reserve(awaited.size());
 	for (std::size_t i = 0; i < awaited.size(); ++i)
@@ -423,6 +456,17 @@ task<std::vector<when_all_slot<_T>>> when_all_slots(std::vector<task<_T>> awaite
 		slot.rethrow_error();
 
 	co_return slots;
+}
+
+inline void resume_contained(std::coroutine_handle<> awaiting)
+{
+	try
+	{
+		awaiting.resume();
+	}
+	catch (...)
+	{
+	}
 }
 
 template <typename _T>
@@ -457,26 +501,121 @@ public:
 private:
 	void _resume_awaiting() const
 	{
-		try
-		{
-			_state->counter.finish_child().resume();
-		}
-		catch (...)
-		{
-		}
+		resume_contained(_state->counter.finish_child());
 	}
 
 	std::shared_ptr<spawn_state<_T>> _state;
 };
+
+class async_threads
+{
+	class schedule_awaiter
+	{
+	public:
+		constexpr explicit schedule_awaiter(async_threads& threads) noexcept
+			: _threads(threads)
+		{
+		}
+
+		constexpr bool await_ready() const noexcept
+		{
+			return false;
+		}
+
+		void await_suspend(std::coroutine_handle<> awaiting) const
+		{
+			_threads._start(awaiting);
+		}
+
+		constexpr void await_resume() const noexcept
+		{
+		}
+
+	private:
+		async_threads& _threads;
+	};
+
+public:
+	async_threads() = default;
+	async_threads(const async_threads&) = delete;
+	async_threads& operator=(const async_threads&) = delete;
+	async_threads(async_threads&&) = delete;
+	async_threads& operator=(async_threads&&) = delete;
+
+	~async_threads()
+	{
+		std::unique_lock lock(_mutex);
+		_all_retired.wait(lock, [this]()
+			{
+				return _running.empty();
+			});
+	}
+
+	[[nodiscard]] static async_threads& shared()
+	{
+		static async_threads threads;
+		return threads;
+	}
+
+	[[nodiscard]] constexpr schedule_awaiter schedule() noexcept
+	{
+		return schedule_awaiter{ *this };
+	}
+
+private:
+	using running_thread = std::list<std::future<void>>::iterator;
+
+	void _start(std::coroutine_handle<> awaiting)
+	{
+		std::scoped_lock lock(_mutex);
+		const running_thread own = _running.emplace(_running.end());
+		try
+		{
+			*own = std::async(std::launch::async, [this, own, awaiting]()
+				{
+					resume_contained(awaiting);
+					_retire(own);
+				});
+		}
+		catch (...)
+		{
+			_running.erase(own);
+			throw;
+		}
+	}
+
+	void _retire(running_thread own)
+	{
+		std::future<void> previous;
+		{
+			std::scoped_lock lock(_mutex);
+			previous = std::exchange(_retired, std::move(*own));
+			_running.erase(own);
+			_all_retired.notify_all();
+		}
+	}
+
+	std::mutex _mutex;
+	std::condition_variable _all_retired;
+	std::list<std::future<void>> _running;
+	std::future<void> _retired;
+};
+
+template <typename _Scheduler, std::invocable _F>
+task<std::decay_t<std::invoke_result_t<_F>>> call_on(_Scheduler& scheduler, _F function)
+{
+	co_await scheduler.schedule();
+	co_return std::invoke(std::move(function));
+}
 } // namespace details
 
 using thread::operation_canceled;
 
 /// <summary>
-/// Result of spawn(): a task that is already running. co_await gives its result once it has finished and rethrows an exception that left it.
-/// Move-only and awaited once; when it is discarded, the task keeps running on its own.
+/// Result of spawn() and run(): a task that is already running. co_await gives its result once it has finished and rethrows an exception that left it.
+/// Move-only and awaited once; when it is discarded, the task keeps running on its own and its exception is lost.
 /// </summary>
-template <typename _T = void>
+template <typename _T>
 class [[nodiscard]] spawned_task
 {
 	class awaiter
@@ -536,10 +675,10 @@ private:
 /// Starts the task on the calling thread, which runs it up to its first suspension.
 /// </summary>
 /// <returns>The future of the result; its destructor does not wait for the task.</returns>
-template <typename _T>
-[[nodiscard]] std::future<_T> start(task<_T> awaited)
+template <details::lazy_or_running_task _Task>
+[[nodiscard]] std::future<details::task_result_t<_Task>> start(_Task awaited)
 {
-	std::promise<_T> result;
+	std::promise<details::task_result_t<_Task>> result;
 	auto future = result.get_future();
 	details::complete_promise(std::move(awaited), std::move(result));
 	return future;
@@ -549,8 +688,8 @@ template <typename _T>
 /// Runs the task and blocks the calling thread until it finishes.
 /// </summary>
 /// <returns>The result of the task; an exception that left the task is rethrown.</returns>
-template <typename _T>
-_T sync_wait(task<_T> awaited)
+template <details::lazy_or_running_task _Task>
+details::task_result_t<_Task> sync_wait(_Task awaited)
 {
 	return start(std::move(awaited)).get();
 }
@@ -571,12 +710,12 @@ template <typename _T>
 /// Task that starts every given task and finishes when all of them have finished.
 /// </summary>
 /// <returns>The results in the order of the arguments, std::monostate for a task of void. The first exception in that order is rethrown.</returns>
-template <typename... _T>
-[[nodiscard]] task<std::tuple<details::when_all_value<_T>...>> when_all(task<_T>... awaited)
+template <details::lazy_or_running_task... _Task>
+[[nodiscard]] task<std::tuple<details::when_all_value<details::task_result_t<_Task>>...>> when_all(_Task... awaited)
 {
-	details::when_all_counter counter(sizeof...(_T));
-	std::tuple<details::when_all_slot<_T>...> slots;
-	auto children = details::when_all_children(counter, slots, std::index_sequence_for<_T...>{}, awaited...);
+	details::when_all_counter counter(sizeof...(_Task));
+	std::tuple<details::when_all_slot<details::task_result_t<_Task>>...> slots;
+	auto children = details::when_all_children(counter, slots, std::index_sequence_for<_Task...>{}, awaited...);
 	for (auto& child : children)
 		details::start_when_all_child(child);
 
@@ -590,7 +729,7 @@ template <typename... _T>
 
 	co_return std::apply([](auto&... slot)
 		{
-			return std::tuple<details::when_all_value<_T>...>{ std::move(*slot.value)... };
+			return std::tuple<details::when_all_value<details::task_result_t<_Task>>...>{ std::move(*slot.value)... };
 		},
 		slots);
 }
@@ -599,12 +738,12 @@ template <typename... _T>
 /// Task that starts every task of the vector and finishes when all of them have finished.
 /// </summary>
 /// <returns>The results in the order of the vector. The first exception in that order is rethrown.</returns>
-template <typename _T>
-	requires(!std::is_void_v<_T>)
-[[nodiscard]] task<std::vector<_T>> when_all(std::vector<task<_T>> awaited)
+template <details::lazy_or_running_task _Task>
+	requires(!std::is_void_v<details::task_result_t<_Task>>)
+[[nodiscard]] task<std::vector<details::task_result_t<_Task>>> when_all(std::vector<_Task> awaited)
 {
 	auto slots = co_await details::when_all_slots(std::move(awaited));
-	std::vector<_T> values;
+	std::vector<details::task_result_t<_Task>> values;
 	values.reserve(slots.size());
 	for (auto& slot : slots)
 		values.emplace_back(std::move(*slot.value));
@@ -612,9 +751,22 @@ template <typename _T>
 	co_return values;
 }
 
-[[nodiscard]] inline task<> when_all(std::vector<task<>> awaited)
+template <details::lazy_or_running_task _Task>
+	requires std::is_void_v<details::task_result_t<_Task>>
+[[nodiscard]] task<> when_all(std::vector<_Task> awaited)
 {
 	co_await details::when_all_slots(std::move(awaited));
+}
+
+/// <summary>
+/// Starts to call function at once on a thread started through std::async, for code without a thread pool, the way Task.Run does in C#.
+/// The program waits at its end for every thread started this way.
+/// </summary>
+/// <returns>The running call; its co_await also rethrows std::system_error when no thread could be started.</returns>
+template <std::invocable _F>
+[[nodiscard]] spawned_task<std::decay_t<std::invoke_result_t<_F>>> run(_F function)
+{
+	return spawn(details::call_on(details::async_threads::shared(), std::move(function)));
 }
 
 #if defined(JANECEKVIT_HAS_JTHREAD)
@@ -628,15 +780,37 @@ inline void throw_if_stop_requested(const std::stop_token& token)
 		throw operation_canceled{};
 }
 
-/// <summary>
-/// Task that calls function on a thread of the pool. It throws operation_canceled instead when the token was asked to stop before the call.
-/// </summary>
-template <std::invocable _F>
-[[nodiscard]] task<std::decay_t<std::invoke_result_t<_F>>> run_on(sync_thread_pool& pool, _F function, std::stop_token token = {})
+namespace details
 {
-	co_await pool.schedule();
-	throw_if_stop_requested(token);
-	co_return std::invoke(std::move(function));
+template <std::invocable _F>
+[[nodiscard]] auto call_unless_stopped(_F function, std::stop_token token)
+{
+	return [function = std::move(function), token = std::move(token)]() mutable
+	{
+		throw_if_stop_requested(token);
+		return std::invoke(std::move(function));
+	};
+}
+} // namespace details
+
+/// <summary>
+/// Starts to call function at once on a thread started through std::async.
+/// </summary>
+/// <returns>The running call; its co_await throws operation_canceled when the token was asked to stop before the call.</returns>
+template <std::invocable _F>
+[[nodiscard]] spawned_task<std::decay_t<std::invoke_result_t<_F>>> run(_F function, std::stop_token token)
+{
+	return run(details::call_unless_stopped(std::move(function), std::move(token)));
+}
+
+/// <summary>
+/// Queues function at once for a thread of the pool.
+/// </summary>
+/// <returns>The queued or running call; its co_await throws operation_canceled when the token was asked to stop before the call or clear() dropped it from the queue.</returns>
+template <std::invocable _F>
+[[nodiscard]] spawned_task<std::decay_t<std::invoke_result_t<_F>>> run(sync_thread_pool& pool, _F function, std::stop_token token = {})
+{
+	return spawn(details::call_on(pool, details::call_unless_stopped(std::move(function), std::move(token))));
 }
 
 #endif
