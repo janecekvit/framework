@@ -3,12 +3,15 @@
 #include <chrono>
 #include <condition_variable>
 #include <coroutine>
+#include <functional>
 #include <future>
 #include <gtest/gtest.h>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -150,8 +153,6 @@ async::task<std::thread::id> thread_after_spawned(manual_event& event)
 	co_return std::this_thread::get_id();
 }
 
-#if defined(JANECEKVIT_HAS_JTHREAD)
-
 constexpr std::chrono::seconds wait_timeout{ 10 };
 
 template <typename _T>
@@ -188,6 +189,70 @@ private:
 	int _arrived = 0;
 	int _expected;
 };
+
+async::task<> set_flag_on_thread(async::details::async_threads& threads, bool& flag)
+{
+	co_await threads.schedule();
+	flag = true;
+}
+
+int subtract(int minuend, int subtrahend)
+{
+	return minuend - subtrahend;
+}
+
+class scheduler_without_threads
+{
+	struct schedule_awaiter
+	{
+		bool await_ready() const noexcept
+		{
+			return false;
+		}
+
+		void await_suspend(std::coroutine_handle<>) const
+		{
+			throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+		}
+
+		void await_resume() const noexcept
+		{
+		}
+	};
+
+public:
+	[[nodiscard]] schedule_awaiter schedule() const noexcept
+	{
+		return {};
+	}
+};
+
+struct function_call
+{
+	std::thread::id called_on;
+	std::thread::id continued_on;
+	long owners_of_capture = 0;
+	bool failed = false;
+};
+
+async::task<function_call> await_function(async::spawned_task<std::thread::id> running, const std::shared_ptr<int>& capture)
+{
+	function_call call;
+	try
+	{
+		call.called_on = co_await std::move(running);
+	}
+	catch (const std::runtime_error&)
+	{
+		call.failed = true;
+	}
+
+	call.owners_of_capture = capture.use_count();
+	call.continued_on = std::this_thread::get_id();
+	co_return call;
+}
+
+#if defined(JANECEKVIT_HAS_JTHREAD)
 
 async::task<std::thread::id> thread_after_schedule(sync_thread_pool& pool)
 {
@@ -238,13 +303,6 @@ async::task<std::thread::id> thread_after_schedule_repeated_on_cancellation(sync
 
 	co_await scheduled;
 	co_return std::this_thread::get_id();
-}
-
-async::task<int> value_unless_stopped(manual_event& event, std::stop_token token)
-{
-	co_await event;
-	async::throw_if_stop_requested(token);
-	co_return 1;
 }
 
 #endif
@@ -560,6 +618,173 @@ TEST_F(test_async, when_all_of_void_vector_runs_every_task)
 	ASSERT_TRUE(second_flag);
 }
 
+TEST_F(test_async, run_calls_function_on_another_thread)
+{
+	auto called_on = async::start(async::run([]()
+		{
+			return std::this_thread::get_id();
+		}));
+	ASSERT_TRUE(finishes(called_on));
+	ASSERT_NE(called_on.get(), std::this_thread::get_id());
+}
+
+TEST_F(test_async, run_runs_function_without_result)
+{
+	bool called = false;
+	std::future<void> finished = async::start(async::run([&called]()
+		{
+			called = true;
+		}));
+	ASSERT_TRUE(finishes(finished));
+
+	finished.get();
+	ASSERT_TRUE(called);
+}
+
+TEST_F(test_async, run_stores_exception_of_function)
+{
+	auto result = async::start(async::run([]() -> int
+		{
+			throw std::runtime_error("failed");
+		}));
+	ASSERT_TRUE(finishes(result));
+	ASSERT_THROW(static_cast<void>(result.get()), std::runtime_error);
+}
+
+TEST_F(test_async, run_passes_arguments_to_function_in_order)
+{
+	auto result = async::start(async::run(subtract, 5, 2));
+	ASSERT_TRUE(finishes(result));
+	ASSERT_EQ(result.get(), 3);
+}
+
+TEST_F(test_async, run_passes_move_only_argument)
+{
+	auto result = async::start(async::run(
+		[](std::unique_ptr<int> value)
+		{
+			return *value;
+		},
+		std::make_unique<int>(5)));
+	ASSERT_TRUE(finishes(result));
+	ASSERT_EQ(result.get(), 5);
+}
+
+TEST_F(test_async, run_passes_argument_wrapped_in_ref_by_reference)
+{
+	int value = 1;
+	auto finished = async::start(async::run(
+		[](int& changed)
+		{
+			changed = 2;
+		},
+		std::ref(value)));
+	ASSERT_TRUE(finishes(finished));
+
+	finished.get();
+	ASSERT_EQ(value, 2);
+}
+
+TEST_F(test_async, run_starts_function_before_it_is_awaited)
+{
+	std::promise<void> called;
+	auto call_reported = called.get_future();
+	auto running = async::run([&called]()
+		{
+			called.set_value();
+		});
+
+	ASSERT_TRUE(finishes(call_reported));
+	async::sync_wait(std::move(running));
+}
+
+TEST_F(test_async, discarded_run_still_calls_function)
+{
+	auto called = std::make_shared<std::promise<void>>();
+	auto call_reported = called->get_future();
+	std::ignore = async::run([called]()
+		{
+			called->set_value();
+			throw std::runtime_error("lost");
+		});
+
+	ASSERT_TRUE(finishes(call_reported));
+}
+
+TEST_F(test_async, failure_to_start_thread_is_rethrown_where_result_is_awaited)
+{
+	bool called = false;
+	const scheduler_without_threads scheduler;
+	auto running = async::spawn(async::details::call_on(scheduler, [&called]()
+		{
+			called = true;
+		}));
+
+	ASSERT_THROW(async::sync_wait(std::move(running)), std::system_error);
+	ASSERT_FALSE(called);
+}
+
+TEST_F(test_async, when_all_accepts_running_and_lazy_tasks_together)
+{
+	manual_event event;
+	auto results = async::start(async::when_all(async::spawn(value_after(event, 1)), return_value(2)));
+	ASSERT_TRUE(event.is_awaited());
+	ASSERT_EQ(results.wait_for(no_wait), std::future_status::timeout);
+
+	event.resume();
+	ASSERT_EQ(results.get(), std::make_tuple(1, 2));
+}
+
+TEST_F(test_async, when_all_of_vector_accepts_running_tasks)
+{
+	manual_event event;
+	std::vector<async::spawned_task<int>> running;
+	running.emplace_back(async::spawn(value_after(event, 1)));
+	running.emplace_back(async::spawn(return_value(2)));
+	auto results = async::start(async::when_all(std::move(running)));
+	ASSERT_EQ(results.wait_for(no_wait), std::future_status::timeout);
+
+	event.resume();
+	ASSERT_EQ(results.get(), (std::vector<int>{ 1, 2 }));
+}
+
+TEST_F(test_async, when_all_of_vector_of_running_tasks_without_result_waits_for_them)
+{
+	manual_event event;
+	bool flag = false;
+	std::vector<async::spawned_task<>> running;
+	running.emplace_back(async::spawn(set_flag_after(event, flag)));
+	auto finished = async::start(async::when_all(std::move(running)));
+	ASSERT_EQ(finished.wait_for(no_wait), std::future_status::timeout);
+
+	event.resume();
+	ASSERT_EQ(finished.wait_for(no_wait), std::future_status::ready);
+}
+
+TEST_F(test_async, when_all_runs_functions_of_run_at_the_same_time)
+{
+	rendezvous meeting(2);
+	const auto meet = [&meeting]()
+	{
+		return meeting.arrive_and_wait();
+	};
+
+	auto results = async::start(async::when_all(async::run(meet), async::run(meet)));
+	ASSERT_TRUE(finishes(results));
+	ASSERT_EQ(results.get(), std::make_tuple(true, true));
+}
+
+TEST_F(test_async, owner_of_async_threads_waits_for_them_in_its_destructor)
+{
+	bool finished = false;
+	{
+		async::details::async_threads threads;
+		static_cast<void>(async::start(set_flag_on_thread(threads, finished)));
+	}
+
+	ASSERT_TRUE(finished);
+}
+
 #if defined(JANECEKVIT_HAS_JTHREAD)
 
 TEST_F(test_async, schedule_continues_on_pool_thread)
@@ -575,7 +800,7 @@ TEST_F(test_async, schedule_continues_on_pool_thread)
 	ASSERT_EQ(resumed_on.get(), pool_thread.get());
 }
 
-TEST_F(test_async, run_on_calls_function_on_pool_thread)
+TEST_F(test_async, run_with_pool_calls_function_on_pool_thread)
 {
 	sync_thread_pool pool(1);
 	auto pool_thread = pool.add_waitable_task([]()
@@ -583,7 +808,7 @@ TEST_F(test_async, run_on_calls_function_on_pool_thread)
 			return std::this_thread::get_id();
 		});
 
-	auto called_on = async::start(async::run_on(pool, []()
+	auto called_on = async::start(async::run(pool, []()
 		{
 			return std::this_thread::get_id();
 		}));
@@ -591,11 +816,34 @@ TEST_F(test_async, run_on_calls_function_on_pool_thread)
 	ASSERT_EQ(called_on.get(), pool_thread.get());
 }
 
-TEST_F(test_async, run_on_runs_function_without_result)
+TEST_F(test_async, run_with_pool_passes_copy_of_argument_made_before_it_returns)
+{
+	std::string text = "original";
+	std::promise<void> release;
+	sync_thread_pool pool(1);
+	pool.add_task([released = release.get_future().share()]()
+		{
+			released.wait();
+		});
+
+	auto result = async::start(async::run(
+		pool, [](const std::string& value)
+		{
+			return value;
+		},
+		text));
+	text = "changed";
+	release.set_value();
+
+	ASSERT_TRUE(finishes(result));
+	ASSERT_EQ(result.get(), "original");
+}
+
+TEST_F(test_async, run_with_pool_runs_function_without_result)
 {
 	bool called = false;
 	sync_thread_pool pool(1);
-	std::future<void> finished = async::start(async::run_on(pool, [&called]()
+	std::future<void> finished = async::start(async::run(pool, [&called]()
 		{
 			called = true;
 		}));
@@ -605,15 +853,110 @@ TEST_F(test_async, run_on_runs_function_without_result)
 	ASSERT_TRUE(called);
 }
 
-TEST_F(test_async, run_on_stores_exception_of_function)
+TEST_F(test_async, run_with_pool_stores_exception_of_function)
 {
 	sync_thread_pool pool(1);
-	auto result = async::start(async::run_on(pool, []() -> int
+	auto result = async::start(async::run(pool, []() -> int
 		{
 			throw std::runtime_error("failed");
 		}));
 	ASSERT_TRUE(finishes(result));
 	ASSERT_THROW(static_cast<void>(result.get()), std::runtime_error);
+}
+
+TEST_F(test_async, coroutine_awaiting_unfinished_run_continues_on_thread_of_function)
+{
+	const auto capture = std::make_shared<int>(1);
+	std::promise<void> release;
+	sync_thread_pool pool(1);
+	auto running = async::run(pool, [released = release.get_future().share()]()
+		{
+			released.wait();
+			return std::this_thread::get_id();
+		});
+	auto result = async::start(await_function(std::move(running), capture));
+	release.set_value();
+
+	ASSERT_TRUE(finishes(result));
+	const function_call call = result.get();
+	ASSERT_EQ(call.continued_on, call.called_on);
+}
+
+TEST_F(test_async, coroutine_awaiting_finished_run_continues_on_its_own_thread)
+{
+	const auto capture = std::make_shared<int>(1);
+	sync_thread_pool pool(1);
+	auto running = async::run(pool, []()
+		{
+			return std::this_thread::get_id();
+		});
+	const auto queue_passed = pool.add_waitable_task([]()
+		{
+		});
+	ASSERT_TRUE(finishes(queue_passed));
+
+	auto result = async::start(await_function(std::move(running), capture));
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(result.get().continued_on, std::this_thread::get_id());
+}
+
+TEST_F(test_async, captures_of_function_are_destroyed_before_its_result_arrives)
+{
+	const auto capture = std::make_shared<int>(1);
+	std::promise<void> release;
+	sync_thread_pool pool(1);
+	auto running = async::run(pool, [capture, released = release.get_future().share()]()
+		{
+			released.wait();
+			return std::this_thread::get_id();
+		});
+	auto result = async::start(await_function(std::move(running), capture));
+	release.set_value();
+
+	ASSERT_TRUE(finishes(result));
+	ASSERT_EQ(result.get().owners_of_capture, 1);
+}
+
+TEST_F(test_async, captures_of_function_are_destroyed_before_its_exception_arrives)
+{
+	const auto capture = std::make_shared<int>(1);
+	std::promise<void> release;
+	sync_thread_pool pool(1);
+	auto running = async::run(pool, [capture, released = release.get_future().share()]() -> std::thread::id
+		{
+			released.wait();
+			throw std::runtime_error("failed");
+		});
+	auto result = async::start(await_function(std::move(running), capture));
+	release.set_value();
+
+	ASSERT_TRUE(finishes(result));
+	const function_call call = result.get();
+	ASSERT_TRUE(call.failed);
+	ASSERT_EQ(call.owners_of_capture, 1);
+}
+
+TEST_F(test_async, destructor_of_pool_calls_queued_function_of_run)
+{
+	std::promise<void> release;
+	auto released = release.get_future().share();
+	std::optional<async::spawned_task<int>> queued;
+	{
+		sync_thread_pool pool(1);
+		pool.add_task([released]()
+			{
+				released.wait();
+			});
+		queued = async::run(pool, []()
+			{
+				return 5;
+			});
+		release.set_value();
+	}
+
+	auto result = async::start(std::move(*queued));
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(result.get(), 5);
 }
 
 TEST_F(test_async, when_all_runs_pool_tasks_at_the_same_time)
@@ -634,32 +977,11 @@ TEST_F(test_async, spawned_tasks_run_at_the_same_time_before_they_are_awaited)
 	ASSERT_TRUE(met.get());
 }
 
-TEST_F(test_async, throw_if_stop_requested_throws_only_after_stop)
-{
-	std::stop_source source;
-	ASSERT_NO_THROW(async::throw_if_stop_requested(source.get_token()));
-
-	source.request_stop();
-	ASSERT_THROW(async::throw_if_stop_requested(source.get_token()), async::operation_canceled);
-}
-
-TEST_F(test_async, task_stops_at_its_check_after_stop_is_requested)
-{
-	manual_event event;
-	std::stop_source source;
-	auto result = async::start(value_unless_stopped(event, source.get_token()));
-	ASSERT_TRUE(event.is_awaited());
-
-	source.request_stop();
-	event.resume();
-	ASSERT_THROW(static_cast<void>(result.get()), async::operation_canceled);
-}
-
-TEST_F(test_async, run_on_calls_function_while_stop_is_not_requested)
+TEST_F(test_async, run_with_pool_calls_function_while_stop_is_not_requested)
 {
 	std::stop_source source;
 	sync_thread_pool pool(1);
-	auto result = async::start(async::run_on(
+	auto result = async::start(async::run(
 		pool, []()
 		{
 			return 5;
@@ -669,7 +991,7 @@ TEST_F(test_async, run_on_calls_function_while_stop_is_not_requested)
 	ASSERT_EQ(result.get(), 5);
 }
 
-TEST_F(test_async, run_on_skips_function_when_stop_was_requested_while_it_waited_in_queue)
+TEST_F(test_async, run_with_pool_skips_function_when_stop_was_requested_while_it_waited_in_queue)
 {
 	bool called = false;
 	std::promise<void> release;
@@ -681,7 +1003,7 @@ TEST_F(test_async, run_on_skips_function_when_stop_was_requested_while_it_waited
 			released.wait();
 		});
 
-	auto result = async::start(async::run_on(
+	auto result = async::start(async::run(
 		pool, [&called]()
 		{
 			called = true;
@@ -693,6 +1015,51 @@ TEST_F(test_async, run_on_skips_function_when_stop_was_requested_while_it_waited
 	ASSERT_TRUE(finishes(result));
 	ASSERT_THROW(result.get(), async::operation_canceled);
 	ASSERT_FALSE(called);
+}
+
+TEST_F(test_async, run_calls_function_while_stop_is_not_requested)
+{
+	std::stop_source source;
+	auto result = async::start(async::run(
+		[]()
+		{
+			return 5;
+		},
+		source.get_token()));
+	ASSERT_TRUE(finishes(result));
+	ASSERT_EQ(result.get(), 5);
+}
+
+TEST_F(test_async, run_skips_function_when_stop_was_requested_before_the_call)
+{
+	bool called = false;
+	std::stop_source source;
+	source.request_stop();
+
+	auto result = async::start(async::run(
+		[&called]()
+		{
+			called = true;
+		},
+		source.get_token()));
+
+	ASSERT_TRUE(finishes(result));
+	ASSERT_THROW(result.get(), async::operation_canceled);
+	ASSERT_FALSE(called);
+}
+
+TEST_F(test_async, run_passes_token_to_function_that_takes_it)
+{
+	std::stop_source source;
+	source.request_stop();
+	auto stopped = async::start(async::run(
+		[](const std::stop_token& token)
+		{
+			return token.stop_requested();
+		},
+		source.get_token()));
+	ASSERT_TRUE(finishes(stopped));
+	ASSERT_TRUE(stopped.get());
 }
 
 TEST_F(test_async, coroutine_dropped_from_queue_by_clear_gets_operation_canceled)
@@ -750,7 +1117,7 @@ TEST_F(test_async, schedule_awaited_again_after_it_was_dropped_continues_on_pool
 	ASSERT_EQ(resumed_on.get(), pool_thread.get());
 }
 
-TEST_F(test_async, run_on_dropped_by_clear_does_not_call_function)
+TEST_F(test_async, run_with_pool_dropped_by_clear_does_not_call_function)
 {
 	bool called = false;
 	std::promise<void> release;
@@ -760,7 +1127,7 @@ TEST_F(test_async, run_on_dropped_by_clear_does_not_call_function)
 			released.wait();
 		});
 
-	auto result = async::start(async::run_on(pool, [&called]()
+	auto result = async::start(async::run(pool, [&called]()
 		{
 			called = true;
 		}));
