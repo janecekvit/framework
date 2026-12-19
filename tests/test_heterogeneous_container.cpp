@@ -1,16 +1,13 @@
 #include "janecekvit/storage/heterogeneous_container.h"
 
-#include <algorithm>
-#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <functional>
 #include <gtest/gtest.h>
 #include <initializer_list>
-#include <iterator>
 #include <list>
 #include <memory>
-#include <ranges>
+#include <span>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -26,7 +23,7 @@ namespace framework_tests
 {
 namespace
 {
-using container_type = storage::heterogeneous_container<>;
+using container_type = storage::heterogeneous_container;
 using bad_access = container_type::bad_access;
 using increase = std::function<void(int&)>;
 using describe = std::function<std::string(int)>;
@@ -73,6 +70,11 @@ struct copy_counter
 
 using consume = std::function<void(copy_counter)>;
 
+struct read_only_value
+{
+	const int number = 0;
+};
+
 struct order_created : std::function<void(std::string&)>
 {
 	using function::function;
@@ -100,12 +102,9 @@ void consume_nothing(copy_counter)
 }
 
 template <class _T>
-std::vector<std::remove_const_t<_T>> values_of(const std::list<std::reference_wrapper<_T>>& references)
+std::vector<std::remove_const_t<_T>> values_of(std::span<_T> values)
 {
-	std::vector<std::remove_const_t<_T>> values;
-	for (const auto& reference : references)
-		values.emplace_back(reference.get());
-	return values;
+	return { values.begin(), values.end() };
 }
 
 container_type make_container()
@@ -139,10 +138,6 @@ container_type make_callables()
 }
 
 class test_heterogeneous_container : public ::testing::Test
-{
-};
-
-class test_heterogeneous_container_types_without_values : public ::testing::TestWithParam<unsigned>
 {
 };
 
@@ -270,7 +265,6 @@ TEST_F(test_heterogeneous_container, reserve_adds_no_value)
 
 	ASSERT_EQ(container.size(), size_t{ 0 });
 	ASSERT_FALSE(container.contains<int>());
-	ASSERT_EQ(container.begin(), container.end());
 }
 
 TEST_F(test_heterogeneous_container, first_gives_reference_to_first_value_of_type)
@@ -334,31 +328,6 @@ TEST_F(test_heterogeneous_container, first_of_const_qualified_type_reads_stored_
 	ASSERT_EQ(container.first<const custom_value>(), custom_value{ 5 });
 }
 
-TEST_F(test_heterogeneous_container, values_of_type_are_listed_in_order)
-{
-	const auto container = make_container();
-
-	ASSERT_TRUE(std::ranges::equal(container.values<std::string>(), std::vector<std::string>{ "first", "second" }));
-	ASSERT_TRUE(std::ranges::equal(container.values<custom_value>(), std::vector<custom_value>{ { 5 }, { 10 } }));
-}
-
-TEST_F(test_heterogeneous_container, values_of_missing_type_are_empty_range)
-{
-	const auto container = make_container();
-
-	ASSERT_TRUE(std::ranges::empty(container.values<float>()));
-}
-
-TEST_F(test_heterogeneous_container, values_write_to_stored_values)
-{
-	auto container = make_container();
-
-	for (auto& number : container.values<int>())
-		number += 1;
-
-	ASSERT_EQ(values_of(container.get<int>()), (std::vector<int>{ 26, 332 }));
-}
-
 TEST_F(test_heterogeneous_container, set_replaces_every_value_of_type)
 {
 	auto container = make_container();
@@ -402,12 +371,12 @@ TEST_F(test_heterogeneous_container, get_of_missing_type_gives_empty_list)
 	ASSERT_EQ(values_of(container.get<float>()), std::vector<float>{});
 }
 
-TEST_F(test_heterogeneous_container, references_listed_by_get_write_to_stored_values)
+TEST_F(test_heterogeneous_container, get_gives_values_that_write_to_stored_ones)
 {
 	auto container = make_container();
 
-	for (auto& reference : container.get<int>())
-		reference.get() += 1;
+	for (auto& number : container.get<int>())
+		number += 1;
 
 	ASSERT_EQ(values_of(container.get<int>()), (std::vector<int>{ 26, 332 }));
 }
@@ -456,14 +425,12 @@ TEST_F(test_heterogeneous_container, const_container_gives_const_access)
 	const bool first_is_const = std::is_same_v<decltype(std::declval<const_container>().first<int>()), const int&>;
 	const bool find_is_const = std::is_same_v<decltype(std::declval<const_container>().find<int>()), const int*>;
 	const bool position_is_const = std::is_same_v<decltype(std::declval<const_container>().get<int>(0)), const int&>;
-	const bool values_are_const = std::is_same_v<decltype(*std::declval<const_container>().values<int>().begin()), const int&>;
-	const bool list_is_const = std::is_same_v<decltype(std::declval<const_container>().get<int>()), std::list<std::reference_wrapper<const int>>>;
+	const bool list_is_const = std::is_same_v<decltype(std::declval<const_container>().get<int>()), std::span<const int>>;
 	const bool first_is_mutable = std::is_same_v<decltype(std::declval<mutable_container>().first<int>()), int&>;
 
 	ASSERT_TRUE(first_is_const);
 	ASSERT_TRUE(find_is_const);
 	ASSERT_TRUE(position_is_const);
-	ASSERT_TRUE(values_are_const);
 	ASSERT_TRUE(list_is_const);
 	ASSERT_TRUE(first_is_mutable);
 }
@@ -768,7 +735,6 @@ TEST_P(test_heterogeneous_container_erase_if, matching_values_are_removed_and_re
 	ASSERT_EQ(count, 4 - kept.size());
 	ASSERT_EQ(values_of(container.get<int>()), kept);
 	ASSERT_EQ(container.size(), kept.size() + 1);
-	ASSERT_EQ(std::distance(container.begin(), container.end()), std::ssize(kept) + 1);
 }
 
 INSTANTIATE_TEST_SUITE_P(none_some_and_all, test_heterogeneous_container_erase_if,
@@ -776,6 +742,46 @@ INSTANTIATE_TEST_SUITE_P(none_some_and_all, test_heterogeneous_container_erase_i
 		std::pair(1, std::vector{ 3, 1, 4, 2 }),
 		std::pair(3, std::vector{ 3, 4 }),
 		std::pair(5, std::vector<int>{})));
+
+TEST_F(test_heterogeneous_container, erase_if_accepts_type_without_assignment)
+{
+	container_type container(read_only_value{ 1 }, read_only_value{ 2 }, read_only_value{ 3 });
+
+	container.erase_if<read_only_value>([](const read_only_value& value)
+		{
+			return value.number == 1;
+		});
+
+	ASSERT_EQ(container.size(), size_t{ 2 });
+	ASSERT_EQ(container.get<read_only_value>(0).number, 2);
+	ASSERT_EQ(container.get<read_only_value>(1).number, 3);
+}
+
+TEST_F(test_heterogeneous_container, bool_values_are_references_like_those_of_other_types)
+{
+	container_type container(true, false, true);
+
+	container.first<bool>() = false;
+	*container.find<bool>() = !container.get<bool>(0);
+	for (bool& value : container.get<bool>())
+		value = !value;
+	container.erase_if<bool>(std::logical_not<>());
+
+	ASSERT_EQ(container.size<bool>(), size_t{ 1 });
+	ASSERT_TRUE(container.first<bool>());
+}
+
+TEST_F(test_heterogeneous_container, copy_has_its_own_values)
+{
+	const auto source = make_container();
+	auto copy = source;
+
+	copy.first<int>() = 40;
+	copy.emplace(custom_value{ 15 });
+
+	ASSERT_EQ(values_of(source.get<int>()), (std::vector<int>{ 25, 331 }));
+	ASSERT_EQ(source.size<custom_value>(), size_t{ 2 });
+}
 
 TEST_F(test_heterogeneous_container, erase_if_of_missing_type_removes_nothing)
 {
@@ -820,118 +826,11 @@ TEST_F(test_heterogeneous_container, erase_if_destroys_removed_callback_and_keep
 	ASSERT_EQ(log, "second third "s);
 }
 
-TEST_F(test_heterogeneous_container, user_type_joins_known_types)
-{
-	using extended_container = storage::heterogeneous_container<std::shared_ptr<int>>;
-	const bool known_by_default = container_type::is_known_type<std::shared_ptr<int>>;
-	const bool known_when_given = extended_container::is_known_type<std::shared_ptr<int>>;
-	const bool default_type_stays_known = extended_container::is_known_type<int>;
-
-	ASSERT_FALSE(known_by_default);
-	ASSERT_TRUE(known_when_given);
-	ASSERT_TRUE(default_type_stays_known);
-}
-
-TEST_F(test_heterogeneous_container, value_of_user_type_is_stored_and_read)
-{
-	const storage::heterogeneous_container<std::shared_ptr<int>> container(std::make_shared<int>(5), 1);
-
-	ASSERT_EQ(*container.first<std::shared_ptr<int>>(), 5);
-	ASSERT_EQ(container.first<int>(), 1);
-}
-
-TEST_F(test_heterogeneous_container, user_type_equal_to_default_known_type_is_accepted)
-{
-	const storage::heterogeneous_container<int> container(6);
-
-	ASSERT_EQ(container.first<int>(), 6);
-}
-
 TEST_F(test_heterogeneous_container, size_t_value_is_read_back_as_size_t)
 {
 	const container_type container(size_t{ 5 });
 
 	ASSERT_EQ(container.first<size_t>(), size_t{ 5 });
-}
-
-TEST_F(test_heterogeneous_container, default_container_is_empty_range)
-{
-	const container_type container;
-
-	ASSERT_EQ(container.begin(), container.end());
-}
-
-TEST_F(test_heterogeneous_container, iterator_is_forward_iterator)
-{
-	const bool iterates_forward = std::forward_iterator<container_type::iterator>;
-	const bool iterates_forward_over_const = std::forward_iterator<container_type::const_iterator>;
-	const bool is_range = std::ranges::forward_range<container_type>;
-	const bool is_const_range = std::ranges::forward_range<const container_type>;
-
-	ASSERT_TRUE(iterates_forward);
-	ASSERT_TRUE(iterates_forward_over_const);
-	ASSERT_TRUE(is_range);
-	ASSERT_TRUE(is_const_range);
-}
-
-TEST_F(test_heterogeneous_container, iteration_visits_every_value)
-{
-	const auto container = make_container();
-
-	ASSERT_EQ(std::distance(container.begin(), container.end()), 6);
-}
-
-TEST_F(test_heterogeneous_container, is_type_tells_type_of_item)
-{
-	const auto container = make_container();
-
-	const auto numbers = std::ranges::count_if(container, [](const container_type::item& element)
-		{
-			return element.is_type<int>();
-		});
-	const auto custom_values = std::ranges::count_if(container, [](const container_type::item& element)
-		{
-			return element.is_type<custom_value>();
-		});
-	const auto floats = std::ranges::count_if(container, [](const container_type::item& element)
-		{
-			return element.is_type<float>();
-		});
-
-	ASSERT_EQ(numbers, 2);
-	ASSERT_EQ(custom_values, 2);
-	ASSERT_EQ(floats, 0);
-}
-
-TEST_F(test_heterogeneous_container, iteration_gives_items_that_write_to_stored_values)
-{
-	auto container = make_container();
-
-	for (auto& element : container)
-	{
-		if (element.is_type<int>())
-			element.get<int>() += 100;
-	}
-
-	ASSERT_EQ(values_of(container.get<int>()), (std::vector<int>{ 125, 431 }));
-}
-
-TEST_F(test_heterogeneous_container, item_rejects_value_of_another_type)
-{
-	container_type container(1);
-
-	ASSERT_THROW(*container.begin() = container_type::item("text"s), bad_access);
-	ASSERT_EQ(values_of(container.get<int>()), (std::vector<int>{ 1 }));
-}
-
-TEST_F(test_heterogeneous_container, item_takes_value_of_same_type)
-{
-	container_type container(1);
-	const container_type::item replacement(2);
-
-	*container.begin() = replacement;
-
-	ASSERT_EQ(values_of(container.get<int>()), (std::vector<int>{ 2 }));
 }
 
 TEST_F(test_heterogeneous_container, assigned_container_takes_values_of_other_types)
@@ -945,48 +844,6 @@ TEST_F(test_heterogeneous_container, assigned_container_takes_values_of_other_ty
 	ASSERT_EQ(target.first<std::string>(), "text"s);
 	ASSERT_EQ(target.first<custom_value>(), custom_value{ 5 });
 }
-
-TEST_F(test_heterogeneous_container, arrow_of_iterator_reaches_item)
-{
-	const container_type container(1);
-
-	ASSERT_TRUE(container.begin()->is_type<int>());
-	ASSERT_EQ(container.begin()->get<int>(), 1);
-}
-
-TEST_F(test_heterogeneous_container, post_increment_of_iterator_returns_previous_position)
-{
-	container_type container(1, 2);
-	auto position = container.begin();
-
-	const auto previous = position++;
-
-	ASSERT_EQ(previous, container.begin());
-	ASSERT_NE(position, container.begin());
-}
-
-TEST_P(test_heterogeneous_container_types_without_values, iteration_visits_stored_values_only)
-{
-	const unsigned filled_types = GetParam();
-	container_type container;
-	container.reserve<int>(1);
-	container.reserve<double>(1);
-	container.reserve<std::string>(1);
-	container.reserve<char>(1);
-
-	if ((filled_types & 1U) != 0)
-		container.emplace(1);
-	if ((filled_types & 2U) != 0)
-		container.emplace(1.5);
-	if ((filled_types & 4U) != 0)
-		container.emplace("text"s);
-	if ((filled_types & 8U) != 0)
-		container.emplace('c');
-
-	ASSERT_EQ(std::distance(container.begin(), container.end()), std::popcount(filled_types));
-}
-
-INSTANTIATE_TEST_SUITE_P(every_choice_of_four_types, test_heterogeneous_container_types_without_values, ::testing::Range(0U, 16U));
 
 TEST_F(test_heterogeneous_container, copy_from_non_const_lvalue)
 {
@@ -1026,12 +883,10 @@ TEST_F(test_heterogeneous_container, mutable_array_is_rejected)
 
 	const bool constructs_from_buffer = std::is_constructible_v<container_type, character_buffer&>;
 	const bool constructs_from_later_buffer = std::is_constructible_v<container_type, int, wide_buffer&>;
-	const bool item_constructs_from_buffer = std::is_constructible_v<container_type::item, character_buffer&>;
 	const bool emplaces_buffer = emplaceable<container_type, number_buffer&>;
 
 	ASSERT_FALSE(constructs_from_buffer);
 	ASSERT_FALSE(constructs_from_later_buffer);
-	ASSERT_FALSE(item_constructs_from_buffer);
 	ASSERT_FALSE(emplaces_buffer);
 }
 

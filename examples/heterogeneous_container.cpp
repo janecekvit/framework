@@ -48,7 +48,7 @@ struct timeout
 	int seconds = 0;
 };
 
-void register_version_1(storage::heterogeneous_container<>& contributions)
+void register_version_1(storage::heterogeneous_container& contributions)
 {
 	contributions.emplace(menu_item{ 1, "Orders" }, menu_item{ 1, "Export to CSV" });
 	contributions.emplace<order_created>(1, [](order& placed)
@@ -58,7 +58,7 @@ void register_version_1(storage::heterogeneous_container<>& contributions)
 		});
 }
 
-void register_version_2(storage::heterogeneous_container<>& contributions)
+void register_version_2(storage::heterogeneous_container& contributions)
 {
 	contributions.emplace(menu_item{ 2, "Export to PDF" });
 	contributions.emplace<order_created>(2, [](order& placed)
@@ -68,9 +68,9 @@ void register_version_2(storage::heterogeneous_container<>& contributions)
 		});
 }
 
-void run_application(const storage::heterogeneous_container<>& contributions)
+void run_application(const storage::heterogeneous_container& contributions)
 {
-	for (const auto& item : contributions.values<menu_item>())
+	for (const auto& item : contributions.get<menu_item>())
 		std::cout << "menu: " << item.title << '\n';
 
 	order placed{ 100 };
@@ -83,7 +83,7 @@ void run_application(const storage::heterogeneous_container<>& contributions)
 
 void collect_contributions_of_versions()
 {
-	storage::heterogeneous_container<> contributions;
+	storage::heterogeneous_container contributions;
 
 	std::cout << "-- version 1\n";
 	register_version_1(contributions);
@@ -103,7 +103,7 @@ void collect_contributions_of_versions()
 	run_application(contributions);
 }
 
-void write_log(const storage::heterogeneous_container<>& context, const std::string& text)
+void write_log(const storage::heterogeneous_container& context, const std::string& text)
 {
 	if (const auto* trace = context.find<trace_id>())
 		std::cout << '[' << trace->value << "] ";
@@ -116,7 +116,7 @@ void write_log(const storage::heterogeneous_container<>& context, const std::str
 void carry_context_of_request()
 {
 	std::cout << "-- context of a request\n";
-	storage::heterogeneous_container<> context;
+	storage::heterogeneous_container context;
 	write_log(context, "request without a context");
 
 	context.set<trace_id>(trace_id{ "7f3a" });
