@@ -29,6 +29,19 @@ Purpose:	header file of static thread pool class
 
 namespace janecekvit::thread
 {
+namespace details
+{
+inline void resume_contained(std::coroutine_handle<> awaiting)
+{
+	try
+	{
+		awaiting.resume();
+	}
+	catch (...)
+	{
+	}
+}
+} // namespace details
 
 /// <summary>
 /// Thrown where a task finds that its std::stop_token was asked to stop, and where a coroutine was dropped from the queue of a thread pool.
@@ -158,26 +171,15 @@ public:
 					return;
 
 				_awaiter->_dropped = true;
-				_resume(_awaiter->_awaiting);
+				details::resume_contained(_awaiter->_awaiting);
 			}
 
 			void operator()()
 			{
-				_resume(std::exchange(_awaiter, nullptr)->_awaiting);
+				details::resume_contained(std::exchange(_awaiter, nullptr)->_awaiting);
 			}
 
 		private:
-			static void _resume(std::coroutine_handle<> awaiting)
-			{
-				try
-				{
-					awaiting.resume();
-				}
-				catch (...)
-				{
-				}
-			}
-
 			schedule_awaiter* _awaiter;
 		};
 

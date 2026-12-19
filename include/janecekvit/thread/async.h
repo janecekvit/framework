@@ -45,6 +45,9 @@ class spawned_task;
 
 namespace details
 {
+template <typename _T>
+class task_promise;
+
 template <typename _Task>
 struct task_result;
 
@@ -66,18 +69,49 @@ using task_result_t = typename task_result<_Task>::type;
 template <typename _Task>
 concept lazy_or_running_task = requires { typename task_result<_Task>::type; };
 
+template <typename _T>
+using value_or_monostate = std::conditional_t<std::is_void_v<_T>, std::monostate, _T>;
+
+template <typename _T>
+struct task_outcome
+{
+	std::optional<value_or_monostate<_T>> value;
+	std::exception_ptr error;
+
+	void rethrow_error() const
+	{
+		if (error)
+			std::rethrow_exception(error);
+	}
+
+	_T take()
+	{
+		rethrow_error();
+		if constexpr (!std::is_void_v<_T>)
+			return std::move(*value);
+	}
+};
+
+template <typename _T>
 class task_promise_base
 {
 	struct final_awaiter : std::suspend_always
 	{
-		template <typename _Promise>
-		std::coroutine_handle<> await_suspend(std::coroutine_handle<_Promise> finished) const noexcept
+		std::coroutine_handle<> await_suspend(std::coroutine_handle<task_promise<_T>> finished) const noexcept
 		{
-			return finished.promise()._continuation;
+			return finished.promise().continuation;
 		}
 	};
 
 public:
+	task_outcome<_T> outcome;
+	std::coroutine_handle<> continuation = std::noop_coroutine();
+
+	[[nodiscard]] task<_T> get_return_object() noexcept
+	{
+		return task<_T>{ static_cast<task_promise<_T>&>(*this) };
+	}
+
 	constexpr std::suspend_always initial_suspend() const noexcept
 	{
 		return {};
@@ -88,68 +122,31 @@ public:
 		return {};
 	}
 
-	void set_continuation(std::coroutine_handle<> continuation) noexcept
+	void unhandled_exception() noexcept
 	{
-		_continuation = continuation;
+		outcome.error = std::current_exception();
 	}
-
-private:
-	std::coroutine_handle<> _continuation = std::noop_coroutine();
 };
 
 template <typename _T>
-class task_promise : public task_promise_base
+class task_promise : public task_promise_base<_T>
 {
 public:
-	[[nodiscard]] task<_T> get_return_object() noexcept;
-
-	void unhandled_exception() noexcept
-	{
-		_result.template emplace<2>(std::current_exception());
-	}
-
 	template <typename _Value = _T>
 		requires std::constructible_from<_T, _Value>
 	void return_value(_Value&& value)
 	{
-		_result.template emplace<1>(std::forward<_Value>(value));
+		this->outcome.value.emplace(std::forward<_Value>(value));
 	}
-
-	[[nodiscard]] _T take_result()
-	{
-		if (auto* error = std::get_if<2>(&_result))
-			std::rethrow_exception(*error);
-
-		return std::move(std::get<1>(_result));
-	}
-
-private:
-	std::variant<std::monostate, _T, std::exception_ptr> _result;
 };
 
 template <>
-class task_promise<void> : public task_promise_base
+class task_promise<void> : public task_promise_base<void>
 {
 public:
-	[[nodiscard]] task<void> get_return_object() noexcept;
-
-	void unhandled_exception() noexcept
-	{
-		_error = std::current_exception();
-	}
-
 	constexpr void return_void() const noexcept
 	{
 	}
-
-	void take_result() const
-	{
-		if (_error)
-			std::rethrow_exception(_error);
-	}
-
-private:
-	std::exception_ptr _error;
 };
 } // namespace details
 
@@ -163,88 +160,55 @@ class [[nodiscard]] task
 	class awaiter : public std::suspend_always
 	{
 	public:
-		constexpr explicit awaiter(std::coroutine_handle<details::task_promise<_T>> coroutine) noexcept
-			: _coroutine(coroutine)
+		constexpr explicit awaiter(details::task_promise<_T>& promise) noexcept
+			: _promise(promise)
 		{
 		}
 
 		std::coroutine_handle<> await_suspend(std::coroutine_handle<> awaiting) const noexcept
 		{
-			_coroutine.promise().set_continuation(awaiting);
-			return _coroutine;
+			_promise.continuation = awaiting;
+			return std::coroutine_handle<details::task_promise<_T>>::from_promise(_promise);
 		}
 
 		_T await_resume() const
 		{
-			return _coroutine.promise().take_result();
+			return _promise.outcome.take();
 		}
 
 	private:
-		std::coroutine_handle<details::task_promise<_T>> _coroutine;
+		details::task_promise<_T>& _promise;
+	};
+
+	struct frame_deleter
+	{
+		void operator()(details::task_promise<_T>* promise) const noexcept
+		{
+			std::coroutine_handle<details::task_promise<_T>>::from_promise(*promise).destroy();
+		}
 	};
 
 public:
 	using promise_type = details::task_promise<_T>;
 
-	task(task&& other) noexcept
-		: _coroutine(std::exchange(other._coroutine, nullptr))
-	{
-	}
-
-	task& operator=(task&& other) noexcept
-	{
-		if (this != std::addressof(other))
-		{
-			_destroy();
-			_coroutine = std::exchange(other._coroutine, nullptr);
-		}
-
-		return *this;
-	}
-
-	task(const task&) = delete;
-	task& operator=(const task&) = delete;
-
-	~task()
-	{
-		_destroy();
-	}
-
 	[[nodiscard]] auto operator co_await() && noexcept
 	{
-		return awaiter{ _coroutine };
+		return awaiter{ *_promise };
 	}
 
 private:
-	friend promise_type;
+	friend details::task_promise_base<_T>;
 
-	explicit task(std::coroutine_handle<promise_type> coroutine) noexcept
-		: _coroutine(coroutine)
+	explicit task(promise_type& promise) noexcept
+		: _promise(std::addressof(promise))
 	{
 	}
 
-	void _destroy() noexcept
-	{
-		if (_coroutine)
-			_coroutine.destroy();
-	}
-
-	std::coroutine_handle<promise_type> _coroutine;
+	std::unique_ptr<promise_type, frame_deleter> _promise;
 };
 
 namespace details
 {
-template <typename _T>
-task<_T> task_promise<_T>::get_return_object() noexcept
-{
-	return task<_T>{ std::coroutine_handle<task_promise<_T>>::from_promise(*this) };
-}
-
-inline task<void> task_promise<void>::get_return_object() noexcept
-{
-	return task<void>{ std::coroutine_handle<task_promise<void>>::from_promise(*this) };
-}
-
 struct detached_coroutine
 {
 	struct promise_type
@@ -301,24 +265,9 @@ detached_coroutine complete_promise(_Task awaited, _Promise result)
 		result.set_exception(std::move(error));
 }
 
-template <typename _T>
-using when_all_value = std::conditional_t<std::is_void_v<_T>, std::monostate, _T>;
-
-template <typename _T>
-struct when_all_slot
-{
-	std::optional<when_all_value<_T>> value;
-	std::exception_ptr error;
-
-	void rethrow_error() const
-	{
-		if (error)
-			std::rethrow_exception(error);
-	}
-};
-
 class when_all_counter : public std::suspend_always
 {
+public:
 	class child_awaiter : public std::suspend_always
 	{
 	public:
@@ -336,7 +285,6 @@ class when_all_counter : public std::suspend_always
 		when_all_counter& _counter;
 	};
 
-public:
 	constexpr explicit when_all_counter(std::size_t children) noexcept
 		: _pending(children + 1)
 	{
@@ -346,11 +294,6 @@ public:
 	{
 		_awaiting = awaiting;
 		return !_release();
-	}
-
-	[[nodiscard]] constexpr child_awaiter child_finished() noexcept
-	{
-		return child_awaiter{ *this };
 	}
 
 	[[nodiscard]] std::coroutine_handle<> finish_child() noexcept
@@ -372,7 +315,7 @@ private:
 };
 
 template <lazy_or_running_task _Task>
-task<> when_all_child(_Task awaited, when_all_slot<task_result_t<_Task>>& slot, when_all_counter& counter)
+task<> when_all_child(_Task awaited, task_outcome<task_result_t<_Task>>& slot, when_all_counter& counter)
 {
 	try
 	{
@@ -391,7 +334,7 @@ task<> when_all_child(_Task awaited, when_all_slot<task_result_t<_Task>>& slot, 
 		slot.error = std::current_exception();
 	}
 
-	co_await counter.child_finished();
+	co_await when_all_counter::child_awaiter{ counter };
 }
 
 inline void start_when_all_child(task<>& child)
@@ -400,10 +343,10 @@ inline void start_when_all_child(task<>& child)
 }
 
 template <lazy_or_running_task _Task>
-task<std::vector<when_all_slot<task_result_t<_Task>>>> when_all_slots(std::vector<_Task> awaited)
+task<std::vector<task_outcome<task_result_t<_Task>>>> when_all_slots(std::vector<_Task> awaited)
 {
 	when_all_counter counter(awaited.size());
-	std::vector<when_all_slot<task_result_t<_Task>>> slots(awaited.size());
+	std::vector<task_outcome<task_result_t<_Task>>> slots(awaited.size());
 	std::vector<task<>> children;
 	children.reserve(awaited.size());
 	for (std::size_t i = 0; i < awaited.size(); ++i)
@@ -420,22 +363,11 @@ task<std::vector<when_all_slot<task_result_t<_Task>>>> when_all_slots(std::vecto
 	co_return slots;
 }
 
-inline void resume_contained(std::coroutine_handle<> awaiting)
-{
-	try
-	{
-		awaiting.resume();
-	}
-	catch (...)
-	{
-	}
-}
-
 template <typename _T>
 struct spawn_state
 {
 	when_all_counter counter{ 1 };
-	when_all_slot<_T> slot;
+	task_outcome<_T> slot;
 };
 
 template <typename _T>
@@ -463,7 +395,7 @@ public:
 private:
 	void _resume_awaiting() const
 	{
-		resume_contained(_state->counter.finish_child());
+		thread::details::resume_contained(_state->counter.finish_child());
 	}
 
 	std::shared_ptr<spawn_state<_T>> _state;
@@ -488,7 +420,7 @@ class async_threads
 			{
 				*own = std::async(std::launch::async, [&threads, own, awaiting]()
 					{
-						resume_contained(awaiting);
+						thread::details::resume_contained(awaiting);
 
 						std::future<void> previous;
 						std::scoped_lock retire_lock(threads._mutex);
@@ -575,9 +507,7 @@ class [[nodiscard]] spawned_task
 
 		_T await_resume() const
 		{
-			_state->slot.rethrow_error();
-			if constexpr (!std::is_void_v<_T>)
-				return std::move(*_state->slot.value);
+			return _state->slot.take();
 		}
 
 	private:
@@ -649,10 +579,10 @@ template <typename _T>
 /// </summary>
 /// <returns>The results in the order of the arguments, std::monostate for a task of void. The first exception in that order is rethrown.</returns>
 template <details::lazy_or_running_task... _Task>
-[[nodiscard]] task<std::tuple<details::when_all_value<details::task_result_t<_Task>>...>> when_all(_Task... awaited)
+[[nodiscard]] task<std::tuple<details::value_or_monostate<details::task_result_t<_Task>>...>> when_all(_Task... awaited)
 {
 	details::when_all_counter counter(sizeof...(_Task));
-	std::tuple<details::when_all_slot<details::task_result_t<_Task>>...> slots;
+	std::tuple<details::task_outcome<details::task_result_t<_Task>>...> slots;
 	auto children = std::apply([&](auto&... slot)
 		{
 			return std::array<task<>, sizeof...(_Task)>{ details::when_all_child(std::move(awaited), slot, counter)... };
@@ -671,7 +601,7 @@ template <details::lazy_or_running_task... _Task>
 
 	co_return std::apply([](auto&... slot)
 		{
-			return std::tuple<details::when_all_value<details::task_result_t<_Task>>...>{ std::move(*slot.value)... };
+			return std::tuple<details::value_or_monostate<details::task_result_t<_Task>>...>{ std::move(*slot.value)... };
 		},
 		slots);
 }
