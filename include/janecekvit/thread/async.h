@@ -426,12 +426,6 @@ task<> when_all_child(_Task awaited, when_all_slot<task_result_t<_Task>>& slot, 
 	co_await counter.child_finished();
 }
 
-template <lazy_or_running_task... _Task, std::size_t... _I>
-[[nodiscard]] std::array<task<>, sizeof...(_Task)> when_all_children(when_all_counter& counter, std::tuple<when_all_slot<task_result_t<_Task>>...>& slots, std::index_sequence<_I...>, _Task&... awaited)
-{
-	return { when_all_child(std::move(awaited), std::get<_I>(slots), counter)... };
-}
-
 inline void start_when_all_child(task<>& child)
 {
 	std::move(child).operator co_await().await_suspend(std::noop_coroutine()).resume();
@@ -524,7 +518,27 @@ class async_threads
 
 		void await_suspend(std::coroutine_handle<> awaiting) const
 		{
-			_threads._start(awaiting);
+			async_threads& threads = _threads;
+			std::scoped_lock lock(threads._mutex);
+			const auto own = threads._running.emplace(threads._running.end());
+			try
+			{
+				*own = std::async(std::launch::async, [&threads, own, awaiting]()
+					{
+						resume_contained(awaiting);
+
+						std::future<void> previous;
+						std::scoped_lock retire_lock(threads._mutex);
+						previous = std::exchange(threads._retired, std::move(*own));
+						threads._running.erase(own);
+						threads._all_retired.notify_all();
+					});
+			}
+			catch (...)
+			{
+				threads._running.erase(own);
+				throw;
+			}
 		}
 
 		constexpr void await_resume() const noexcept
@@ -563,59 +577,18 @@ public:
 	}
 
 private:
-	using running_thread = std::list<std::future<void>>::iterator;
-
-	void _start(std::coroutine_handle<> awaiting)
-	{
-		std::scoped_lock lock(_mutex);
-		const running_thread own = _running.emplace(_running.end());
-		try
-		{
-			*own = std::async(std::launch::async, [this, own, awaiting]()
-				{
-					resume_contained(awaiting);
-					_retire(own);
-				});
-		}
-		catch (...)
-		{
-			_running.erase(own);
-			throw;
-		}
-	}
-
-	void _retire(running_thread own)
-	{
-		std::future<void> previous;
-		{
-			std::scoped_lock lock(_mutex);
-			previous = std::exchange(_retired, std::move(*own));
-			_running.erase(own);
-			_all_retired.notify_all();
-		}
-	}
-
 	std::mutex _mutex;
 	std::condition_variable _all_retired;
 	std::list<std::future<void>> _running;
 	std::future<void> _retired;
 };
 
-template <typename _Scheduler, std::invocable _F>
-task<std::decay_t<std::invoke_result_t<_F>>> call_on(_Scheduler& scheduler, _F function)
+template <typename _Scheduler, typename _F, typename... _Args>
+	requires std::invocable<_F, _Args...>
+task<std::decay_t<std::invoke_result_t<_F, _Args...>>> call_on(_Scheduler& scheduler, _F function, _Args... arguments)
 {
 	co_await scheduler.schedule();
-	co_return std::invoke(std::move(function));
-}
-
-template <typename _F, typename... _Args>
-	requires std::invocable<_F, _Args...>
-[[nodiscard]] auto bind_arguments(_F function, _Args... arguments)
-{
-	return [function = std::move(function), ... arguments = std::move(arguments)]() mutable
-	{
-		return std::invoke(std::move(function), std::move(arguments)...);
-	};
+	co_return std::invoke(std::move(function), std::move(arguments)...);
 }
 } // namespace details
 
@@ -726,7 +699,11 @@ template <details::lazy_or_running_task... _Task>
 {
 	details::when_all_counter counter(sizeof...(_Task));
 	std::tuple<details::when_all_slot<details::task_result_t<_Task>>...> slots;
-	auto children = details::when_all_children(counter, slots, std::index_sequence_for<_Task...>{}, awaited...);
+	auto children = std::apply([&](auto&... slot)
+		{
+			return std::array<task<>, sizeof...(_Task)>{ details::when_all_child(std::move(awaited), slot, counter)... };
+		},
+		slots);
 	for (auto& child : children)
 		details::start_when_all_child(child);
 
@@ -778,19 +755,10 @@ template <typename _F, typename... _Args>
 	requires std::invocable<_F, _Args...>
 [[nodiscard]] spawned_task<std::decay_t<std::invoke_result_t<_F, _Args...>>> run(_F function, _Args... arguments)
 {
-	return spawn(details::call_on(details::async_threads::shared(), details::bind_arguments(std::move(function), std::move(arguments)...)));
+	return spawn(details::call_on(details::async_threads::shared(), std::move(function), std::move(arguments)...));
 }
 
 #if defined(JANECEKVIT_HAS_JTHREAD)
-
-/// <summary>
-/// Throws operation_canceled when the token was asked to stop.
-/// </summary>
-inline void throw_if_stop_requested(const std::stop_token& token)
-{
-	if (token.stop_requested())
-		throw operation_canceled{};
-}
 
 namespace details
 {
@@ -799,7 +767,9 @@ template <std::invocable _F>
 {
 	return [function = std::move(function), token = std::move(token)]() mutable
 	{
-		throw_if_stop_requested(token);
+		if (token.stop_requested())
+			throw operation_canceled{};
+
 		return std::invoke(std::move(function));
 	};
 }
@@ -823,7 +793,7 @@ template <typename _F, typename... _Args>
 	requires std::invocable<_F, _Args...>
 [[nodiscard]] spawned_task<std::decay_t<std::invoke_result_t<_F, _Args...>>> run(sync_thread_pool& pool, _F function, _Args... arguments)
 {
-	return spawn(details::call_on(pool, details::bind_arguments(std::move(function), std::move(arguments)...)));
+	return spawn(details::call_on(pool, std::move(function), std::move(arguments)...));
 }
 
 /// <summary>

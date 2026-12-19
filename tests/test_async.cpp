@@ -305,13 +305,6 @@ async::task<std::thread::id> thread_after_schedule_repeated_on_cancellation(sync
 	co_return std::this_thread::get_id();
 }
 
-async::task<int> value_unless_stopped(manual_event& event, std::stop_token token)
-{
-	co_await event;
-	async::throw_if_stop_requested(token);
-	co_return 1;
-}
-
 #endif
 
 class test_async : public ::testing::Test
@@ -982,27 +975,6 @@ TEST_F(test_async, spawned_tasks_run_at_the_same_time_before_they_are_awaited)
 	auto met = async::start(meet_twice_on_pool_through_spawn(pool, meeting));
 	ASSERT_TRUE(finishes(met));
 	ASSERT_TRUE(met.get());
-}
-
-TEST_F(test_async, throw_if_stop_requested_throws_only_after_stop)
-{
-	std::stop_source source;
-	ASSERT_NO_THROW(async::throw_if_stop_requested(source.get_token()));
-
-	source.request_stop();
-	ASSERT_THROW(async::throw_if_stop_requested(source.get_token()), async::operation_canceled);
-}
-
-TEST_F(test_async, task_stops_at_its_check_after_stop_is_requested)
-{
-	manual_event event;
-	std::stop_source source;
-	auto result = async::start(value_unless_stopped(event, source.get_token()));
-	ASSERT_TRUE(event.is_awaited());
-
-	source.request_stop();
-	event.resume();
-	ASSERT_THROW(static_cast<void>(result.get()), async::operation_canceled);
 }
 
 TEST_F(test_async, run_with_pool_calls_function_while_stop_is_not_requested)

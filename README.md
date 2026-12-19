@@ -354,7 +354,7 @@ How it behaves:
 - **The thread after `co_await`** is the one that finished the awaited work, or the same one when the work had finished before. To move a coroutine for certain, write `co_await pool.schedule()`.
 - **`run` without a pool** calls `std::async` every time. That starts a new thread, which costs more than a pool; MSVC takes a thread of the Windows thread pool instead. The program waits for these threads when it ends; where they have to finish sooner, use a pool, whose destructor waits for them.
 
-**Cancellation** works as in C#, with `std::stop_source` for `CancellationTokenSource` and `std::stop_token` for `CancellationToken`. `async::throw_if_stop_requested(token)` throws `async::operation_canceled`. `run(function, token)` and `run(pool, function, token)` do not call the function when the stop was requested before its thread got to it; a function that takes the token itself gets it and is always called. `pool.clear()` drops the functions and coroutines that still wait in the queue. Where the function was not called, the `co_await` throws `operation_canceled`.
+**Cancellation** works as in C#, with `std::stop_source` for `CancellationTokenSource` and `std::stop_token` for `CancellationToken`. A task asks `token.stop_requested()` and ends by throwing `async::operation_canceled`. `run(function, token)` and `run(pool, function, token)` do not call the function when the stop was requested before its thread got to it; a function that takes the token itself gets it and is always called. `pool.clear()` drops the functions and coroutines that still wait in the queue. Where the function was not called, the `co_await` throws `operation_canceled`.
 
 Rules that the compiler does not check:
 

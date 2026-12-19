@@ -248,7 +248,9 @@ async::task<int> count_batches(sync_thread_pool& pool, std::stop_token token)
 	int batches = 0;
 	while (batches < 3)
 	{
-		async::throw_if_stop_requested(token);
+		if (token.stop_requested())
+			throw async::operation_canceled{};
+
 		const int counted = co_await async::run(pool, []
 			{
 				return 1;
