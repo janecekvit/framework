@@ -133,7 +133,7 @@ public:
 	/// Result of schedule(): co_await on it continues the awaiting coroutine on a thread of the pool.
 	/// When clear() drops the coroutine from the queue, co_await throws operation_canceled on the thread that called clear().
 	/// </summary>
-	class schedule_awaiter
+	class schedule_awaiter : public std::suspend_always
 	{
 		class resumption
 		{
@@ -185,11 +185,6 @@ public:
 		constexpr explicit schedule_awaiter(sync_thread_pool& pool) noexcept
 			: _pool(pool)
 		{
-		}
-
-		constexpr bool await_ready() const noexcept
-		{
-			return false;
 		}
 
 		void await_suspend(std::coroutine_handle<> awaiting)

@@ -71,18 +71,13 @@ void catch_an_exception_of_an_awaited_task()
 
 class network
 {
-	class response
+	class response : public std::suspend_always
 	{
 	public:
 		response(network& source, std::string address)
 			: _source(source)
 			, _address(std::move(address))
 		{
-		}
-
-		bool await_ready() const noexcept
-		{
-			return false;
 		}
 
 		void await_suspend(std::coroutine_handle<> awaiting)
