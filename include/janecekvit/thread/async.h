@@ -696,6 +696,7 @@ details::task_result_t<_Task> sync_wait(_Task awaited)
 
 /// <summary>
 /// Starts the task on the calling thread, which runs it up to its first suspension, and hands it back to be awaited later.
+/// For a task that waits without holding a thread, such as for a network; a function that computes or blocks belongs in run().
 /// </summary>
 /// <returns>The running task; a coroutine that awaits it before it has finished continues on the thread where it finishes.</returns>
 template <typename _T>
