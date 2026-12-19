@@ -667,6 +667,29 @@ TEST_F(test_heterogeneous_container, emplace_of_chosen_type_passes_every_argumen
 	ASSERT_EQ(container.first<versioned_callback>().version, 2);
 }
 
+TEST_F(test_heterogeneous_container, emplace_of_chosen_type_passes_value_of_that_type_to_its_constructor)
+{
+	container_type container;
+
+	container.emplace<std::string>("text"s, 2);
+
+	ASSERT_EQ(values_of(container.get<std::string>()), (std::vector<std::string>{ "xt" }));
+	ASSERT_EQ(container.size(), size_t{ 1 });
+}
+
+TEST_F(test_heterogeneous_container, emplace_of_chosen_tuple_keeps_it_whole)
+{
+	using pair_of_numbers = std::tuple<int, int>;
+	container_type container;
+
+	container.emplace<pair_of_numbers>(1, 2);
+	container.emplace<pair_of_numbers>(pair_of_numbers(3, 4));
+
+	ASSERT_EQ(container.get<pair_of_numbers>(0), pair_of_numbers(1, 2));
+	ASSERT_EQ(container.get<pair_of_numbers>(1), pair_of_numbers(3, 4));
+	ASSERT_EQ(container.size(), size_t{ 2 });
+}
+
 TEST_F(test_heterogeneous_container, emplace_of_chosen_type_copies_lvalue_of_that_type)
 {
 	const std::string text = "text";

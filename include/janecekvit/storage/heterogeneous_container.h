@@ -88,10 +88,10 @@ public:
 	/// Stores one value of the type _T constructed from all the arguments.
 	/// </summary>
 	template <class _T, class _First, class... _Rest>
-		requires(std::is_same_v<_T, std::decay_t<_T>> && !std::is_same_v<_T, _First> && std::constructible_from<_T, _First, _Rest...>)
+		requires(std::is_same_v<_T, std::decay_t<_T>> && std::constructible_from<_T, _First, _Rest...>)
 	void emplace(_First&& first, _Rest&&... rest)
 	{
-		_insert(_T(std::forward<_First>(first), std::forward<_Rest>(rest)...));
+		_store(_T(std::forward<_First>(first), std::forward<_Rest>(rest)...));
 	}
 
 	/// <summary>
