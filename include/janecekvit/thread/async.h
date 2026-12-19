@@ -46,8 +46,129 @@ class spawned_task;
 namespace details
 {
 template <typename _T>
+class task_promise_base;
+
+template <typename _T>
 class task_promise;
 
+template <typename _T>
+struct spawn_state;
+} // namespace details
+
+using thread::operation_canceled;
+
+/// <summary>
+/// Coroutine that hands its result over with co_return. It starts to run when it is awaited with co_await or passed to sync_wait, start, spawn or when_all.
+/// Move-only and awaited once; the awaiting coroutine continues on the thread where the task finished.
+/// </summary>
+template <typename _T>
+class [[nodiscard]] task
+{
+	class awaiter : public std::suspend_always
+	{
+	public:
+		constexpr explicit awaiter(details::task_promise<_T>& promise) noexcept
+			: _promise(promise)
+		{
+		}
+
+		std::coroutine_handle<> await_suspend(std::coroutine_handle<> awaiting) const noexcept
+		{
+			_promise.continuation = awaiting;
+			return std::coroutine_handle<details::task_promise<_T>>::from_promise(_promise);
+		}
+
+		_T await_resume() const
+		{
+			return _promise.outcome.take();
+		}
+
+	private:
+		details::task_promise<_T>& _promise;
+	};
+
+	struct frame_deleter
+	{
+		void operator()(details::task_promise<_T>* promise) const noexcept
+		{
+			std::coroutine_handle<details::task_promise<_T>>::from_promise(*promise).destroy();
+		}
+	};
+
+public:
+	using promise_type = details::task_promise<_T>;
+
+	[[nodiscard]] auto operator co_await() && noexcept
+	{
+		return awaiter{ *_promise };
+	}
+
+private:
+	friend details::task_promise_base<_T>;
+
+	explicit task(promise_type& promise) noexcept
+		: _promise(std::addressof(promise))
+	{
+	}
+
+	std::unique_ptr<promise_type, frame_deleter> _promise;
+};
+
+/// <summary>
+/// Result of spawn() and run(): a task that is already running. co_await gives its result once it has finished and rethrows an exception that left it.
+/// Move-only and awaited once; when it is discarded, the task keeps running on its own and its exception is lost.
+/// </summary>
+template <typename _T>
+class [[nodiscard]] spawned_task
+{
+	class awaiter : public std::suspend_always
+	{
+	public:
+		explicit awaiter(std::shared_ptr<details::spawn_state<_T>> state) noexcept
+			: _state(std::move(state))
+		{
+		}
+
+		bool await_suspend(std::coroutine_handle<> awaiting) const noexcept
+		{
+			return _state->counter.await_suspend(awaiting);
+		}
+
+		_T await_resume() const
+		{
+			return _state->slot.take();
+		}
+
+	private:
+		std::shared_ptr<details::spawn_state<_T>> _state;
+	};
+
+public:
+	spawned_task(spawned_task&&) noexcept = default;
+	spawned_task& operator=(spawned_task&&) noexcept = default;
+	spawned_task(const spawned_task&) = delete;
+	spawned_task& operator=(const spawned_task&) = delete;
+	~spawned_task() = default;
+
+	[[nodiscard]] auto operator co_await() && noexcept
+	{
+		return awaiter{ std::move(_state) };
+	}
+
+private:
+	template <typename _Result>
+	friend spawned_task<_Result> spawn(task<_Result> awaited);
+
+	explicit spawned_task(std::shared_ptr<details::spawn_state<_T>> state) noexcept
+		: _state(std::move(state))
+	{
+	}
+
+	std::shared_ptr<details::spawn_state<_T>> _state;
+};
+
+namespace details
+{
 template <typename _Task>
 struct task_result;
 
@@ -148,67 +269,7 @@ public:
 	{
 	}
 };
-} // namespace details
 
-/// <summary>
-/// Coroutine that hands its result over with co_return. It starts to run when it is awaited with co_await or passed to sync_wait, start, spawn or when_all.
-/// Move-only and awaited once; the awaiting coroutine continues on the thread where the task finished.
-/// </summary>
-template <typename _T>
-class [[nodiscard]] task
-{
-	class awaiter : public std::suspend_always
-	{
-	public:
-		constexpr explicit awaiter(details::task_promise<_T>& promise) noexcept
-			: _promise(promise)
-		{
-		}
-
-		std::coroutine_handle<> await_suspend(std::coroutine_handle<> awaiting) const noexcept
-		{
-			_promise.continuation = awaiting;
-			return std::coroutine_handle<details::task_promise<_T>>::from_promise(_promise);
-		}
-
-		_T await_resume() const
-		{
-			return _promise.outcome.take();
-		}
-
-	private:
-		details::task_promise<_T>& _promise;
-	};
-
-	struct frame_deleter
-	{
-		void operator()(details::task_promise<_T>* promise) const noexcept
-		{
-			std::coroutine_handle<details::task_promise<_T>>::from_promise(*promise).destroy();
-		}
-	};
-
-public:
-	using promise_type = details::task_promise<_T>;
-
-	[[nodiscard]] auto operator co_await() && noexcept
-	{
-		return awaiter{ *_promise };
-	}
-
-private:
-	friend details::task_promise_base<_T>;
-
-	explicit task(promise_type& promise) noexcept
-		: _promise(std::addressof(promise))
-	{
-	}
-
-	std::unique_ptr<promise_type, frame_deleter> _promise;
-};
-
-namespace details
-{
 struct detached_coroutine
 {
 	struct promise_type
@@ -481,62 +542,23 @@ task<std::decay_t<std::invoke_result_t<_F, _Args...>>> call_on(_Scheduler& sched
 	co_await scheduler.schedule();
 	co_return std::invoke(std::move(function), std::move(arguments)...);
 }
-} // namespace details
 
-using thread::operation_canceled;
+#if defined(JANECEKVIT_HAS_JTHREAD)
 
-/// <summary>
-/// Result of spawn() and run(): a task that is already running. co_await gives its result once it has finished and rethrows an exception that left it.
-/// Move-only and awaited once; when it is discarded, the task keeps running on its own and its exception is lost.
-/// </summary>
-template <typename _T>
-class [[nodiscard]] spawned_task
+template <std::invocable _F>
+[[nodiscard]] auto call_unless_stopped(_F function, std::stop_token token)
 {
-	class awaiter : public std::suspend_always
+	return [function = std::move(function), token = std::move(token)]() mutable
 	{
-	public:
-		explicit awaiter(std::shared_ptr<details::spawn_state<_T>> state) noexcept
-			: _state(std::move(state))
-		{
-		}
+		if (token.stop_requested())
+			throw operation_canceled{};
 
-		bool await_suspend(std::coroutine_handle<> awaiting) const noexcept
-		{
-			return _state->counter.await_suspend(awaiting);
-		}
-
-		_T await_resume() const
-		{
-			return _state->slot.take();
-		}
-
-	private:
-		std::shared_ptr<details::spawn_state<_T>> _state;
+		return std::invoke(std::move(function));
 	};
+}
 
-public:
-	spawned_task(spawned_task&&) noexcept = default;
-	spawned_task& operator=(spawned_task&&) noexcept = default;
-	spawned_task(const spawned_task&) = delete;
-	spawned_task& operator=(const spawned_task&) = delete;
-	~spawned_task() = default;
-
-	[[nodiscard]] auto operator co_await() && noexcept
-	{
-		return awaiter{ std::move(_state) };
-	}
-
-private:
-	template <typename _Result>
-	friend spawned_task<_Result> spawn(task<_Result> awaited);
-
-	explicit spawned_task(std::shared_ptr<details::spawn_state<_T>> state) noexcept
-		: _state(std::move(state))
-	{
-	}
-
-	std::shared_ptr<details::spawn_state<_T>> _state;
-};
+#endif
+} // namespace details
 
 /// <summary>
 /// Starts the task on the calling thread, which runs it up to its first suspension.
@@ -643,21 +665,6 @@ template <typename _F, typename... _Args>
 }
 
 #if defined(JANECEKVIT_HAS_JTHREAD)
-
-namespace details
-{
-template <std::invocable _F>
-[[nodiscard]] auto call_unless_stopped(_F function, std::stop_token token)
-{
-	return [function = std::move(function), token = std::move(token)]() mutable
-	{
-		if (token.stop_requested())
-			throw operation_canceled{};
-
-		return std::invoke(std::move(function));
-	};
-}
-} // namespace details
 
 /// <summary>
 /// Starts to call function at once on a thread started through std::async.
