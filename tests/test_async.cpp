@@ -3,6 +3,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <coroutine>
+#include <functional>
 #include <future>
 #include <gtest/gtest.h>
 #include <memory>
@@ -193,6 +194,11 @@ async::task<> set_flag_on_thread(async::details::async_threads& threads, bool& f
 {
 	co_await threads.schedule();
 	flag = true;
+}
+
+int subtract(int minuend, int subtrahend)
+{
+	return minuend - subtrahend;
 }
 
 class scheduler_without_threads
@@ -652,6 +658,40 @@ TEST_F(test_async, run_stores_exception_of_function)
 	ASSERT_THROW(static_cast<void>(result.get()), std::runtime_error);
 }
 
+TEST_F(test_async, run_passes_arguments_to_function_in_order)
+{
+	auto result = async::start(async::run(subtract, 5, 2));
+	ASSERT_TRUE(finishes(result));
+	ASSERT_EQ(result.get(), 3);
+}
+
+TEST_F(test_async, run_passes_move_only_argument)
+{
+	auto result = async::start(async::run(
+		[](std::unique_ptr<int> value)
+		{
+			return *value;
+		},
+		std::make_unique<int>(5)));
+	ASSERT_TRUE(finishes(result));
+	ASSERT_EQ(result.get(), 5);
+}
+
+TEST_F(test_async, run_passes_argument_wrapped_in_ref_by_reference)
+{
+	int value = 1;
+	auto finished = async::start(async::run(
+		[](int& changed)
+		{
+			changed = 2;
+		},
+		std::ref(value)));
+	ASSERT_TRUE(finishes(finished));
+
+	finished.get();
+	ASSERT_EQ(value, 2);
+}
+
 TEST_F(test_async, run_starts_function_before_it_is_awaited)
 {
 	std::promise<void> called;
@@ -781,6 +821,29 @@ TEST_F(test_async, run_with_pool_calls_function_on_pool_thread)
 		}));
 	ASSERT_TRUE(finishes(called_on));
 	ASSERT_EQ(called_on.get(), pool_thread.get());
+}
+
+TEST_F(test_async, run_with_pool_passes_copy_of_argument_made_before_it_returns)
+{
+	std::string text = "original";
+	std::promise<void> release;
+	sync_thread_pool pool(1);
+	pool.add_task([released = release.get_future().share()]()
+		{
+			released.wait();
+		});
+
+	auto result = async::start(async::run(
+		pool, [](const std::string& value)
+		{
+			return value;
+		},
+		text));
+	text = "changed";
+	release.set_value();
+
+	ASSERT_TRUE(finishes(result));
+	ASSERT_EQ(result.get(), "original");
 }
 
 TEST_F(test_async, run_with_pool_runs_function_without_result)
@@ -1011,6 +1074,20 @@ TEST_F(test_async, run_skips_function_when_stop_was_requested_before_the_call)
 	ASSERT_TRUE(finishes(result));
 	ASSERT_THROW(result.get(), async::operation_canceled);
 	ASSERT_FALSE(called);
+}
+
+TEST_F(test_async, run_passes_token_to_function_that_takes_it)
+{
+	std::stop_source source;
+	source.request_stop();
+	auto stopped = async::start(async::run(
+		[](const std::stop_token& token)
+		{
+			return token.stop_requested();
+		},
+		source.get_token()));
+	ASSERT_TRUE(finishes(stopped));
+	ASSERT_TRUE(stopped.get());
 }
 
 TEST_F(test_async, coroutine_dropped_from_queue_by_clear_gets_operation_canceled)

@@ -162,8 +162,15 @@ async::task<int> compute_beside_a_running_function()
 	co_return computed + from_function;
 }
 
+int multiply(int first, int second)
+{
+	return first * second;
+}
+
 void compute_on_another_thread_with_run()
 {
+	std::cout << "run: a function called with the arguments that follow it: " << async::sync_wait(async::run(multiply, 6, 7)) << '\n';
+
 	const int total = async::sync_wait(compute_beside_a_running_function());
 	std::cout << "run: co_await gave the result of the function: " << total << '\n';
 }

@@ -322,9 +322,9 @@ Example: [`examples/wait_for_multiple_signals.cpp`](examples/wait_for_multiple_s
 ```cpp
 async::task<std::string> build_page(network& source, sync_thread_pool& pool)
 {
-	auto news = async::spawn(download(source, "/news"));         // waits for the network
-	auto chart = async::run(pool, [] { return draw_chart(); });  // computes on a thread of the pool
-	const std::string menu = draw_menu();                        // meanwhile, here
+	auto news = async::spawn(download(source, "/news"));      // waits for the network
+	auto chart = async::run(pool, draw_chart, 800, 600);      // computes on a thread of the pool
+	const std::string menu = draw_menu();                     // meanwhile, here
 
 	co_return menu + co_await std::move(news) + co_await std::move(chart);
 }
@@ -336,8 +336,8 @@ What to call depends on what the work does:
 | --- | --- | --- | --- |
 | a task whose result is needed now | `co_await f()` | here | `await F()` |
 | a task that **waits**, for a network or a timer | `async::spawn(f())` | here, up to its first wait | `var t = F();` |
-| a function that **computes or blocks** | `async::run(function)` | on another thread | `Task.Run(function)` |
-| **many** such functions, or a limit on threads | `async::run(pool, function)` | on a thread of the pool | `Task.Run(function)` |
+| a function that **computes or blocks** | `async::run(compute, 1)` | on another thread | `Task.Run(() => Compute(1))` |
+| **many** such functions, or a limit on threads | `async::run(pool, compute, 1)` | on a thread of the pool | `Task.Run(() => Compute(1))` |
 | several tasks together | `co_await async::when_all(f(), g())` | as each of them | `await Task.WhenAll(F(), G())` |
 | a task, from code that is not a coroutine | `async::sync_wait(f())` | here, and blocks the thread | `F().GetAwaiter().GetResult()` |
 | the same, with the result later in a `std::future` | `async::start(f())` | here, up to its first wait | `var t = F();` |
@@ -347,13 +347,14 @@ What to call depends on what the work does:
 How it behaves:
 
 - **A `task` is lazy**: Calling the function runs nothing; the task starts when it is awaited or passed to `spawn`, `start` or `sync_wait`. `when_all` gives a lazy task as well; to start it now, write `async::spawn(async::when_all(...))`. `task` and `spawned_task` are move-only and awaited once.
+- **`run` takes the function and its arguments**, or a lambda. In `run(compute(1))` the calling thread would compute first and pass only the result. The arguments are copied before `run` returns; `std::ref(value)` passes a reference.
 - **Exceptions** are rethrown at the `co_await`, including the `std::system_error` of a thread that `run` could not start.
 - **A discarded `spawned_task` or `std::future`** leaves the work running and loses its exception.
 - **`when_all`** takes `task` and `spawned_task`, as arguments or in a `std::vector`, and gives the results in that order, `std::monostate` for a `task<>` among the arguments. The first exception in that order is rethrown once everything has finished.
 - **The thread after `co_await`** is the one that finished the awaited work, or the same one when the work had finished before. To move a coroutine for certain, write `co_await pool.schedule()`.
 - **`run` without a pool** calls `std::async` every time. That starts a new thread, which costs more than a pool; MSVC takes a thread of the Windows thread pool instead. The program waits for these threads when it ends; where they have to finish sooner, use a pool, whose destructor waits for them.
 
-**Cancellation** works as in C#, with `std::stop_source` for `CancellationTokenSource` and `std::stop_token` for `CancellationToken`. `async::throw_if_stop_requested(token)` throws `async::operation_canceled`. `run(function, token)` and `run(pool, function, token)` do not call the function when the stop was requested before its thread got to it, and `pool.clear()` drops the functions and coroutines that still wait in the queue; the `co_await` throws `operation_canceled` in both cases.
+**Cancellation** works as in C#, with `std::stop_source` for `CancellationTokenSource` and `std::stop_token` for `CancellationToken`. `async::throw_if_stop_requested(token)` throws `async::operation_canceled`. `run(function, token)` and `run(pool, function, token)` do not call the function when the stop was requested before its thread got to it; a function that takes the token itself gets it and is always called. `pool.clear()` drops the functions and coroutines that still wait in the queue. Where the function was not called, the `co_await` throws `operation_canceled`.
 
 Rules that the compiler does not check:
 

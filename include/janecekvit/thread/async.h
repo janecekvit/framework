@@ -607,6 +607,16 @@ task<std::decay_t<std::invoke_result_t<_F>>> call_on(_Scheduler& scheduler, _F f
 	co_await scheduler.schedule();
 	co_return std::invoke(std::move(function));
 }
+
+template <typename _F, typename... _Args>
+	requires std::invocable<_F, _Args...>
+[[nodiscard]] auto bind_arguments(_F function, _Args... arguments)
+{
+	return [function = std::move(function), ... arguments = std::move(arguments)]() mutable
+	{
+		return std::invoke(std::move(function), std::move(arguments)...);
+	};
+}
 } // namespace details
 
 using thread::operation_canceled;
@@ -760,14 +770,15 @@ template <details::lazy_or_running_task _Task>
 }
 
 /// <summary>
-/// Starts to call function at once on a thread started through std::async, for code without a thread pool, the way Task.Run does in C#.
+/// Starts to call function with copies of the arguments at once on a thread started through std::async, the way Task.Run does in C#.
 /// The program waits at its end for every thread started this way.
 /// </summary>
 /// <returns>The running call; its co_await also rethrows std::system_error when no thread could be started.</returns>
-template <std::invocable _F>
-[[nodiscard]] spawned_task<std::decay_t<std::invoke_result_t<_F>>> run(_F function)
+template <typename _F, typename... _Args>
+	requires std::invocable<_F, _Args...>
+[[nodiscard]] spawned_task<std::decay_t<std::invoke_result_t<_F, _Args...>>> run(_F function, _Args... arguments)
 {
-	return spawn(details::call_on(details::async_threads::shared(), std::move(function)));
+	return spawn(details::call_on(details::async_threads::shared(), details::bind_arguments(std::move(function), std::move(arguments)...)));
 }
 
 #if defined(JANECEKVIT_HAS_JTHREAD)
@@ -805,13 +816,24 @@ template <std::invocable _F>
 }
 
 /// <summary>
+/// Queues function with copies of the arguments at once for a thread of the pool.
+/// </summary>
+/// <returns>The queued or running call; its co_await throws operation_canceled when clear() dropped it from the queue.</returns>
+template <typename _F, typename... _Args>
+	requires std::invocable<_F, _Args...>
+[[nodiscard]] spawned_task<std::decay_t<std::invoke_result_t<_F, _Args...>>> run(sync_thread_pool& pool, _F function, _Args... arguments)
+{
+	return spawn(details::call_on(pool, details::bind_arguments(std::move(function), std::move(arguments)...)));
+}
+
+/// <summary>
 /// Queues function at once for a thread of the pool.
 /// </summary>
 /// <returns>The queued or running call; its co_await throws operation_canceled when the token was asked to stop before the call or clear() dropped it from the queue.</returns>
 template <std::invocable _F>
-[[nodiscard]] spawned_task<std::decay_t<std::invoke_result_t<_F>>> run(sync_thread_pool& pool, _F function, std::stop_token token = {})
+[[nodiscard]] spawned_task<std::decay_t<std::invoke_result_t<_F>>> run(sync_thread_pool& pool, _F function, std::stop_token token)
 {
-	return spawn(details::call_on(pool, details::call_unless_stopped(std::move(function), std::move(token))));
+	return run(pool, details::call_unless_stopped(std::move(function), std::move(token)));
 }
 
 #endif
