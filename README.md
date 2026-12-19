@@ -226,12 +226,28 @@ Example: [`examples/property.cpp`](examples/property.cpp)
 
 #### Heterogeneous Container
 
-`janecekvit/storage/heterogeneous_container.h` stores copy-constructible objects of different types in one container and gives them back by type.
+`janecekvit/storage/heterogeneous_container.h` collects callbacks and plain values that versions and modules of an application register, and the application calls or reads them by type. A new version adds its own and the call site stays the same.
 
-- **Known types** are stored in a `std::variant`, all others in a `std::any`. Add your own to the known ones for speed: `storage::heterogeneous_container<my_custom_type>`.
+```cpp
+struct order_created : std::function<void(order&)>
+{
+	using function::function;
+};
+
+storage::heterogeneous_container<> hooks;
+hooks.emplace<order_created>([](order& placed) { placed.total += 10; });
+hooks.call_all<order_created>(placed);
+```
+
+- **The key is the exact type.** `emplace(lambda)` stores the lambda under its own type, and `call_all<std::function<void(order&)>>()` does not find it. Name an event with a type derived from `std::function` and store into it with `emplace<order_created>(...)`, which constructs one value from all its arguments. Two events with the same signature stay apart.
+- **Calls** run in order of insertion. A callback must not add to the container or remove from it.
+- **Missing types**: An operation over all values, `get<T>()`, `visit<T>()` or `call_all<T>()`, finds nothing when no `T` is stored. It does so for a mistaken type as well; `contains<T>()` tells. `first<T>()`, `get<T>(position)`, `call_first<T>()` and `call<T>(position)` need a value and throw `bad_access`.
+- **Removal**: `erase_if<T>(predicate)` removes single values and returns their number, `clear<T>()` removes all of a type. An event type can carry a version or a module id to select by.
+- **Threads**: The container is not synchronized; share it as `synchronization::concurrent::resource_owner<storage::heterogeneous_container<>>`. Callbacks called through a holder run under its lock and must not ask the owner for another one.
+- **Modules loaded at run time**: Before a module is unloaded, remove everything it stored, plain values too, from the container and from its copies: the code, the destructors and the type information live in the module. Tried with a DLL (MSVC) and with `dlopen` (GCC 14), both sides built by the same compiler with the same runtime and version of this library. Mixing the release and the debug runtime of MSVC crashes.
+- **Values** have to be copyable. Known types are stored in a `std::variant`, all others in a `std::any`. Add your own to the known ones for speed: `storage::heterogeneous_container<my_custom_type>`.
 - **Iteration**: The container is a forward range of its `item`s; `item::is_type<T>()` and `item::get<T>()` read one.
 - **Construction**: Several values convert implicitly (`heterogeneous_container<> values = { 1, 2.5 };`), a single one does not: write `heterogeneous_container<>(5)`.
-- **Missing types**: `size<T>()`, `empty<T>()`, `contains<T>()` and `clear<T>()` accept a type that was never stored; `get<T>()`, `first<T>()`, `visit<T>()` and the `call` functions throw `bad_access`.
 - **Arrays and pointers**: A string literal is stored as `const char*`, a pointer as it is; what they point to is not copied. A writable array, such as a local `char buffer[16]`, does not compile: pass a `std::string`, or the pointer explicitly.
 
 Example: [`examples/heterogeneous_container.cpp`](examples/heterogeneous_container.cpp)

@@ -5,12 +5,14 @@
 #include "janecekvit/synchronization/concurrent.h"
 
 #include <any>
+#include <concepts>
 #include <cstddef>
 #include <functional>
 #include <iterator>
 #include <list>
 #include <memory>
 #include <source_location>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -75,6 +77,8 @@ public:
 public:
 	class item
 	{
+		friend class heterogeneous_container;
+
 	public:
 		item(const item&) = default;
 
@@ -241,13 +245,48 @@ public:
 		_insert(std::forward<_Args>(args)...);
 	}
 
+	/// <summary>
+	/// Stores one value of the type _T constructed from all the arguments.
+	/// </summary>
+	template <class _T, class _First, class... _Rest>
+		requires(std::is_same_v<_T, std::decay_t<_T>> && !std::is_same_v<_T, _First> && std::constructible_from<_T, _First, _Rest...>)
+	constexpr void emplace(_First&& first, _Rest&&... rest)
+	{
+		_insert(_T(std::forward<_First>(first), std::forward<_Rest>(rest)...));
+	}
+
+	/// <summary>
+	/// Removes the values of the type _T that match the predicate and returns their number.
+	/// </summary>
+	template <class _T, class _Predicate>
+		requires std::predicate<_Predicate&, const _T&>
+	constexpr size_t erase_if(_Predicate&& predicate)
+	{
+		const auto storage = _values.find(_type_key<_T>());
+		if (storage == _values.end())
+			return 0;
+
+		const size_t removed = std::erase_if(storage->second, [&predicate](const item& element)
+			{
+				return std::invoke(predicate, _get_item<_T>(element));
+			});
+
+		auto remaining = _values.extract(storage);
+		if (!remaining.mapped().empty())
+		{
+			remaining.key() = remaining.mapped().front()._key;
+			_values.insert(std::move(remaining));
+		}
+		return removed;
+	}
+
 	template <class _T = void>
 	constexpr void clear()
 	{
 		if constexpr (std::is_same_v<_T, void>)
 			_values.clear();
-		else if (auto storage = _values.find(_type_key<_T>()); storage != _values.end())
-			storage->second.clear();
+		else
+			_values.erase(_type_key<_T>());
 	}
 
 	template <class _T>
@@ -354,7 +393,7 @@ public:
 	constexpr decltype(auto) call_all(_Args&&... args) const
 	{
 		using result_type = std::invoke_result_t<_Func, _Args...>;
-		const auto& functions = _get_storage_by_find<_Func>();
+		const auto functions = _get_storage_by_find<_Func>();
 		size_t invoked = 0;
 		auto invoke = [&](const item& element) -> result_type
 		{
@@ -432,9 +471,13 @@ private:
 				for (auto&& element : value)
 					_insert(std::forward<decltype(element)>(element));
 			}
-			else
+			else if constexpr (std::is_copy_constructible_v<argument_type>)
 			{
 				_values[_type_key<argument_type>()].emplace_back(std::forward<decltype(value)>(value));
+			}
+			else
+			{
+				static_assert(constraints::always_false_v<argument_type>, "heterogeneous_container stores only values that can be copied");
 			}
 		};
 
@@ -464,7 +507,10 @@ private:
 	template <class _T>
 	[[nodiscard]] constexpr decltype(auto) _get(size_t position) const
 	{
-		const auto& storage = _get_storage_by_find<_T>();
+		const auto storage = _get_storage_by_find<_T>();
+		if (storage.empty())
+			throw bad_access(typeid(_T), "Cannot find type in container.");
+
 		if (storage.size() <= position)
 			throw bad_access(typeid(_T), "Cannot retrieve value on position " + std::to_string(position));
 
@@ -511,18 +557,12 @@ private:
 	}
 
 	template <typename _T>
-	constexpr const std::vector<item>& _get_storage_by_find() const
+	constexpr std::span<const item> _get_storage_by_find() const
 	{
 		auto storage = _values.find(_type_key<_T>());
 		if (storage == _values.end())
-			throw bad_access(typeid(_T), "Cannot find type in container.");
+			return {};
 		return storage->second;
-	}
-
-	template <typename _T>
-	constexpr std::vector<item>& _get_storage_by_find()
-	{
-		return const_cast<std::vector<item>&>(std::as_const(*this).template _get_storage_by_find<_T>());
 	}
 
 	template <typename _T>

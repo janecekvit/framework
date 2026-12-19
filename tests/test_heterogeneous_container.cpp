@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <functional>
 #include <gtest/gtest.h>
@@ -67,6 +68,28 @@ struct copy_counter
 
 using consume = std::function<void(copy_counter)>;
 
+struct order_created : std::function<void(std::string&)>
+{
+	using function::function;
+};
+
+struct order_cancelled : std::function<void(std::string&)>
+{
+	using function::function;
+};
+
+struct versioned_callback : std::function<void(std::string&)>
+{
+	template <std::invocable<std::string&> _Callback>
+	versioned_callback(_Callback callback, int callback_version = 0)
+		: function(std::move(callback))
+		, version(callback_version)
+	{
+	}
+
+	int version = 0;
+};
+
 void consume_nothing(copy_counter)
 {
 }
@@ -115,6 +138,10 @@ class test_heterogeneous_container : public ::testing::Test
 };
 
 class test_heterogeneous_container_types_without_values : public ::testing::TestWithParam<unsigned>
+{
+};
+
+class test_heterogeneous_container_erase_if : public ::testing::TestWithParam<std::pair<int, std::vector<int>>>
 {
 };
 
@@ -284,11 +311,11 @@ TEST_F(test_heterogeneous_container, get_lists_values_of_type_in_order)
 	ASSERT_EQ(values_of(container.get<custom_value>()), (std::vector<custom_value>{ { 5 }, { 10 } }));
 }
 
-TEST_F(test_heterogeneous_container, get_of_missing_type_throws_bad_access)
+TEST_F(test_heterogeneous_container, get_of_missing_type_gives_empty_list)
 {
 	const auto container = make_container();
 
-	ASSERT_THROW(std::ignore = container.get<float>(), bad_access);
+	ASSERT_EQ(values_of(container.get<float>()), std::vector<float>{});
 }
 
 TEST_F(test_heterogeneous_container, references_listed_by_get_write_to_stored_values)
@@ -417,14 +444,17 @@ TEST_F(test_heterogeneous_container, visit_of_const_container_reads_values_in_or
 	ASSERT_EQ(visited, (std::vector<int>{ 25, 331 }));
 }
 
-TEST_F(test_heterogeneous_container, visit_of_missing_type_throws_bad_access)
+TEST_F(test_heterogeneous_container, visit_of_missing_type_visits_nothing)
 {
 	const auto container = make_container();
-	const auto ignore_value = [](const float&)
-	{
-	};
+	std::vector<float> visited;
 
-	ASSERT_THROW(container.visit<float>(ignore_value), bad_access);
+	container.visit<float>([&visited](const float& value)
+		{
+			visited.emplace_back(value);
+		});
+
+	ASSERT_EQ(visited, std::vector<float>{});
 }
 
 TEST_F(test_heterogeneous_container, call_first_invokes_first_callable_of_type)
@@ -461,7 +491,13 @@ TEST_F(test_heterogeneous_container, call_of_missing_type_throws_bad_access)
 
 	ASSERT_THROW(container.call_first<std::function<void()>>(), bad_access);
 	ASSERT_THROW(container.call<std::function<void()>>(0), bad_access);
-	ASSERT_THROW(container.call_all<std::function<void()>>(), bad_access);
+}
+
+TEST_F(test_heterogeneous_container, call_all_of_missing_type_returns_no_results)
+{
+	const container_type container;
+
+	ASSERT_EQ(container.call_all<describe>(7), std::list<std::string>{});
 }
 
 TEST_F(test_heterogeneous_container, call_all_invokes_every_callable_of_type)
@@ -526,6 +562,150 @@ TEST_F(test_heterogeneous_container, call_all_copies_rvalue_argument_for_every_c
 	container.call_all<consume>(copy_counter(copies));
 
 	ASSERT_EQ(copies, 2);
+}
+
+TEST_F(test_heterogeneous_container, emplace_of_chosen_type_converts_value_to_it)
+{
+	container_type container;
+
+	container.emplace<order_created>([](std::string& log)
+		{
+			log += "created";
+		});
+
+	ASSERT_EQ(container.size<order_created>(), size_t{ 1 });
+	ASSERT_EQ(container.size(), size_t{ 1 });
+}
+
+TEST_F(test_heterogeneous_container, emplace_of_chosen_type_passes_every_argument_to_its_constructor)
+{
+	container_type container;
+
+	container.emplace<versioned_callback>([](std::string& log)
+		{
+			log += "created";
+		},
+		2);
+
+	ASSERT_EQ(container.size(), size_t{ 1 });
+	ASSERT_EQ(container.first<versioned_callback>().version, 2);
+}
+
+TEST_F(test_heterogeneous_container, emplace_of_chosen_type_copies_lvalue_of_that_type)
+{
+	const std::string text = "text";
+	container_type container;
+
+	container.emplace<std::string>(text);
+
+	ASSERT_EQ(values_of(container.get<std::string>()), (std::vector<std::string>{ "text" }));
+}
+
+TEST_F(test_heterogeneous_container, emplace_with_type_for_every_argument_stores_every_value)
+{
+	container_type container;
+
+	container.emplace<long, std::string>(1, "two");
+
+	ASSERT_EQ(values_of(container.get<long>()), (std::vector<long>{ 1 }));
+	ASSERT_EQ(values_of(container.get<std::string>()), (std::vector<std::string>{ "two" }));
+}
+
+TEST_F(test_heterogeneous_container, events_with_same_signature_are_called_separately)
+{
+	container_type container;
+	container.emplace<order_created>([](std::string& log)
+		{
+			log += "created";
+		});
+	container.emplace<order_cancelled>([](std::string& log)
+		{
+			log += "cancelled";
+		});
+	std::string log;
+
+	container.call_all<order_cancelled>(log);
+
+	ASSERT_EQ(log, "cancelled"s);
+}
+
+TEST_F(test_heterogeneous_container, callbacks_of_event_run_in_order_of_insertion)
+{
+	container_type container;
+	for (const auto& name : { "first "s, "second "s, "third "s })
+	{
+		container.emplace<order_created>([name](std::string& log)
+			{
+				log += name;
+			});
+	}
+	std::string log;
+
+	container.call_all<order_created>(log);
+
+	ASSERT_EQ(log, "first second third "s);
+}
+
+TEST_P(test_heterogeneous_container_erase_if, matching_values_are_removed_and_rest_keeps_order)
+{
+	const auto& [erased_below, kept] = GetParam();
+	container_type container(3, 1, "text"s, 4, 2);
+
+	const size_t count = container.erase_if<int>([limit = erased_below](int value)
+		{
+			return value < limit;
+		});
+
+	ASSERT_EQ(count, 4 - kept.size());
+	ASSERT_EQ(values_of(container.get<int>()), kept);
+	ASSERT_EQ(container.size(), kept.size() + 1);
+	ASSERT_EQ(std::distance(container.begin(), container.end()), std::ssize(kept) + 1);
+}
+
+INSTANTIATE_TEST_SUITE_P(none_some_and_all, test_heterogeneous_container_erase_if,
+	::testing::Values(
+		std::pair(1, std::vector{ 3, 1, 4, 2 }),
+		std::pair(3, std::vector{ 3, 4 }),
+		std::pair(5, std::vector<int>{})));
+
+TEST_F(test_heterogeneous_container, erase_if_of_missing_type_removes_nothing)
+{
+	container_type container(1);
+
+	const size_t count = container.erase_if<std::string>([](const std::string&)
+		{
+			return true;
+		});
+
+	ASSERT_EQ(count, size_t{ 0 });
+	ASSERT_EQ(container.size(), size_t{ 1 });
+}
+
+TEST_F(test_heterogeneous_container, erase_if_destroys_removed_callback_and_keeps_others_callable)
+{
+	auto captured = std::make_shared<std::string>("old ");
+	const std::weak_ptr<std::string> observer = captured;
+	container_type container;
+	container.emplace<versioned_callback>([captured = std::move(captured)](std::string& log)
+		{
+			log += *captured;
+		},
+		1);
+	container.emplace<versioned_callback>([](std::string& log)
+		{
+			log += "new ";
+		},
+		2);
+	std::string log;
+
+	container.erase_if<versioned_callback>([](const versioned_callback& callback)
+		{
+			return callback.version == 1;
+		});
+	container.call_all<versioned_callback>(log);
+
+	ASSERT_TRUE(observer.expired());
+	ASSERT_EQ(log, "new "s);
 }
 
 TEST_F(test_heterogeneous_container, user_type_joins_known_types)
@@ -725,5 +905,13 @@ TEST_F(test_heterogeneous_container, const_array_and_pointer_are_accepted)
 	ASSERT_TRUE(constructs_from_pointer);
 	ASSERT_TRUE(emplaces_literal);
 }
+
+#if defined(JANECEKVIT_TEST_MOVE_ONLY_VALUE_IS_REJECTED)
+TEST_F(test_heterogeneous_container, move_only_value_is_rejected)
+{
+	const container_type container(std::make_unique<int>(5));
+	ASSERT_EQ(container.size(), size_t{ 1 });
+}
+#endif
 } // namespace
 } // namespace framework_tests
