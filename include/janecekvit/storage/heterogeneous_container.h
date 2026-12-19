@@ -117,19 +117,24 @@ public:
 		if (found == _groups.end())
 			return 0;
 
-		const auto& stored = _entries_of<_T>(found->second);
-		entries<_T> kept;
-		for (size_t position = 0; auto& value : get<_T>())
+		const auto values = get<_T>();
+		std::vector<size_t> kept_positions;
+		for (size_t position = 0; position < values.size(); ++position)
 		{
-			const auto adopt = stored.adopters[position++];
-			if (std::invoke(predicate, std::as_const(value)))
-				continue;
-
-			kept.values.emplace_back(std::move(value));
-			kept.adopters.emplace_back(adopt);
+			if (!std::invoke(predicate, std::as_const(values[position])))
+				kept_positions.emplace_back(position);
 		}
 
-		const size_t removed = found->second.size - kept.values.size();
+		const size_t removed = values.size() - kept_positions.size();
+		entries<_T> kept;
+		kept.values.reserve(kept_positions.size());
+		kept.adopters.reserve(kept_positions.size());
+		for (const size_t position : kept_positions)
+		{
+			kept.values.emplace_back(std::move(values[position]));
+			kept.adopters.emplace_back(_entries_of<_T>(found->second).adopters[position]);
+		}
+
 		if (kept.values.empty())
 			_groups.erase(found);
 		else

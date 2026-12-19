@@ -8,6 +8,7 @@
 #include <list>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -765,6 +766,20 @@ INSTANTIATE_TEST_SUITE_P(none_some_and_all, test_heterogeneous_container_erase_i
 		std::pair(1, std::vector{ 3, 1, 4, 2 }),
 		std::pair(3, std::vector{ 3, 4 }),
 		std::pair(5, std::vector<int>{})));
+
+TEST_F(test_heterogeneous_container, erase_if_keeps_every_value_when_predicate_throws)
+{
+	container_type container("first"s, "second"s, "third"s);
+	const auto throw_on_third = [](const std::string& text)
+	{
+		if (text == "third")
+			throw std::runtime_error("unexpected text");
+		return text == "first";
+	};
+
+	ASSERT_THROW(container.erase_if<std::string>(throw_on_third), std::runtime_error);
+	ASSERT_EQ(values_of(container.get<std::string>()), (std::vector<std::string>{ "first", "second", "third" }));
+}
 
 TEST_F(test_heterogeneous_container, erase_if_accepts_type_without_assignment)
 {
