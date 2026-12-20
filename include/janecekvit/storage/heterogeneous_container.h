@@ -83,9 +83,6 @@ public:
 		_insert(std::forward<_Args>(args)...);
 	}
 
-	/// <summary>
-	/// Stores one value of the type _T constructed from all the arguments.
-	/// </summary>
 	template <class _T, class _First, class... _Rest>
 		requires(std::is_same_v<_T, std::decay_t<_T>> && std::constructible_from<_T, _First, _Rest...>)
 	void emplace(_First&& first, _Rest&&... rest)
@@ -93,9 +90,6 @@ public:
 		_store(_T(std::forward<_First>(first), std::forward<_Rest>(rest)...));
 	}
 
-	/// <summary>
-	/// Replaces all values of the type _T by one.
-	/// </summary>
 	template <class _T, class _Value = _T>
 		requires(std::is_same_v<_T, std::decay_t<_T>> && std::constructible_from<_T, _Value>)
 	void set(_Value&& value)
@@ -105,9 +99,6 @@ public:
 		_store(std::move(replacement));
 	}
 
-	/// <summary>
-	/// Removes the values of the type _T that match the predicate and returns their number.
-	/// </summary>
 	template <class _T, class _Predicate>
 		requires std::predicate<_Predicate&, const _T&>
 	size_t erase_if(_Predicate&& predicate)
@@ -188,9 +179,6 @@ public:
 		return get<_T>(0);
 	}
 
-	/// <summary>
-	/// Pointer to the first value of the type _T, or nullptr when there is none.
-	/// </summary>
 	template <class _T>
 	[[nodiscard]] const _T* find() const
 	{
@@ -205,9 +193,6 @@ public:
 		return values.empty() ? nullptr : std::addressof(values.front());
 	}
 
-	/// <summary>
-	/// The values of the type _T in order of insertion; valid until the container changes.
-	/// </summary>
 	template <class _T>
 	[[nodiscard]] std::span<const _T> get() const
 	{
