@@ -41,7 +41,7 @@ include(FetchContent)
 FetchContent_Declare(
     framework
     GIT_REPOSITORY https://github.com/janecekvit/framework.git
-    GIT_TAG        v2.0.0 # pin a release tag or a commit
+    GIT_TAG        v2.1.0 # pin a release tag or a commit
 )
 FetchContent_MakeAvailable(framework)
 
@@ -58,7 +58,7 @@ cmake --install framework-build --prefix <prefix>
 ```
 
 ```cmake
-find_package(framework 2.0 REQUIRED)
+find_package(framework 2.1 REQUIRED)
 target_link_libraries(my_app PRIVATE framework::framework)
 ```
 
@@ -414,9 +414,27 @@ Example: [`examples/trace.cpp`](examples/trace.cpp)
 
 ## Migrating from 2.0
 
+Version 2.1 changes these names and signatures:
+
+| 2.0 | 2.1 |
+| --- | --- |
+| `exception(format, std::make_tuple(arguments...))` | `exception(format, arguments...)`; a tuple left in an old call is one argument |
+| `exception` with wide text | `wide_exception` in `exception/wide_exception.h` |
+| `throw_exception(format, arguments...)` | removed: `throw exception(format, arguments...)`, or `throw wide_exception(...)` for a wide format |
+| `trace_event`, `trace::create`, `event::priority` | `trace::log` with a `tracing::level`; `event::line_level` |
+| `utility::property` with a getter and a setter | `utility::accessor_property`; its getter returns by value |
+| `utility::lazy_action<_Ret, _Args...>` spelled by hand, `action(5, 9)` | `utility::make_lazy`; the action is called without arguments |
+| `thread::async::create` | removed: `thread::async::run`, or `std::async(std::launch::async, ...)` |
+| `memory::not_null_ptr::get()` as a writable reference | a const reference |
+| `utility/numeric.h`, `utility::factorial` | removed |
+| `constraints::format_outout` | `constraints::format_output` |
+| `synchronization/atomic_concurrent.h` | removed: `synchronization::mirrored::resource_owner` |
+| `storage::parameter_pack_legacy` | removed: `storage::parameter_pack` |
+| `conversions::to_string`, `to_wstring` in the encoding of the C locale | UTF-8; `to_locale_string`, `to_locale_wstring` keep the old behavior |
+
 `storage::heterogeneous_container` keeps the values of one type in a `std::vector` of that type:
 
-| 2.0 | Now |
+| 2.0 | 2.1 |
 | --- | --- |
 | `heterogeneous_container<>`, `heterogeneous_container<my_type>` | `heterogeneous_container`; every type is stored without a wrapper |
 | `for (auto& value : values.get<T>()) value.get()` | `for (auto& value : values.get<T>()) value`; `get<T>()` returns a `std::span<T>` |
