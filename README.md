@@ -13,7 +13,7 @@ Header-only C++ library of small building blocks: exceptions with formatted text
   - [Extension Methods](#extension-methods)
   - [Memory](#memory): [Cloneable](#cloneable), [Not Null Pointer](#not-null-pointer), [Recast](#recast)
   - [Utility](#utility): [Helpers](#helpers), [Finally](#finally), [Lazy](#lazy), [Property](#property)
-  - [Storages](#storages): [Heterogeneous Container](#heterogeneous-container), [Parameter Pack](#parameter-pack), [Resource Wrapper](#resource-wrapper)
+  - [Storages](#storages): [Type Map](#type-map), [Parameter Pack](#parameter-pack), [Resource Wrapper](#resource-wrapper)
   - [Synchronization primitives](#synchronization-primitives): [Concurrent Data Structures](#concurrent-data-structures), [Mirrored Resource Owner](#mirrored-resource-owner), [Lock-owner Mechanisms](#lock-owner-mechanisms), [Signalization](#signalization), [Wait for Multiple Signals](#wait-for-multiple-signals)
   - [Multi-threaded Extensions](#multi-threaded-extensions): [Async](#async), [Sync Thread Pool](#sync-thread-pool)
   - [Tracing and Logging](#tracing-and-logging)
@@ -75,7 +75,7 @@ A header `janecekvit/<area>/<name>.h` declares the namespace `janecekvit::<area>
 | `janecekvit/exception/` | `exception.h`, `wide_exception.h` |
 | `janecekvit/extensions/` | `extension_method.h` |
 | `janecekvit/memory/` | `cloneable.h`, `not_null_ptr.h`, `recast.h` |
-| `janecekvit/storage/` | `heterogeneous_container.h`, `parameter_pack.h`, `resource_wrapper.h` |
+| `janecekvit/storage/` | `parameter_pack.h`, `resource_wrapper.h`, `type_map.h` |
 | `janecekvit/synchronization/` | `concurrent.h`, `lock_owner.h`, `mirrored.h`, `signal.h`, `wait_for_multiple_signals.h` |
 | `janecekvit/thread/` | `async.h`, `sync_thread_pool.h` |
 | `janecekvit/tracing/` | `trace.h` |
@@ -225,12 +225,12 @@ Example: [`examples/property.cpp`](examples/property.cpp)
 
 ### Storages
 
-#### Heterogeneous Container
+#### Type Map
 
-`janecekvit/storage/heterogeneous_container.h` is a bag of values that the code storing them and the code reading them find by their type alone; the code between them does not need to know the types. It fits when nobody knows all the types in one place and a missing value is normal. When they are known, as in a configuration, use a `struct`.
+`janecekvit/storage/type_map.h` is a bag of values that the code storing them and the code reading them find by their type alone; the code between them does not need to know the types. It fits when nobody knows all the types in one place and a missing value is normal. When they are known, as in a configuration, use a `struct`.
 
 ```cpp
-storage::heterogeneous_container contributions;
+storage::type_map contributions;
 contributions.emplace(menu_item{ "Orders" });
 contributions.emplace<order_created>([](order& placed) { placed.total += 10; });
 
@@ -238,7 +238,7 @@ for (const auto& item : contributions.get<menu_item>())
 	menu.add(item.title);
 contributions.call_all<order_created>(placed);
 
-storage::heterogeneous_container context;
+storage::type_map context;
 context.set<timeout>(timeout{ 5 });
 if (const auto* limit = context.find<timeout>())
 	connection.wait(limit->seconds);
@@ -250,16 +250,16 @@ if (const auto* limit = context.find<timeout>())
 - **Missing types**: An operation over all values finds nothing when no `T` is stored, for a mistaken type as well; `contains<T>()` tells. `first<T>()`, `get<T>(position)`, `call_first<T>()` and `call<T>(position)` need a value and throw `bad_access`.
 - **Removal**: `erase_if<T>(predicate)` removes single values and returns their number, `clear<T>()` removes all of a type. A contribution can carry a version or a module id to select by.
 - **Changes** invalidate references, pointers and spans of the type that changes. A callback must not add to the container or remove from it.
-- **Threads**: The container is not synchronized; share it as `synchronization::concurrent::resource_owner<storage::heterogeneous_container>`. Callbacks called through a holder run under its lock and must not ask the owner for another one.
+- **Threads**: The container is not synchronized; share it as `synchronization::concurrent::resource_owner<storage::type_map>`. Callbacks called through a holder run under its lock and must not ask the owner for another one.
 - **Values** have to be copyable. Those of one type lie next to each other in a `std::vector`. A `bool` does not compile, because a `std::vector<bool>` has no references to give: wrap it, as in `struct dark_mode { bool enabled; };`.
-- **Construction**: A `std::tuple` or a `std::initializer_list` is stored as its elements; `emplace<std::tuple<int, int>>(1, 2)` keeps a tuple whole. Several values convert implicitly (`heterogeneous_container values = { 1, 2.5 };`), a single one does not: write `heterogeneous_container(5)`.
+- **Construction**: A `std::tuple` or a `std::initializer_list` is stored as its elements; `emplace<std::tuple<int, int>>(1, 2)` keeps a tuple whole. Several values convert implicitly (`type_map values = { 1, 2.5 };`), a single one does not: write `type_map(5)`.
 - **Arrays and pointers**: A string literal is stored as `const char*`, a pointer as it is; what they point to is not copied. A writable array, such as a local `char buffer[16]`, does not compile: pass a `std::string`, or the pointer explicitly.
 
-Example: [`examples/heterogeneous_container.cpp`](examples/heterogeneous_container.cpp)
+Example: [`examples/type_map.cpp`](examples/type_map.cpp)
 
 #### Parameter Pack
 
-`janecekvit/storage/parameter_pack.h` packs any number of arguments into one object, for example for a virtual function whose overrides take different arguments, and gives them back by type. `get_pack<Types...>()` throws `std::invalid_argument` when the number or a type of the arguments does not match. Arrays and pointers behave as in `heterogeneous_container`.
+`janecekvit/storage/parameter_pack.h` packs any number of arguments into one object, for example for a virtual function whose overrides take different arguments, and gives them back by type. `get_pack<Types...>()` throws `std::invalid_argument` when the number or a type of the arguments does not match. Arrays and pointers behave as in `type_map`.
 
 Example: [`examples/parameter_pack.cpp`](examples/parameter_pack.cpp)
 
@@ -431,11 +431,11 @@ Version 2.1 changes these names and signatures:
 | `storage::parameter_pack_legacy` | removed: `storage::parameter_pack` |
 | `conversions::to_string`, `to_wstring` in the encoding of the C locale | UTF-8; `to_locale_string`, `to_locale_wstring` keep the old behavior |
 
-`storage::heterogeneous_container` keeps the values of one type in a `std::vector` of that type:
+`storage::heterogeneous_container` is now `storage::type_map` in `storage/type_map.h`, and keeps the values of one type in a `std::vector` of that type. The old header and the old name are removed:
 
 | 2.0 | 2.1 |
 | --- | --- |
-| `heterogeneous_container<>`, `heterogeneous_container<my_type>` | `heterogeneous_container`; every type is stored without a wrapper |
+| `heterogeneous_container<>`, `heterogeneous_container<my_type>` | `type_map`; every type is stored without a wrapper |
 | `for (auto& value : values.get<T>()) value.get()` | `for (auto& value : values.get<T>()) value`; `get<T>()` returns a `std::span<T>` |
 | a `bool` as a value | does not compile: wrap it in a type of your own |
 | `begin()`, `end()`, `item`, `iterator` | removed: ask for the types by `get<T>()` |

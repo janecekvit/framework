@@ -26,7 +26,7 @@ namespace janecekvit::storage
 /// <summary>
 /// Bag of copyable values that the code storing them and the code reading them find by their type alone.
 /// </summary>
-class heterogeneous_container final
+class type_map final
 {
 public:
 	class bad_access : public exception::exception
@@ -34,9 +34,9 @@ public:
 	public:
 		bad_access(const std::type_info& type_info, const std::string& error, std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
-			: exception::exception(std::move(location), std::move(thread), "heterogeneous_container: {} with type: {}", error, type_info.name())
+			: exception::exception(std::move(location), std::move(thread), "type_map: {} with type: {}", error, type_info.name())
 #else
-			: exception::exception("heterogeneous_container: " + error + " with type: " + type_info.name(), std::move(location), std::move(thread))
+			: exception::exception("type_map: " + error + " with type: " + type_info.name(), std::move(location), std::move(thread))
 #endif
 			, _type_info(type_info)
 		{
@@ -52,26 +52,26 @@ public:
 	};
 
 public:
-	~heterogeneous_container() = default;
+	~type_map() = default;
 
-	heterogeneous_container() noexcept = default;
+	type_map() noexcept = default;
 
-	heterogeneous_container(const heterogeneous_container&) = default;
+	type_map(const type_map&) = default;
 
-	heterogeneous_container(heterogeneous_container& other)
-		: heterogeneous_container(std::as_const(other))
+	type_map(type_map& other)
+		: type_map(std::as_const(other))
 	{
 	}
 
-	heterogeneous_container(heterogeneous_container&&) noexcept = default;
+	type_map(type_map&&) noexcept = default;
 
-	heterogeneous_container& operator=(const heterogeneous_container&) = default;
+	type_map& operator=(const type_map&) = default;
 
-	heterogeneous_container& operator=(heterogeneous_container&&) noexcept = default;
+	type_map& operator=(type_map&&) noexcept = default;
 
 	template <class... _Args>
 		requires(!constraints::mutable_array<_Args> && ...)
-	explicit(sizeof...(_Args) == 1) heterogeneous_container(_Args&&... args)
+	explicit(sizeof...(_Args) == 1) type_map(_Args&&... args)
 	{
 		_insert(std::forward<_Args>(args)...);
 	}
@@ -326,7 +326,7 @@ private:
 		}
 		else
 		{
-			static_assert(constraints::always_false_v<value_type>, "heterogeneous_container stores only values that can be copied");
+			static_assert(constraints::always_false_v<value_type>, "type_map stores only values that can be copied");
 		}
 	}
 
@@ -351,7 +351,7 @@ private:
 	template <class _T, class _Group>
 	static auto& _vector_of(_Group& stored)
 	{
-		static_assert(!std::is_same_v<std::remove_cv_t<_T>, bool>, "heterogeneous_container stores no bool: std::vector<bool> gives no references, wrap it in a type of your own");
+		static_assert(!std::is_same_v<std::remove_cv_t<_T>, bool>, "type_map stores no bool: std::vector<bool> gives no references, wrap it in a type of your own");
 		return *std::any_cast<std::vector<std::remove_cv_t<_T>>>(std::addressof(stored.values));
 	}
 
