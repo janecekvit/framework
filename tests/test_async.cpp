@@ -209,6 +209,15 @@ public:
 	}
 };
 
+class scheduler_on_calling_thread
+{
+public:
+	[[nodiscard]] constexpr std::suspend_never schedule() const noexcept
+	{
+		return {};
+	}
+};
+
 struct function_call
 {
 	std::thread::id called_on;
@@ -693,6 +702,74 @@ TEST_F(test_async, discarded_run_still_calls_function)
 	ASSERT_TRUE(finishes(call_reported));
 }
 
+TEST_F(test_async, run_runs_task_that_function_returns)
+{
+	auto result = async::start(async::run(return_value, 5));
+	ASSERT_TRUE(finishes(result));
+	ASSERT_EQ(result.get(), 5);
+}
+
+TEST_F(test_async, run_runs_task_without_result_that_function_returns)
+{
+	bool flag = false;
+	std::future<void> finished = async::start(async::run(set_flag, std::ref(flag)));
+	ASSERT_TRUE(finishes(finished));
+
+	finished.get();
+	ASSERT_TRUE(flag);
+}
+
+TEST_F(test_async, run_rethrows_exception_of_task_that_function_returns)
+{
+	auto result = async::start(async::run(value_or_throw, 1, true));
+	ASSERT_TRUE(finishes(result));
+	ASSERT_THROW(static_cast<void>(result.get()), std::runtime_error);
+}
+
+TEST_F(test_async, task_that_function_returns_starts_on_thread_of_function)
+{
+	auto started_on = async::start(async::run([]() -> async::task<std::thread::id>
+		{
+			co_return std::this_thread::get_id();
+		}));
+	ASSERT_TRUE(finishes(started_on));
+	ASSERT_NE(started_on.get(), std::this_thread::get_id());
+}
+
+TEST_F(test_async, run_awaits_running_task_that_function_returns)
+{
+	auto result = async::start(async::run([]()
+		{
+			return async::spawn(return_value(5));
+		}));
+	ASSERT_TRUE(finishes(result));
+	ASSERT_EQ(result.get(), 5);
+}
+
+TEST_F(test_async, function_and_its_arguments_live_until_task_that_function_returns_has_finished)
+{
+	const auto capture = std::make_shared<int>(1);
+	const auto argument = std::make_shared<int>(2);
+	manual_event event;
+	const scheduler_on_calling_thread scheduler;
+	auto sum = async::start(async::details::call_on(
+		scheduler, [owner = capture, &event](const std::shared_ptr<int>& added) -> async::task<int>
+		{
+			co_await event;
+			co_return *owner + *added;
+		},
+		argument));
+	ASSERT_TRUE(event.is_awaited());
+	ASSERT_EQ(capture.use_count(), 2);
+	ASSERT_EQ(argument.use_count(), 2);
+
+	event.resume();
+	ASSERT_EQ(sum.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(sum.get(), 3);
+	ASSERT_EQ(capture.use_count(), 1);
+	ASSERT_EQ(argument.use_count(), 1);
+}
+
 TEST_F(test_async, failure_to_start_thread_is_rethrown_where_result_is_awaited)
 {
 	bool called = false;
@@ -844,6 +921,22 @@ TEST_F(test_async, run_with_pool_stores_exception_of_function)
 		}));
 	ASSERT_TRUE(finishes(result));
 	ASSERT_THROW(static_cast<void>(result.get()), std::runtime_error);
+}
+
+TEST_F(test_async, run_with_pool_starts_task_that_function_returns_on_pool_thread)
+{
+	sync_thread_pool pool(1);
+	auto pool_thread = pool.add_waitable_task([]()
+		{
+			return std::this_thread::get_id();
+		});
+
+	auto started_on = async::start(async::run(pool, []() -> async::task<std::thread::id>
+		{
+			co_return std::this_thread::get_id();
+		}));
+	ASSERT_TRUE(finishes(started_on));
+	ASSERT_EQ(started_on.get(), pool_thread.get());
 }
 
 TEST_F(test_async, coroutine_awaiting_unfinished_run_continues_on_thread_of_function)
@@ -1042,6 +1135,33 @@ TEST_F(test_async, run_passes_token_to_function_that_takes_it)
 		source.get_token()));
 	ASSERT_TRUE(finishes(stopped));
 	ASSERT_TRUE(stopped.get());
+}
+
+TEST_F(test_async, run_with_token_runs_task_that_function_returns)
+{
+	std::stop_source source;
+	auto result = async::start(async::run(
+		[]()
+		{
+			return return_value(5);
+		},
+		source.get_token()));
+	ASSERT_TRUE(finishes(result));
+	ASSERT_EQ(result.get(), 5);
+}
+
+TEST_F(test_async, run_with_pool_and_token_runs_task_that_function_returns)
+{
+	std::stop_source source;
+	sync_thread_pool pool(1);
+	auto result = async::start(async::run(
+		pool, []()
+		{
+			return return_value(5);
+		},
+		source.get_token()));
+	ASSERT_TRUE(finishes(result));
+	ASSERT_EQ(result.get(), 5);
 }
 
 TEST_F(test_async, coroutine_dropped_from_queue_by_clear_gets_operation_canceled)
