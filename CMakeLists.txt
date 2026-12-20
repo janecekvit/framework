@@ -320,17 +320,19 @@ if(PROJECT_IS_TOP_LEVEL)
             TIMEOUT 300
             RESOURCE_LOCK build_tree)
 
-        add_library(heterogeneous_container_is_deprecated OBJECT EXCLUDE_FROM_ALL tests/test_type_map.cpp)
-        target_link_libraries(heterogeneous_container_is_deprecated PRIVATE framework gtest)
-        target_compile_definitions(heterogeneous_container_is_deprecated PRIVATE JANECEKVIT_TEST_HETEROGENEOUS_CONTAINER_IS_DEPRECATED)
-        target_compile_options(heterogeneous_container_is_deprecated PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/we4996,-Werror=deprecated-declarations>)
+        if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|MSVC")
+            add_library(heterogeneous_container_is_deprecated OBJECT EXCLUDE_FROM_ALL tests/test_type_map.cpp)
+            target_link_libraries(heterogeneous_container_is_deprecated PRIVATE framework gtest)
+            target_compile_definitions(heterogeneous_container_is_deprecated PRIVATE JANECEKVIT_TEST_HETEROGENEOUS_CONTAINER_IS_DEPRECATED)
+            target_compile_options(heterogeneous_container_is_deprecated PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/we4996,-Werror=deprecated-declarations>)
 
-        add_test(NAME test_type_map.heterogeneous_container_is_deprecated
-            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target heterogeneous_container_is_deprecated --config $<CONFIG>)
-        set_tests_properties(test_type_map.heterogeneous_container_is_deprecated PROPERTIES
-            PASS_REGULAR_EXPRESSION "use type_map"
-            TIMEOUT 300
-            RESOURCE_LOCK build_tree)
+            add_test(NAME test_type_map.heterogeneous_container_is_deprecated
+                COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target heterogeneous_container_is_deprecated --config $<CONFIG>)
+            set_tests_properties(test_type_map.heterogeneous_container_is_deprecated PROPERTIES
+                PASS_REGULAR_EXPRESSION "use type_map"
+                TIMEOUT 300
+                RESOURCE_LOCK build_tree)
+        endif()
 
         add_library(bool_value_is_rejected OBJECT EXCLUDE_FROM_ALL tests/test_type_map.cpp)
         target_link_libraries(bool_value_is_rejected PRIVATE framework gtest)

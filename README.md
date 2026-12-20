@@ -431,7 +431,7 @@ Version 2.1 changes these names and signatures:
 | `storage::parameter_pack_legacy` | removed: `storage::parameter_pack` |
 | `conversions::to_string`, `to_wstring` in the encoding of the C locale | UTF-8; `to_locale_string`, `to_locale_wstring` keep the old behavior |
 
-`storage::heterogeneous_container` is now `storage::type_map` in `storage/type_map.h`, and keeps the values of one type in a `std::vector` of that type. The old header stays, and the old name with angle brackets compiles with a deprecation warning:
+`storage::heterogeneous_container` is now `storage::type_map` in `storage/type_map.h`, and keeps the values of one type in a `std::vector` of that type. The old header stays, and the old name with angle brackets compiles with a deprecation warning, which Clang 18 does not give:
 
 | 2.0 | 2.1 |
 | --- | --- |
