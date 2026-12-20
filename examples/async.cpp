@@ -2,8 +2,8 @@
 
 #include "examples.h"
 
-#include <coroutine>
 #include <cstddef>
+#include <functional>
 #include <future>
 #include <iostream>
 #include <latch>
@@ -71,34 +71,10 @@ void catch_an_exception_of_an_awaited_task()
 
 class network
 {
-	class response : public std::suspend_always
-	{
-	public:
-		response(network& source, std::string address)
-			: _source(source)
-			, _address(std::move(address))
-		{
-		}
-
-		void await_suspend(std::coroutine_handle<> awaiting)
-		{
-			_source._waiting.emplace_back(awaiting);
-		}
-
-		std::string await_resume() const
-		{
-			return "content of " + _address;
-		}
-
-	private:
-		network& _source;
-		std::string _address;
-	};
-
 public:
-	[[nodiscard]] response get(std::string address)
+	void get(std::string address, std::function<void(std::string)> on_response)
 	{
-		return response{ *this, std::move(address) };
+		_waiting.emplace_back(std::move(address), std::move(on_response));
 	}
 
 	[[nodiscard]] std::size_t waiting_requests() const noexcept
@@ -108,17 +84,24 @@ public:
 
 	void deliver_responses()
 	{
-		for (const auto waiting : std::exchange(_waiting, {}))
-			waiting.resume();
+		for (const auto& [address, on_response] : std::exchange(_waiting, {}))
+			on_response("content of " + address);
 	}
 
 private:
-	std::vector<std::coroutine_handle<>> _waiting;
+	std::vector<std::pair<std::string, std::function<void(std::string)>>> _waiting;
 };
 
 async::task<std::string> download(network& source, std::string address)
 {
-	co_return co_await source.get(std::move(address));
+	async::completion_source<std::string> response;
+	auto content = response.get_task();
+	source.get(std::move(address), [response = std::move(response)](std::string received) mutable
+		{
+			response.set_value(std::move(received));
+		});
+
+	co_return co_await std::move(content);
 }
 
 async::task<std::string> build_page(network& source)
@@ -138,6 +121,31 @@ void wait_for_a_network_with_spawn()
 	std::future<std::string> page = async::start(build_page(source));
 	source.deliver_responses();
 	std::cout << "spawn: co_await gave the results of both: " << page.get() << '\n';
+}
+
+void finish_a_task_from_a_callback_with_completion_source()
+{
+	network source;
+	std::future<std::string> content = async::start(download(source, "news"));
+	std::cout << "completion_source: requests that wait for the callback of the network: " << source.waiting_requests() << '\n';
+
+	source.deliver_responses();
+	std::cout << "completion_source: the callback finished the task with: " << content.get() << '\n';
+
+	std::future<std::string> dropped;
+	{
+		network closed;
+		dropped = async::start(download(closed, "weather"));
+	}
+
+	try
+	{
+		static_cast<void>(dropped.get());
+	}
+	catch (const async::operation_canceled& error)
+	{
+		std::cout << "completion_source: a callback destroyed without a call ended the task with: " << error.what() << '\n';
+	}
 }
 
 async::task<int> compute_beside_a_running_function()
@@ -321,6 +329,7 @@ void examples::run_async()
 	run_a_task_when_it_is_awaited();
 	catch_an_exception_of_an_awaited_task();
 	wait_for_a_network_with_spawn();
+	finish_a_task_from_a_callback_with_completion_source();
 	compute_on_another_thread_with_run();
 	start_a_coroutine_on_another_thread_with_run();
 	share_a_few_threads_with_run_and_a_pool();

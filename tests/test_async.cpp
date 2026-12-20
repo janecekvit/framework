@@ -1,8 +1,10 @@
 #include "janecekvit/thread/async.h"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <coroutine>
+#include <cstddef>
 #include <functional>
 #include <future>
 #include <gtest/gtest.h>
@@ -141,6 +143,12 @@ async::task<> await_spawned(async::task<> inner)
 async::task<std::thread::id> thread_after_spawned(manual_event& event)
 {
 	static_cast<void>(co_await async::spawn(value_after(event, 1)));
+	co_return std::this_thread::get_id();
+}
+
+async::task<std::thread::id> thread_after_result(async::spawned_task<int> running)
+{
+	static_cast<void>(co_await std::move(running));
 	co_return std::this_thread::get_id();
 }
 
@@ -498,6 +506,213 @@ TEST_F(test_async, awaiting_coroutine_continues_on_thread_that_completed_operati
 	completer.join();
 
 	ASSERT_EQ(resumed_on.get(), completing_thread);
+}
+
+TEST_F(test_async, completion_source_gives_value_set_before_its_task_is_awaited)
+{
+	async::completion_source<int> source;
+	ASSERT_TRUE(source.set_value(5));
+
+	auto result = async::start(source.get_task());
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(result.get(), 5);
+}
+
+TEST_F(test_async, set_value_of_completion_source_continues_coroutine_that_awaits_its_task)
+{
+	async::completion_source<int> source;
+	auto result = async::start(source.get_task());
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::timeout);
+
+	ASSERT_TRUE(source.set_value(5));
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(result.get(), 5);
+}
+
+TEST_F(test_async, completion_source_rethrows_exception_set_before_its_task_is_awaited)
+{
+	async::completion_source<int> source;
+	ASSERT_TRUE(source.set_exception(std::make_exception_ptr(std::runtime_error("failed"))));
+
+	auto result = async::start(source.get_task());
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_THROW(static_cast<void>(result.get()), std::runtime_error);
+}
+
+TEST_F(test_async, set_exception_of_completion_source_continues_coroutine_that_awaits_its_task)
+{
+	async::completion_source<int> source;
+	auto result = async::start(source.get_task());
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::timeout);
+
+	ASSERT_TRUE(source.set_exception(std::make_exception_ptr(std::runtime_error("failed"))));
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_THROW(static_cast<void>(result.get()), std::runtime_error);
+}
+
+TEST_F(test_async, completion_source_passes_move_only_value)
+{
+	async::completion_source<std::unique_ptr<int>> source;
+	auto result = async::start(source.get_task());
+	ASSERT_TRUE(source.set_value(std::make_unique<int>(7)));
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(*result.get(), 7);
+}
+
+TEST_F(test_async, completion_source_builds_value_from_arguments)
+{
+	async::completion_source<std::string> source;
+	ASSERT_TRUE(source.set_value(std::size_t{ 3 }, 'a'));
+
+	auto result = async::start(source.get_task());
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(result.get(), "aaa");
+}
+
+TEST_F(test_async, completion_source_of_void_finishes_its_task)
+{
+	async::completion_source<> source;
+	auto finished = async::start(source.get_task());
+	ASSERT_EQ(finished.wait_for(no_wait), std::future_status::timeout);
+
+	ASSERT_TRUE(source.set_value());
+	ASSERT_EQ(finished.wait_for(no_wait), std::future_status::ready);
+	ASSERT_NO_THROW(finished.get());
+}
+
+TEST_F(test_async, first_value_of_completion_source_stays_and_later_results_are_refused)
+{
+	async::completion_source<int> source;
+	ASSERT_TRUE(source.set_value(1));
+	ASSERT_FALSE(source.set_value(2));
+	ASSERT_FALSE(source.set_exception(std::make_exception_ptr(std::runtime_error("failed"))));
+
+	auto result = async::start(source.get_task());
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(result.get(), 1);
+}
+
+TEST_F(test_async, first_exception_of_completion_source_stays_and_later_value_is_refused)
+{
+	async::completion_source<int> source;
+	ASSERT_TRUE(source.set_exception(std::make_exception_ptr(std::runtime_error("failed"))));
+	ASSERT_FALSE(source.set_value(2));
+
+	auto result = async::start(source.get_task());
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_THROW(static_cast<void>(result.get()), std::runtime_error);
+}
+
+TEST_F(test_async, copy_of_completion_source_finishes_the_same_task)
+{
+	async::completion_source<int> source;
+	auto copy = source;
+	auto result = async::start(source.get_task());
+
+	ASSERT_TRUE(copy.set_value(5));
+	ASSERT_FALSE(source.set_value(6));
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(result.get(), 5);
+}
+
+TEST_F(test_async, only_one_result_set_to_completion_source_at_the_same_time_wins)
+{
+	constexpr int setters = 4;
+	std::vector<async::completion_source<int>> sources(10000);
+	std::vector<int> winner_of(sources.size(), -1);
+	std::atomic<std::size_t> wins{ 0 };
+	rendezvous all_ready(setters);
+	std::vector<std::thread> threads;
+	for (int setter = 0; setter < setters; ++setter)
+	{
+		threads.emplace_back([&all_ready, &winner_of, &wins, sources, setter]() mutable
+			{
+				if (!all_ready.arrive_and_wait())
+					return;
+
+				for (std::size_t i = 0; i < sources.size(); ++i)
+				{
+					if (sources[i].set_value(setter))
+					{
+						winner_of[i] = setter;
+						++wins;
+					}
+				}
+			});
+	}
+
+	for (auto& thread : threads)
+		thread.join();
+
+	ASSERT_EQ(wins.load(), sources.size());
+	for (std::size_t i = 0; i < sources.size(); ++i)
+	{
+		auto result = async::start(sources[i].get_task());
+		ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+		ASSERT_EQ(result.get(), winner_of[i]);
+	}
+}
+
+TEST_F(test_async, task_of_completion_source_is_canceled_when_last_copy_is_destroyed_without_result)
+{
+	std::optional<async::completion_source<int>> source(std::in_place);
+	std::optional<async::completion_source<int>> copy(source);
+	auto result = async::start(source->get_task());
+
+	source.reset();
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::timeout);
+
+	copy.reset();
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_THROW(static_cast<void>(result.get()), async::operation_canceled);
+}
+
+TEST_F(test_async, result_of_completion_source_stays_after_last_copy_is_destroyed)
+{
+	std::optional<async::completion_source<int>> source(std::in_place);
+	auto task = source->get_task();
+	ASSERT_TRUE(source->set_value(5));
+	source.reset();
+
+	auto result = async::start(std::move(task));
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(result.get(), 5);
+}
+
+TEST_F(test_async, completion_source_has_no_result_after_set_value_that_threw)
+{
+	const std::string text = "ab";
+	async::completion_source<std::string> source;
+	ASSERT_THROW(source.set_value(text, text.size() + 1), std::out_of_range);
+	ASSERT_TRUE(source.set_value(text, std::size_t{ 1 }));
+
+	auto result = async::start(source.get_task());
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(result.get(), "b");
+}
+
+TEST_F(test_async, completion_source_takes_result_after_its_task_was_discarded)
+{
+	async::completion_source<int> source;
+	std::ignore = source.get_task();
+	ASSERT_TRUE(source.set_value(5));
+}
+
+TEST_F(test_async, coroutine_awaiting_completion_source_continues_on_thread_that_set_the_result)
+{
+	async::completion_source<int> source;
+	auto resumed_on = async::start(thread_after_result(source.get_task()));
+
+	std::thread::id setting_thread;
+	std::thread setter([&source, &setting_thread]()
+		{
+			setting_thread = std::this_thread::get_id();
+			source.set_value(1);
+		});
+	setter.join();
+
+	ASSERT_EQ(resumed_on.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(resumed_on.get(), setting_thread);
 }
 
 TEST_F(test_async, when_all_starts_every_task_before_any_finishes)

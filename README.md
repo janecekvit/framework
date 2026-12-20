@@ -357,6 +357,7 @@ What to call depends on what the work does:
 | --- | --- | --- | --- |
 | a task whose result is needed now | `co_await f()` | here | `await F()` |
 | a task that **waits**, for a network or a timer | `async::spawn(f())` | here, up to its first wait | `var t = F();` |
+| a result that a **callback** gives | `co_await done.get_task()` of an `async::completion_source<int> done` | continues where `done.set_value(1)` is called | `TaskCompletionSource<int>` |
 | a function that **computes or blocks** | `async::run(compute, 1)` | on another thread | `Task.Run(() => Compute(1))` |
 | a **coroutine** that has to start on another thread | `async::run([&]() -> async::task<int> { ... })` | on another thread, up to its first wait | `Task.Run(async () => ...)` |
 | **many** such functions, or a limit on threads | `async::run(pool, compute, 1)` | on a thread of the pool | `Task.Run(() => Compute(1))` |
@@ -364,7 +365,21 @@ What to call depends on what the work does:
 | a task, from code that is not a coroutine | `async::sync_wait(f())` | here, and blocks the thread | `F().GetAwaiter().GetResult()` |
 | the same, with the result later in a `std::future` | `async::start(f())` | here, up to its first wait | `var t = F();` |
 
-`spawn` and `run` start the work at once and return a `spawned_task<T>` to await later: `co_await std::move(news)`. Choosing the wrong one costs time: `spawn` of a task that only computes returns after it has computed everything, and `run` of a function that only waits keeps a thread for each wait. To wait without a thread, a task needs something to await, typically from a network library; `co_await` accepts every type with `await_ready`, `await_suspend` and `await_resume`.
+`spawn` and `run` start the work at once and return a `spawned_task<T>` to await later: `co_await std::move(news)`. Choosing the wrong one costs time: `spawn` of a task that only computes returns after it has computed everything, and `run` of a function that only waits keeps a thread for each wait. To wait without a thread, a task needs something to await, typically from a network library; `co_await` accepts every type with `await_ready`, `await_suspend` and `await_resume`. Where the library reports through a callback, `async::completion_source<T>` turns the callback into a task:
+
+```cpp
+async::task<std::string> download(network& source, std::string address)
+{
+	async::completion_source<std::string> response;
+	auto content = response.get_task();
+	source.get(std::move(address), [response = std::move(response)](std::string received) mutable
+		{
+			response.set_value(std::move(received));
+		});
+
+	co_return co_await std::move(content);
+}
+```
 
 How it behaves:
 
@@ -372,6 +387,7 @@ How it behaves:
 - **`run` takes the function and its arguments**, or a lambda. In `run(compute(1))` the calling thread would compute first and pass only the result. The arguments are copied before `run` returns; `std::ref(value)` passes a reference. A task that the function returns, as a lambda that is a coroutine does, runs as part of the call, and `run` gives its result.
 - **Exceptions** are rethrown at the `co_await`, including the `std::system_error` of a thread that `run` could not start.
 - **A discarded `spawned_task` or `std::future`** leaves the work running and loses its exception.
+- **`completion_source<T>`** gives its task with `get_task()`, once, and finishes it with `set_value(...)` or `set_exception(error)`. Copies finish the same task, so a `std::function` can hold one. The first result wins, whichever copy and thread it comes from; a later call returns `false` and changes nothing. When the last copy is destroyed without a result, the `co_await` throws `operation_canceled`. Move the source into the callback for that: a copy kept by the awaiting coroutine would never be destroyed.
 - **`when_all`** takes `task` and `spawned_task`, as arguments or in a `std::vector`, and gives the results in that order, `std::monostate` for a `task<>` among the arguments. The first exception in that order is rethrown once everything has finished.
 - **The thread after `co_await`** is the one that finished the awaited work, or the same one when the work had finished before. To move a coroutine for certain, write `co_await pool.schedule()`.
 - **`run` without a pool** calls `std::async` every time. That starts a new thread, which costs more than a pool; MSVC takes a thread of the Windows thread pool instead. The program waits for these threads when it ends; where they have to finish sooner, use a pool, whose destructor waits for them. In a DLL on Windows that wait never ends while a function still runs, because Windows stops the threads before it destroys the objects of the DLL; there, use a pool or wait for the work before the process exits.
@@ -384,6 +400,7 @@ Rules that the compiler does not check:
 - **References have to outlive the work**: A task keeps a reference parameter as a reference, and a function passed to `run` keeps what it captured by reference. That is safe when the work is awaited in the same expression, and dangles when the work outlives the object.
 - **A lambda that is a coroutine** keeps its captures in the lambda, not in the task, so the lambda has to outlive the task. `run` keeps the lambda and the copies of its arguments until the task has finished; anywhere else, keep the lambda in a variable for that long.
 - **No `sync_wait` on a pool thread**: It blocks that worker. When every worker waits for work queued on the same pool, none can do it.
+- **No lock around `set_value`**: `set_value`, `set_exception` and the destructor of the last copy of a `completion_source` run the awaiting coroutine before they return, so a lock held around them stays held for all of that.
 - **GCC below `-O2`**: A loop that awaits a long run of tasks which finish without waiting grows the stack with every iteration, because GCC 14 makes no tail call there. MSVC and Clang do not need optimization for it.
 
 Example: [`examples/async.cpp`](examples/async.cpp) uses every row of the table.
