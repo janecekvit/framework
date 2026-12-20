@@ -29,6 +29,19 @@ Purpose:	header file of static thread pool class
 
 namespace janecekvit::thread
 {
+namespace details
+{
+inline void resume_contained(std::coroutine_handle<> awaiting)
+{
+	try
+	{
+		awaiting.resume();
+	}
+	catch (...)
+	{
+	}
+}
+} // namespace details
 
 /// <summary>
 /// Thrown where a task finds that its std::stop_token was asked to stop, and where a coroutine was dropped from the queue of a thread pool.
@@ -133,7 +146,7 @@ public:
 	/// Result of schedule(): co_await on it continues the awaiting coroutine on a thread of the pool.
 	/// When clear() drops the coroutine from the queue, co_await throws operation_canceled on the thread that called clear().
 	/// </summary>
-	class schedule_awaiter
+	class schedule_awaiter : public std::suspend_always
 	{
 		class resumption
 		{
@@ -158,26 +171,15 @@ public:
 					return;
 
 				_awaiter->_dropped = true;
-				_resume(_awaiter->_awaiting);
+				details::resume_contained(_awaiter->_awaiting);
 			}
 
 			void operator()()
 			{
-				_resume(std::exchange(_awaiter, nullptr)->_awaiting);
+				details::resume_contained(std::exchange(_awaiter, nullptr)->_awaiting);
 			}
 
 		private:
-			static void _resume(std::coroutine_handle<> awaiting)
-			{
-				try
-				{
-					awaiting.resume();
-				}
-				catch (...)
-				{
-				}
-			}
-
 			schedule_awaiter* _awaiter;
 		};
 
@@ -185,11 +187,6 @@ public:
 		constexpr explicit schedule_awaiter(sync_thread_pool& pool) noexcept
 			: _pool(pool)
 		{
-		}
-
-		constexpr bool await_ready() const noexcept
-		{
-			return false;
 		}
 
 		void await_suspend(std::coroutine_handle<> awaiting)
