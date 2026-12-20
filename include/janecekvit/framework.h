@@ -8,7 +8,6 @@
 #include "janecekvit/memory/cloneable.h"
 #include "janecekvit/memory/not_null_ptr.h"
 #include "janecekvit/memory/recast.h"
-#include "janecekvit/storage/heterogeneous_container.h"
 #include "janecekvit/storage/parameter_pack.h"
 #include "janecekvit/storage/resource_wrapper.h"
 #include "janecekvit/storage/type_map.h"

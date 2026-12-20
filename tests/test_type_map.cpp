@@ -1,4 +1,3 @@
-#include "janecekvit/storage/heterogeneous_container.h"
 #include "janecekvit/storage/type_map.h"
 
 #include <concepts>
@@ -927,35 +926,6 @@ TEST_F(test_type_map, const_array_and_pointer_are_accepted)
 	ASSERT_TRUE(constructs_from_pointer);
 	ASSERT_TRUE(emplaces_literal);
 }
-
-TEST_F(test_type_map, heterogeneous_container_names_the_same_type)
-{
-#if defined(_MSC_VER) && !defined(__clang__)
-#pragma warning(push)
-#pragma warning(disable : 4996)
-#else
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#endif
-	const bool without_types = std::is_same_v<storage::heterogeneous_container<>, storage::type_map>;
-	const bool with_own_type = std::is_same_v<storage::heterogeneous_container<custom_value>, storage::type_map>;
-#if defined(_MSC_VER) && !defined(__clang__)
-#pragma warning(pop)
-#else
-#pragma GCC diagnostic pop
-#endif
-
-	ASSERT_TRUE(without_types);
-	ASSERT_TRUE(with_own_type);
-}
-
-#if defined(JANECEKVIT_TEST_HETEROGENEOUS_CONTAINER_IS_DEPRECATED)
-TEST_F(test_type_map, heterogeneous_container_is_deprecated)
-{
-	const storage::heterogeneous_container<> container(5);
-	ASSERT_EQ(container.size(), size_t{ 1 });
-}
-#endif
 
 #if defined(JANECEKVIT_TEST_BOOL_VALUE_IS_REJECTED)
 TEST_F(test_type_map, bool_value_is_rejected)

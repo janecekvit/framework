@@ -75,7 +75,7 @@ A header `janecekvit/<area>/<name>.h` declares the namespace `janecekvit::<area>
 | `janecekvit/exception/` | `exception.h`, `wide_exception.h` |
 | `janecekvit/extensions/` | `extension_method.h` |
 | `janecekvit/memory/` | `cloneable.h`, `not_null_ptr.h`, `recast.h` |
-| `janecekvit/storage/` | `parameter_pack.h`, `resource_wrapper.h`, `type_map.h`; `heterogeneous_container.h` only keeps the deprecated name of `type_map` |
+| `janecekvit/storage/` | `parameter_pack.h`, `resource_wrapper.h`, `type_map.h` |
 | `janecekvit/synchronization/` | `concurrent.h`, `lock_owner.h`, `mirrored.h`, `signal.h`, `wait_for_multiple_signals.h` |
 | `janecekvit/thread/` | `async.h`, `sync_thread_pool.h` |
 | `janecekvit/tracing/` | `trace.h` |
@@ -431,12 +431,11 @@ Version 2.1 changes these names and signatures:
 | `storage::parameter_pack_legacy` | removed: `storage::parameter_pack` |
 | `conversions::to_string`, `to_wstring` in the encoding of the C locale | UTF-8; `to_locale_string`, `to_locale_wstring` keep the old behavior |
 
-`storage::heterogeneous_container` is now `storage::type_map` in `storage/type_map.h`, and keeps the values of one type in a `std::vector` of that type. The old header stays, and the old name with angle brackets compiles with a deprecation warning, which Clang 18 does not give:
+`storage::heterogeneous_container` is now `storage::type_map` in `storage/type_map.h`, and keeps the values of one type in a `std::vector` of that type. The old header and the old name are removed:
 
 | 2.0 | 2.1 |
 | --- | --- |
-| `heterogeneous_container<>`, `heterogeneous_container<my_type>` | deprecated: `type_map`; every type is stored without a wrapper |
-| `heterogeneous_container values(1, 2.5)`, the name without angle brackets | does not compile: `type_map values(1, 2.5)` |
+| `heterogeneous_container<>`, `heterogeneous_container<my_type>` | `type_map`; every type is stored without a wrapper |
 | `for (auto& value : values.get<T>()) value.get()` | `for (auto& value : values.get<T>()) value`; `get<T>()` returns a `std::span<T>` |
 | a `bool` as a value | does not compile: wrap it in a type of your own |
 | `begin()`, `end()`, `item`, `iterator` | removed: ask for the types by `get<T>()` |
