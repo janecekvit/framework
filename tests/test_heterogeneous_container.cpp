@@ -795,20 +795,6 @@ TEST_F(test_heterogeneous_container, erase_if_accepts_type_without_assignment)
 	ASSERT_EQ(container.get<read_only_value>(1).number, 3);
 }
 
-TEST_F(test_heterogeneous_container, bool_values_are_references_like_those_of_other_types)
-{
-	container_type container(true, false, true);
-
-	container.first<bool>() = false;
-	*container.find<bool>() = !container.get<bool>(0);
-	for (bool& value : container.get<bool>())
-		value = !value;
-	container.erase_if<bool>(std::logical_not<>());
-
-	ASSERT_EQ(container.size<bool>(), size_t{ 1 });
-	ASSERT_TRUE(container.first<bool>());
-}
-
 TEST_F(test_heterogeneous_container, copy_has_its_own_values)
 {
 	const auto source = make_container();
@@ -940,6 +926,14 @@ TEST_F(test_heterogeneous_container, const_array_and_pointer_are_accepted)
 	ASSERT_TRUE(constructs_from_pointer);
 	ASSERT_TRUE(emplaces_literal);
 }
+
+#if defined(JANECEKVIT_TEST_BOOL_VALUE_IS_REJECTED)
+TEST_F(test_heterogeneous_container, bool_value_is_rejected)
+{
+	const container_type container(true);
+	ASSERT_EQ(container.size(), size_t{ 1 });
+}
+#endif
 
 #if defined(JANECEKVIT_TEST_MOVE_ONLY_VALUE_IS_REJECTED)
 TEST_F(test_heterogeneous_container, move_only_value_is_rejected)

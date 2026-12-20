@@ -319,6 +319,17 @@ if(PROJECT_IS_TOP_LEVEL)
             TIMEOUT 300
             RESOURCE_LOCK build_tree)
 
+        add_library(bool_value_is_rejected OBJECT EXCLUDE_FROM_ALL tests/test_heterogeneous_container.cpp)
+        target_link_libraries(bool_value_is_rejected PRIVATE framework gtest)
+        target_compile_definitions(bool_value_is_rejected PRIVATE JANECEKVIT_TEST_BOOL_VALUE_IS_REJECTED)
+
+        add_test(NAME test_heterogeneous_container.bool_value_is_rejected
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target bool_value_is_rejected --config $<CONFIG>)
+        set_tests_properties(test_heterogeneous_container.bool_value_is_rejected PROPERTIES
+            PASS_REGULAR_EXPRESSION "heterogeneous_container stores no bool"
+            TIMEOUT 300
+            RESOURCE_LOCK build_tree)
+
         add_library(move_only_value_is_rejected OBJECT EXCLUDE_FROM_ALL tests/test_heterogeneous_container.cpp)
         target_link_libraries(move_only_value_is_rejected PRIVATE framework gtest)
         target_compile_definitions(move_only_value_is_rejected PRIVATE JANECEKVIT_TEST_MOVE_ONLY_VALUE_IS_REJECTED)

@@ -244,15 +244,15 @@ if (const auto* limit = context.find<timeout>())
 	connection.wait(limit->seconds);
 ```
 
-- **Many values of a type**, such as the contributions of versions and modules of an application: `emplace` adds, `get<T>()` gives a `std::span<T>` of all and `call_all<T>()` calls all, in order of insertion. Between types there is no order. `get<bool>()` gives a view of `bool&` instead, because a `std::vector<bool>` has no `bool` to refer to.
+- **Many values of a type**, such as the contributions of versions and modules of an application: `emplace` adds, `get<T>()` gives a `std::span<T>` of all and `call_all<T>()` calls all, in order of insertion. Between types there is no order.
 - **One value of a type**, such as the context of a request: `set<T>(value)` replaces, `find<T>()` returns a pointer or `nullptr`. `first<T>()` returns the oldest value, not the last one added.
 - **The key is the exact type**, so give every meaning its own: `struct timeout { int seconds; };`, not an `int`. A bare lambda is found only by its own type, and an alias of `std::function` is shared by everything with that signature. Name an event with `struct order_created : std::function<void(order&)> { using function::function; };`; `emplace<order_created>(...)` constructs one value from all its arguments. Without a constructor that takes them all, only the first argument becomes the named type and the others are stored on their own.
 - **Missing types**: An operation over all values finds nothing when no `T` is stored, for a mistaken type as well; `contains<T>()` tells. `first<T>()`, `get<T>(position)`, `call_first<T>()` and `call<T>(position)` need a value and throw `bad_access`.
 - **Removal**: `erase_if<T>(predicate)` removes single values and returns their number, `clear<T>()` removes all of a type. A contribution can carry a version or a module id to select by.
 - **Changes** invalidate references, pointers and spans of the type that changes. A callback must not add to the container or remove from it.
 - **Threads**: The container is not synchronized; share it as `synchronization::concurrent::resource_owner<storage::heterogeneous_container>`. Callbacks called through a holder run under its lock and must not ask the owner for another one.
-- **Modules loaded at run time**: Before a module is unloaded, remove everything it stored, data too, from the container and from its copies: the code, the destructors and the type information live in the module. The application or the module itself may do it. Tried with a DLL (MSVC) and with `dlopen` (GCC 14), both sides built by the same compiler with the same runtime and version of this library. Mixing the release and the debug runtime of MSVC crashes.
-- **Values** have to be copyable. Those of one type lie next to each other in a `std::vector`.
+- **Modules loaded at run time**: Before a module is unloaded, the application removes everything that the module stored, data too, with `erase_if<T>()` or `clear<T>()`, and the same in every copy of the container. The module must not do it itself: what it leaves behind would still point into it. Tried with a DLL (MSVC) and with `dlopen` (GCC 14), both sides built by the same compiler with the same runtime and version of this library. Mixing the release and the debug runtime of MSVC crashes.
+- **Values** have to be copyable. Those of one type lie next to each other in a `std::vector`. A `bool` does not compile, because a `std::vector<bool>` has no references to give: wrap it, as in `struct dark_mode { bool enabled; };`.
 - **Construction**: A `std::tuple` or a `std::initializer_list` is stored as its elements; `emplace<std::tuple<int, int>>(1, 2)` keeps a tuple whole. Several values convert implicitly (`heterogeneous_container values = { 1, 2.5 };`), a single one does not: write `heterogeneous_container(5)`.
 - **Arrays and pointers**: A string literal is stored as `const char*`, a pointer as it is; what they point to is not copied. A writable array, such as a local `char buffer[16]`, does not compile: pass a `std::string`, or the pointer explicitly.
 
@@ -438,6 +438,7 @@ Version 2.1 changes these names and signatures:
 | --- | --- |
 | `heterogeneous_container<>`, `heterogeneous_container<my_type>` | `heterogeneous_container`; every type is stored without a wrapper |
 | `for (auto& value : values.get<T>()) value.get()` | `for (auto& value : values.get<T>()) value`; `get<T>()` returns a `std::span<T>` |
+| a `bool` as a value | does not compile: wrap it in a type of your own |
 | `begin()`, `end()`, `item`, `iterator` | removed: ask for the types by `get<T>()` |
 | `known_types`, `default_known_types`, `is_known_type` | removed |
 | `bad_access` from `get<T>()`, `visit<T>()` and `call_all<T>()` for a type never stored | an empty result; `contains<T>()` tells |

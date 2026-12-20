@@ -9,7 +9,6 @@
 #include <functional>
 #include <list>
 #include <memory>
-#include <ranges>
 #include <source_location>
 #include <span>
 #include <string>
@@ -113,10 +112,6 @@ public:
 		requires std::predicate<_Predicate&, const _T&>
 	size_t erase_if(_Predicate&& predicate)
 	{
-		const auto found = _groups.find(_type_key<_T>());
-		if (found == _groups.end())
-			return 0;
-
 		const auto values = get<_T>();
 		std::vector<size_t> kept_positions;
 		for (size_t position = 0; position < values.size(); ++position)
@@ -126,19 +121,14 @@ public:
 		}
 
 		const size_t removed = values.size() - kept_positions.size();
-		entries<_T> kept;
-		kept.values.reserve(kept_positions.size());
-		kept.adopters.reserve(kept_positions.size());
+		std::vector<_T> kept;
+		kept.reserve(kept_positions.size());
 		for (const size_t position : kept_positions)
-		{
-			kept.values.emplace_back(std::move(values[position]));
-			kept.adopters.emplace_back(_entries_of<_T>(found->second).adopters[position]);
-		}
+			kept.emplace_back(std::move(values[position]));
 
-		if (kept.values.empty())
-			_groups.erase(found);
-		else
-			kept.adopters.front()(*this, std::move(kept));
+		clear<_T>();
+		if (!kept.empty())
+			_groups.emplace(_type_key<_T>(), group{ std::move(kept), kept_positions.size() });
 		return removed;
 	}
 
@@ -154,7 +144,7 @@ public:
 	template <class _T>
 	void reserve(size_t capacity)
 	{
-		_entries_of<_T>(_group_of<_T>()).values.reserve(capacity);
+		_vector_of<_T>(_group_of<_T>()).reserve(capacity);
 	}
 
 	template <class _T = void>
@@ -216,16 +206,16 @@ public:
 	}
 
 	/// <summary>
-	/// The values of the type _T as a std::span, those of bool as a view of references; valid until the container changes.
+	/// The values of the type _T in order of insertion; valid until the container changes.
 	/// </summary>
 	template <class _T>
-	[[nodiscard]] auto get() const
+	[[nodiscard]] std::span<const _T> get() const
 	{
 		return _get<const _T>(*this);
 	}
 
 	template <class _T>
-	[[nodiscard]] auto get()
+	[[nodiscard]] std::span<_T> get()
 	{
 		return _get<_T>(*this);
 	}
@@ -307,28 +297,8 @@ public:
 private:
 	struct group
 	{
-		std::any entries;
+		std::any values;
 		size_t size = 0;
-	};
-
-	struct boolean
-	{
-		explicit boolean(bool stored)
-			: value(stored)
-		{
-		}
-
-		bool value = false;
-	};
-
-	template <class _T>
-	using stored_type = std::conditional_t<std::is_same_v<std::remove_cv_t<_T>, bool>, boolean, std::remove_cv_t<_T>>;
-
-	template <class _T>
-	struct entries
-	{
-		std::vector<stored_type<_T>> values;
-		std::vector<void (*)(heterogeneous_container&, entries&&)> adopters;
 	};
 
 	template <class... _Args>
@@ -366,11 +336,8 @@ private:
 		if constexpr (std::is_copy_constructible_v<value_type>)
 		{
 			auto& stored = _group_of<value_type>();
-			auto& [values, adopters] = _entries_of<value_type>(stored);
-			adopters.resize(values.size() + 1);
-			adopters.back() = &_adopt<value_type>;
-			values.emplace_back(std::forward<_Value>(value));
-			stored.size = values.size();
+			_vector_of<value_type>(stored).emplace_back(std::forward<_Value>(value));
+			++stored.size;
 		}
 		else
 		{
@@ -392,35 +359,24 @@ private:
 	{
 		auto found = _groups.find(_type_key<_T>());
 		if (found == _groups.end())
-			found = _groups.emplace(_type_key<_T>(), group{ entries<_T>() }).first;
+			found = _groups.emplace(_type_key<_T>(), group{ std::vector<_T>() }).first;
 		return found->second;
 	}
 
-	template <class _T>
-	static void _adopt(heterogeneous_container& container, entries<_T>&& kept)
-	{
-		const size_t size = kept.values.size();
-		container.clear<_T>();
-		container._groups.emplace(_type_key<_T>(), group{ std::move(kept), size });
-	}
-
 	template <class _T, class _Group>
-	static auto& _entries_of(_Group& stored)
+	static auto& _vector_of(_Group& stored)
 	{
-		return *std::any_cast<entries<std::remove_cv_t<_T>>>(std::addressof(stored.entries));
+		static_assert(!std::is_same_v<std::remove_cv_t<_T>, bool>, "heterogeneous_container stores no bool: std::vector<bool> gives no references, wrap it in a type of your own");
+		return *std::any_cast<std::vector<std::remove_cv_t<_T>>>(std::addressof(stored.values));
 	}
 
 	template <class _T, class _Container>
-	static auto _get(_Container& container)
+	static std::span<_T> _get(_Container& container)
 	{
-		std::span<std::conditional_t<std::is_const_v<_T>, const stored_type<_T>, stored_type<_T>>> values;
-		if (const auto found = container._groups.find(_type_key<_T>()); found != container._groups.end())
-			values = _entries_of<_T>(found->second).values;
-
-		if constexpr (std::is_same_v<stored_type<_T>, boolean>)
-			return std::views::transform(values, &boolean::value);
-		else
-			return values;
+		const auto found = container._groups.find(_type_key<_T>());
+		if (found == container._groups.end())
+			return {};
+		return _vector_of<_T>(found->second);
 	}
 
 	template <class _T, class _Container>
