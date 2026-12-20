@@ -17,6 +17,7 @@ Header-only C++ library of small building blocks: exceptions with formatted text
   - [Synchronization primitives](#synchronization-primitives): [Concurrent Data Structures](#concurrent-data-structures), [Mirrored Resource Owner](#mirrored-resource-owner), [Lock-owner Mechanisms](#lock-owner-mechanisms), [Signalization](#signalization), [Wait for Multiple Signals](#wait-for-multiple-signals)
   - [Multi-threaded Extensions](#multi-threaded-extensions): [Async](#async), [Sync Thread Pool](#sync-thread-pool)
   - [Tracing and Logging](#tracing-and-logging)
+- [Migrating from 2.0](#migrating-from-20)
 - [Migrating from 1.x](#migrating-from-1x)
 - [License](#license)
 
@@ -40,7 +41,7 @@ include(FetchContent)
 FetchContent_Declare(
     framework
     GIT_REPOSITORY https://github.com/janecekvit/framework.git
-    GIT_TAG        v2.0.0 # pin a release tag or a commit
+    GIT_TAG        v2.1.0 # pin a release tag or a commit
 )
 FetchContent_MakeAvailable(framework)
 
@@ -57,7 +58,7 @@ cmake --install framework-build --prefix <prefix>
 ```
 
 ```cmake
-find_package(framework 2.0 REQUIRED)
+find_package(framework 2.1 REQUIRED)
 target_link_libraries(my_app PRIVATE framework::framework)
 ```
 
@@ -226,12 +227,32 @@ Example: [`examples/property.cpp`](examples/property.cpp)
 
 #### Heterogeneous Container
 
-`janecekvit/storage/heterogeneous_container.h` stores copy-constructible objects of different types in one container and gives them back by type.
+`janecekvit/storage/heterogeneous_container.h` is a bag of values that the code storing them and the code reading them find by their type alone; the code between them does not need to know the types. It fits when nobody knows all the types in one place and a missing value is normal. When they are known, as in a configuration, use a `struct`.
 
-- **Known types** are stored in a `std::variant`, all others in a `std::any`. Add your own to the known ones for speed: `storage::heterogeneous_container<my_custom_type>`.
-- **Iteration**: The container is a forward range of its `item`s; `item::is_type<T>()` and `item::get<T>()` read one.
-- **Construction**: Several values convert implicitly (`heterogeneous_container<> values = { 1, 2.5 };`), a single one does not: write `heterogeneous_container<>(5)`.
-- **Missing types**: `size<T>()`, `empty<T>()`, `contains<T>()` and `clear<T>()` accept a type that was never stored; `get<T>()`, `first<T>()`, `visit<T>()` and the `call` functions throw `bad_access`.
+```cpp
+storage::heterogeneous_container contributions;
+contributions.emplace(menu_item{ "Orders" });
+contributions.emplace<order_created>([](order& placed) { placed.total += 10; });
+
+for (const auto& item : contributions.get<menu_item>())
+	menu.add(item.title);
+contributions.call_all<order_created>(placed);
+
+storage::heterogeneous_container context;
+context.set<timeout>(timeout{ 5 });
+if (const auto* limit = context.find<timeout>())
+	connection.wait(limit->seconds);
+```
+
+- **Many values of a type**, such as the contributions of versions and modules of an application: `emplace` adds, `get<T>()` gives a `std::span<T>` of all and `call_all<T>()` calls all, in order of insertion. Between types there is no order.
+- **One value of a type**, such as the context of a request: `set<T>(value)` replaces, `find<T>()` returns a pointer or `nullptr`. `first<T>()` returns the oldest value, not the last one added.
+- **The key is the exact type**, so give every meaning its own: `struct timeout { int seconds; };`, not an `int`. A bare lambda is found only by its own type, and an alias of `std::function` is shared by everything with that signature. Name an event with `struct order_created : std::function<void(order&)> { using function::function; };`; `emplace<order_created>(...)` constructs one value from all its arguments. Without a constructor that takes them all, only the first argument becomes the named type and the others are stored on their own.
+- **Missing types**: An operation over all values finds nothing when no `T` is stored, for a mistaken type as well; `contains<T>()` tells. `first<T>()`, `get<T>(position)`, `call_first<T>()` and `call<T>(position)` need a value and throw `bad_access`.
+- **Removal**: `erase_if<T>(predicate)` removes single values and returns their number, `clear<T>()` removes all of a type. A contribution can carry a version or a module id to select by.
+- **Changes** invalidate references, pointers and spans of the type that changes. A callback must not add to the container or remove from it.
+- **Threads**: The container is not synchronized; share it as `synchronization::concurrent::resource_owner<storage::heterogeneous_container>`. Callbacks called through a holder run under its lock and must not ask the owner for another one.
+- **Values** have to be copyable. Those of one type lie next to each other in a `std::vector`. A `bool` does not compile, because a `std::vector<bool>` has no references to give: wrap it, as in `struct dark_mode { bool enabled; };`.
+- **Construction**: A `std::tuple` or a `std::initializer_list` is stored as its elements; `emplace<std::tuple<int, int>>(1, 2)` keeps a tuple whole. Several values convert implicitly (`heterogeneous_container values = { 1, 2.5 };`), a single one does not: write `heterogeneous_container(5)`.
 - **Arrays and pointers**: A string literal is stored as `const char*`, a pointer as it is; what they point to is not copied. A writable array, such as a local `char buffer[16]`, does not compile: pass a `std::string`, or the pointer explicitly.
 
 Example: [`examples/heterogeneous_container.cpp`](examples/heterogeneous_container.cpp)
@@ -389,6 +410,38 @@ Example: [`examples/sync_thread_pool.cpp`](examples/sync_thread_pool.cpp)
 - **Queue limit**: The queue grows without a limit unless `set_queue_limit(n)` is set; a full queue then drops its oldest event, and `dropped_events()` counts them.
 
 Example: [`examples/trace.cpp`](examples/trace.cpp)
+
+## Migrating from 2.0
+
+Version 2.1 changes these names and signatures:
+
+| 2.0 | 2.1 |
+| --- | --- |
+| `exception(format, std::make_tuple(arguments...))` | `exception(format, arguments...)`; a tuple left in an old call is one argument |
+| `exception` with wide text | `wide_exception` in `exception/wide_exception.h` |
+| `throw_exception(format, arguments...)` | removed: `throw exception(format, arguments...)`, or `throw wide_exception(...)` for a wide format |
+| `trace_event`, `trace::create`, `event::priority` | `trace::log` with a `tracing::level`; `event::line_level` |
+| `utility::property` with a getter and a setter | `utility::accessor_property`; its getter returns by value |
+| `utility::lazy_action<_Ret, _Args...>` spelled by hand, `action(5, 9)` | `utility::make_lazy`; the action is called without arguments |
+| `thread::async::create` | removed: `thread::async::run`, or `std::async(std::launch::async, ...)` |
+| `memory::not_null_ptr::get()` as a writable reference | a const reference |
+| `utility/numeric.h`, `utility::factorial` | removed |
+| `constraints::format_outout` | `constraints::format_output` |
+| `synchronization/atomic_concurrent.h` | removed: `synchronization::mirrored::resource_owner` |
+| `storage::parameter_pack_legacy` | removed: `storage::parameter_pack` |
+| `conversions::to_string`, `to_wstring` in the encoding of the C locale | UTF-8; `to_locale_string`, `to_locale_wstring` keep the old behavior |
+
+`storage::heterogeneous_container` keeps the values of one type in a `std::vector` of that type:
+
+| 2.0 | 2.1 |
+| --- | --- |
+| `heterogeneous_container<>`, `heterogeneous_container<my_type>` | `heterogeneous_container`; every type is stored without a wrapper |
+| `for (auto& value : values.get<T>()) value.get()` | `for (auto& value : values.get<T>()) value`; `get<T>()` returns a `std::span<T>` |
+| a `bool` as a value | does not compile: wrap it in a type of your own |
+| `begin()`, `end()`, `item`, `iterator` | removed: ask for the types by `get<T>()` |
+| `known_types`, `default_known_types`, `is_known_type` | removed |
+| `bad_access` from `get<T>()`, `visit<T>()` and `call_all<T>()` for a type never stored | an empty result; `contains<T>()` tells |
+| `synchronization/concurrent.h` included by `storage/heterogeneous_container.h` | include it where it is used |
 
 ## Migrating from 1.x
 

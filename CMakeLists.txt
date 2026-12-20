@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Framework VERSION 2.0.0 LANGUAGES CXX)
+project(Framework VERSION 2.1.0 LANGUAGES CXX)
 
 option(FRAMEWORK_INSTALL "Generate the framework install rules" ${PROJECT_IS_TOP_LEVEL})
 
@@ -316,6 +316,28 @@ if(PROJECT_IS_TOP_LEVEL)
             COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target raw_pointer_make_required_is_deprecated --config $<CONFIG>)
         set_tests_properties(test_not_null_ptr.raw_pointer_make_required_is_deprecated PROPERTIES
             PASS_REGULAR_EXPRESSION "make_required\\(raw\\) deletes the pointer"
+            TIMEOUT 300
+            RESOURCE_LOCK build_tree)
+
+        add_library(bool_value_is_rejected OBJECT EXCLUDE_FROM_ALL tests/test_heterogeneous_container.cpp)
+        target_link_libraries(bool_value_is_rejected PRIVATE framework gtest)
+        target_compile_definitions(bool_value_is_rejected PRIVATE JANECEKVIT_TEST_BOOL_VALUE_IS_REJECTED)
+
+        add_test(NAME test_heterogeneous_container.bool_value_is_rejected
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target bool_value_is_rejected --config $<CONFIG>)
+        set_tests_properties(test_heterogeneous_container.bool_value_is_rejected PROPERTIES
+            PASS_REGULAR_EXPRESSION "heterogeneous_container stores no bool"
+            TIMEOUT 300
+            RESOURCE_LOCK build_tree)
+
+        add_library(move_only_value_is_rejected OBJECT EXCLUDE_FROM_ALL tests/test_heterogeneous_container.cpp)
+        target_link_libraries(move_only_value_is_rejected PRIVATE framework gtest)
+        target_compile_definitions(move_only_value_is_rejected PRIVATE JANECEKVIT_TEST_MOVE_ONLY_VALUE_IS_REJECTED)
+
+        add_test(NAME test_heterogeneous_container.move_only_value_is_rejected
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target move_only_value_is_rejected --config $<CONFIG>)
+        set_tests_properties(test_heterogeneous_container.move_only_value_is_rejected PROPERTIES
+            PASS_REGULAR_EXPRESSION "heterogeneous_container stores only values that can be copied"
             TIMEOUT 300
             RESOURCE_LOCK build_tree)
 
