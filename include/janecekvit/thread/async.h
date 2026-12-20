@@ -4,8 +4,8 @@ Copyright (c) 2018 Vit Janecek. All rights reserved.
 async.h
 Purpose:	header file of coroutine tasks in the style of async and await: a lazy task for co_await and co_return,
 			sync_wait and start to leave the coroutine world, spawn to start a task now and await it later,
-			when_all to run tasks together, run to call a function on a thread of std::async or of a thread pool
-			and cancellation through std::stop_token
+			completion_source for a task that a callback finishes, when_all to run tasks together,
+			run to call a function on a thread of std::async or of a thread pool and cancellation through std::stop_token
 
 @author:  Vit Janecek
 @mailto:  <mailto:janecekvit@outlook.com>
@@ -42,6 +42,9 @@ class task;
 
 template <typename _T = void>
 class spawned_task;
+
+template <typename _T = void>
+class completion_source;
 
 namespace details
 {
@@ -534,7 +537,7 @@ task<call_result_t<_F, _Args...>> call_on(_Scheduler& scheduler, _F function, _A
 using thread::operation_canceled;
 
 /// <summary>
-/// Result of spawn() and run(): a task that is already running. co_await gives its result once it has finished and rethrows an exception that left it.
+/// Result of spawn(), run() and completion_source::get_task(): a task that is already running. co_await gives its result once it has finished and rethrows an exception that left it.
 /// Move-only and awaited once; when it is discarded, the task keeps running on its own and its exception is lost.
 /// </summary>
 template <typename _T>
@@ -580,12 +583,84 @@ private:
 	template <typename _Result>
 	friend spawned_task<_Result> spawn(task<_Result> awaited);
 
+	friend completion_source<_T>;
+
 	explicit spawned_task(std::shared_ptr<details::spawn_state<_T>> state) noexcept
 		: _state(std::move(state))
 	{
 	}
 
 	std::shared_ptr<details::spawn_state<_T>> _state;
+};
+
+/// <summary>
+/// Source of a task that a callback or another thread finishes, the way TaskCompletionSource does in C#. Copies finish the same task and the first result wins.
+/// When the last copy is destroyed without a result, the co_await of the task throws operation_canceled.
+/// </summary>
+template <typename _T>
+class completion_source
+{
+	struct shared_result
+	{
+		~shared_result()
+		{
+			if (!finished.exchange(true))
+				details::spawn_promise<_T>{ state }.set_exception(std::make_exception_ptr(operation_canceled{}));
+		}
+
+		std::atomic<bool> finished{ false };
+		std::shared_ptr<details::spawn_state<_T>> state = std::make_shared<details::spawn_state<_T>>();
+	};
+
+public:
+	/// <summary>
+	/// Gives the task that the source finishes. Call it once.
+	/// </summary>
+	[[nodiscard]] spawned_task<_T> get_task() const noexcept
+	{
+		return spawned_task<_T>{ _shared->state };
+	}
+
+	/// <summary>
+	/// Finishes the task with a value built from the arguments, from no argument for a task of void.
+	/// A coroutine that awaits the task continues inside this call, so hold no lock around it.
+	/// </summary>
+	/// <returns>False when the task already has a result, which stays.</returns>
+	template <typename... _Value>
+		requires std::constructible_from<details::when_all_value<_T>, _Value...>
+	bool set_value(_Value&&... value)
+	{
+		if (_shared->finished.exchange(true))
+			return false;
+
+		try
+		{
+			details::spawn_promise<_T>{ _shared->state }.set_value(std::forward<_Value>(value)...);
+		}
+		catch (...)
+		{
+			_shared->finished = false;
+			throw;
+		}
+
+		return true;
+	}
+
+	/// <summary>
+	/// Finishes the task with an exception, which its co_await rethrows. A coroutine that awaits the task continues inside this call.
+	/// </summary>
+	/// <returns>False when the task already has a result, which stays.</returns>
+	bool set_exception(std::exception_ptr error)
+	{
+		if (_shared->finished.exchange(true))
+			return false;
+
+		details::spawn_promise<_T>{ _shared->state }.set_exception(std::move(error));
+		return true;
+	}
+
+private:
+	std::shared_ptr<shared_result> _shared = std::make_shared<shared_result>();
 };
 
 /// <summary>
