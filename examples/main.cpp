@@ -16,7 +16,6 @@ constexpr std::array all_examples{
 	example("concurrent", examples::run_concurrent),
 	example("exception", examples::run_exception),
 	example("extension_method", examples::run_extension_method),
-	example("heterogeneous_container", examples::run_heterogeneous_container),
 	example("lock_owner", examples::run_lock_owner),
 	example("mirrored", examples::run_mirrored),
 	example("not_null_ptr", examples::run_not_null_ptr),
@@ -26,6 +25,7 @@ constexpr std::array all_examples{
 	example("signal", examples::run_signal),
 	example("sync_thread_pool", examples::run_sync_thread_pool),
 	example("trace", examples::run_trace),
+	example("type_map", examples::run_type_map),
 	example("wait_for_multiple_signals", examples::run_wait_for_multiple_signals),
 };
 } // namespace

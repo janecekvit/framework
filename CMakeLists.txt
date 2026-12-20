@@ -20,6 +20,7 @@ set(FRAMEWORK_HEADERS
     include/janecekvit/storage/heterogeneous_container.h
     include/janecekvit/storage/parameter_pack.h
     include/janecekvit/storage/resource_wrapper.h
+    include/janecekvit/storage/type_map.h
     include/janecekvit/synchronization/concurrent.h
     include/janecekvit/synchronization/lock_owner.h
     include/janecekvit/synchronization/mirrored.h
@@ -247,12 +248,12 @@ if(PROJECT_IS_TOP_LEVEL)
             tests/test_sync_thread_pool.cpp
             tests/test_exception.cpp
             tests/test_finally.cpp
-            tests/test_heterogeneous_container.cpp
             tests/test_lazy.cpp
             tests/test_mirrored.cpp
             tests/test_parameter_pack.cpp
             tests/test_resource_wrapper.cpp
             tests/test_trace.cpp
+            tests/test_type_map.cpp
             tests/test_wait_for_multiple_signals.cpp
             tests/test_not_null_ptr.cpp
             tests/test_lock_owner.cpp
@@ -319,25 +320,37 @@ if(PROJECT_IS_TOP_LEVEL)
             TIMEOUT 300
             RESOURCE_LOCK build_tree)
 
-        add_library(bool_value_is_rejected OBJECT EXCLUDE_FROM_ALL tests/test_heterogeneous_container.cpp)
-        target_link_libraries(bool_value_is_rejected PRIVATE framework gtest)
-        target_compile_definitions(bool_value_is_rejected PRIVATE JANECEKVIT_TEST_BOOL_VALUE_IS_REJECTED)
+        add_library(heterogeneous_container_is_deprecated OBJECT EXCLUDE_FROM_ALL tests/test_type_map.cpp)
+        target_link_libraries(heterogeneous_container_is_deprecated PRIVATE framework gtest)
+        target_compile_definitions(heterogeneous_container_is_deprecated PRIVATE JANECEKVIT_TEST_HETEROGENEOUS_CONTAINER_IS_DEPRECATED)
+        target_compile_options(heterogeneous_container_is_deprecated PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/we4996,-Werror=deprecated-declarations>)
 
-        add_test(NAME test_heterogeneous_container.bool_value_is_rejected
-            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target bool_value_is_rejected --config $<CONFIG>)
-        set_tests_properties(test_heterogeneous_container.bool_value_is_rejected PROPERTIES
-            PASS_REGULAR_EXPRESSION "heterogeneous_container stores no bool"
+        add_test(NAME test_type_map.heterogeneous_container_is_deprecated
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target heterogeneous_container_is_deprecated --config $<CONFIG>)
+        set_tests_properties(test_type_map.heterogeneous_container_is_deprecated PROPERTIES
+            PASS_REGULAR_EXPRESSION "use type_map"
             TIMEOUT 300
             RESOURCE_LOCK build_tree)
 
-        add_library(move_only_value_is_rejected OBJECT EXCLUDE_FROM_ALL tests/test_heterogeneous_container.cpp)
+        add_library(bool_value_is_rejected OBJECT EXCLUDE_FROM_ALL tests/test_type_map.cpp)
+        target_link_libraries(bool_value_is_rejected PRIVATE framework gtest)
+        target_compile_definitions(bool_value_is_rejected PRIVATE JANECEKVIT_TEST_BOOL_VALUE_IS_REJECTED)
+
+        add_test(NAME test_type_map.bool_value_is_rejected
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target bool_value_is_rejected --config $<CONFIG>)
+        set_tests_properties(test_type_map.bool_value_is_rejected PROPERTIES
+            PASS_REGULAR_EXPRESSION "type_map stores no bool"
+            TIMEOUT 300
+            RESOURCE_LOCK build_tree)
+
+        add_library(move_only_value_is_rejected OBJECT EXCLUDE_FROM_ALL tests/test_type_map.cpp)
         target_link_libraries(move_only_value_is_rejected PRIVATE framework gtest)
         target_compile_definitions(move_only_value_is_rejected PRIVATE JANECEKVIT_TEST_MOVE_ONLY_VALUE_IS_REJECTED)
 
-        add_test(NAME test_heterogeneous_container.move_only_value_is_rejected
+        add_test(NAME test_type_map.move_only_value_is_rejected
             COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target move_only_value_is_rejected --config $<CONFIG>)
-        set_tests_properties(test_heterogeneous_container.move_only_value_is_rejected PROPERTIES
-            PASS_REGULAR_EXPRESSION "heterogeneous_container stores only values that can be copied"
+        set_tests_properties(test_type_map.move_only_value_is_rejected PROPERTIES
+            PASS_REGULAR_EXPRESSION "type_map stores only values that can be copied"
             TIMEOUT 300
             RESOURCE_LOCK build_tree)
 
@@ -374,7 +387,6 @@ if(PROJECT_IS_TOP_LEVEL)
             concurrent
             exception
             extension_method
-            heterogeneous_container
             lock_owner
             mirrored
             not_null_ptr
@@ -384,6 +396,7 @@ if(PROJECT_IS_TOP_LEVEL)
             signal
             sync_thread_pool
             trace
+            type_map
             wait_for_multiple_signals
         )
 

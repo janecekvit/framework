@@ -11,6 +11,7 @@
 #include "janecekvit/storage/heterogeneous_container.h"
 #include "janecekvit/storage/parameter_pack.h"
 #include "janecekvit/storage/resource_wrapper.h"
+#include "janecekvit/storage/type_map.h"
 #include "janecekvit/synchronization/concurrent.h"
 #include "janecekvit/synchronization/lock_owner.h"
 #include "janecekvit/synchronization/mirrored.h"
