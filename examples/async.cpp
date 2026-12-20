@@ -170,6 +170,18 @@ void compute_on_another_thread_with_run()
 	std::cout << "run: co_await gave the result of the function: " << total << '\n';
 }
 
+void start_a_coroutine_on_another_thread_with_run()
+{
+	const std::thread::id caller = std::this_thread::get_id();
+	const auto [quotient, on_another_thread] = async::sync_wait(async::run([caller]() -> async::task<std::pair<int, bool>>
+		{
+			const int value = co_await divide(84, 2);
+			co_return std::pair{ value, std::this_thread::get_id() != caller };
+		}));
+	std::cout << "run: a lambda that is a coroutine started on another thread: " << on_another_thread << '\n';
+	std::cout << "run: the task it awaited there gave: " << quotient << '\n';
+}
+
 void share_a_few_threads_with_run_and_a_pool()
 {
 	constexpr int functions = 6;
@@ -310,6 +322,7 @@ void examples::run_async()
 	catch_an_exception_of_an_awaited_task();
 	wait_for_a_network_with_spawn();
 	compute_on_another_thread_with_run();
+	start_a_coroutine_on_another_thread_with_run();
 	share_a_few_threads_with_run_and_a_pool();
 	run_tasks_together_with_when_all();
 	move_a_coroutine_to_the_pool();

@@ -358,6 +358,7 @@ What to call depends on what the work does:
 | a task whose result is needed now | `co_await f()` | here | `await F()` |
 | a task that **waits**, for a network or a timer | `async::spawn(f())` | here, up to its first wait | `var t = F();` |
 | a function that **computes or blocks** | `async::run(compute, 1)` | on another thread | `Task.Run(() => Compute(1))` |
+| a **coroutine** that has to start on another thread | `async::run([&]() -> async::task<int> { ... })` | on another thread, up to its first wait | `Task.Run(async () => ...)` |
 | **many** such functions, or a limit on threads | `async::run(pool, compute, 1)` | on a thread of the pool | `Task.Run(() => Compute(1))` |
 | several tasks together | `co_await async::when_all(f(), g())` | as each of them | `await Task.WhenAll(F(), G())` |
 | a task, from code that is not a coroutine | `async::sync_wait(f())` | here, and blocks the thread | `F().GetAwaiter().GetResult()` |
@@ -368,12 +369,12 @@ What to call depends on what the work does:
 How it behaves:
 
 - **A `task` is lazy**: Calling the function runs nothing; the task starts when it is awaited or passed to `spawn`, `start` or `sync_wait`. `when_all` gives a lazy task as well; to start it now, write `async::spawn(async::when_all(...))`. `task` and `spawned_task` are move-only and awaited once.
-- **`run` takes the function and its arguments**, or a lambda. In `run(compute(1))` the calling thread would compute first and pass only the result. The arguments are copied before `run` returns; `std::ref(value)` passes a reference.
+- **`run` takes the function and its arguments**, or a lambda. In `run(compute(1))` the calling thread would compute first and pass only the result. The arguments are copied before `run` returns; `std::ref(value)` passes a reference. A task that the function returns, as a lambda that is a coroutine does, runs as part of the call, and `run` gives its result.
 - **Exceptions** are rethrown at the `co_await`, including the `std::system_error` of a thread that `run` could not start.
 - **A discarded `spawned_task` or `std::future`** leaves the work running and loses its exception.
 - **`when_all`** takes `task` and `spawned_task`, as arguments or in a `std::vector`, and gives the results in that order, `std::monostate` for a `task<>` among the arguments. The first exception in that order is rethrown once everything has finished.
 - **The thread after `co_await`** is the one that finished the awaited work, or the same one when the work had finished before. To move a coroutine for certain, write `co_await pool.schedule()`.
-- **`run` without a pool** calls `std::async` every time. That starts a new thread, which costs more than a pool; MSVC takes a thread of the Windows thread pool instead. The program waits for these threads when it ends; where they have to finish sooner, use a pool, whose destructor waits for them.
+- **`run` without a pool** calls `std::async` every time. That starts a new thread, which costs more than a pool; MSVC takes a thread of the Windows thread pool instead. The program waits for these threads when it ends; where they have to finish sooner, use a pool, whose destructor waits for them. In a DLL on Windows that wait never ends while a function still runs, because Windows stops the threads before it destroys the objects of the DLL; there, use a pool or wait for the work before the process exits.
 
 **Cancellation** works as in C#, with `std::stop_source` for `CancellationTokenSource` and `std::stop_token` for `CancellationToken`. A task asks `token.stop_requested()` and ends by throwing `async::operation_canceled`. `run(function, token)` and `run(pool, function, token)` do not call the function when the stop was requested before its thread got to it; a function that takes the token itself gets it and is always called. `pool.clear()` drops the functions and coroutines that still wait in the queue. Where the function was not called, the `co_await` throws `operation_canceled`.
 
@@ -381,7 +382,7 @@ Rules that the compiler does not check:
 
 - **No lock across `co_await`**: The coroutine may continue on another thread, and a mutex has to be unlocked by the thread that locked it. Release every `std::lock_guard` and every holder of a `concurrent::resource_owner` first.
 - **References have to outlive the work**: A task keeps a reference parameter as a reference, and a function passed to `run` keeps what it captured by reference. That is safe when the work is awaited in the same expression, and dangles when the work outlives the object.
-- **A lambda that is a coroutine** keeps its captures in the lambda, not in the task, so the lambda has to outlive the task. Do not pass one to `run`: it gives back the inner task without running it.
+- **A lambda that is a coroutine** keeps its captures in the lambda, not in the task, so the lambda has to outlive the task. `run` keeps the lambda and the copies of its arguments until the task has finished; anywhere else, keep the lambda in a variable for that long.
 - **No `sync_wait` on a pool thread**: It blocks that worker. When every worker waits for work queued on the same pool, none can do it.
 - **GCC below `-O2`**: A loop that awaits a long run of tasks which finish without waiting grows the stack with every iteration, because GCC 14 makes no tail call there. MSVC and Clang do not need optimization for it.
 

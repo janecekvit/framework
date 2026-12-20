@@ -504,12 +504,30 @@ private:
 	std::future<void> _retired;
 };
 
+template <typename _Result>
+struct call_result
+{
+	using type = _Result;
+};
+
+template <lazy_or_running_task _Task>
+struct call_result<_Task>
+{
+	using type = task_result_t<_Task>;
+};
+
+template <typename _F, typename... _Args>
+using call_result_t = typename call_result<std::decay_t<std::invoke_result_t<_F, _Args...>>>::type;
+
 template <typename _Scheduler, typename _F, typename... _Args>
 	requires std::invocable<_F, _Args...>
-task<std::decay_t<std::invoke_result_t<_F, _Args...>>> call_on(_Scheduler& scheduler, _F function, _Args... arguments)
+task<call_result_t<_F, _Args...>> call_on(_Scheduler& scheduler, _F function, _Args... arguments)
 {
 	co_await scheduler.schedule();
-	co_return std::invoke(std::move(function), std::move(arguments)...);
+	if constexpr (lazy_or_running_task<std::decay_t<std::invoke_result_t<_F, _Args...>>>)
+		co_return co_await std::invoke(std::move(function), std::move(arguments)...);
+	else
+		co_return std::invoke(std::move(function), std::move(arguments)...);
 }
 } // namespace details
 
@@ -664,12 +682,12 @@ template <details::lazy_or_running_task _Task>
 
 /// <summary>
 /// Starts to call function with copies of the arguments at once on a thread started through std::async, the way Task.Run does in C#.
-/// The program waits at its end for every thread started this way.
+/// A task that function returns, as a lambda that is a coroutine does, runs as part of the call. The program waits at its end for every thread started this way.
 /// </summary>
 /// <returns>The running call; its co_await also rethrows std::system_error when no thread could be started.</returns>
 template <typename _F, typename... _Args>
 	requires std::invocable<_F, _Args...>
-[[nodiscard]] spawned_task<std::decay_t<std::invoke_result_t<_F, _Args...>>> run(_F function, _Args... arguments)
+[[nodiscard]] spawned_task<details::call_result_t<_F, _Args...>> run(_F function, _Args... arguments)
 {
 	return spawn(details::call_on(details::async_threads::shared(), std::move(function), std::move(arguments)...));
 }
@@ -696,18 +714,18 @@ template <std::invocable _F>
 /// </summary>
 /// <returns>The running call; its co_await throws operation_canceled when the token was asked to stop before the call.</returns>
 template <std::invocable _F>
-[[nodiscard]] spawned_task<std::decay_t<std::invoke_result_t<_F>>> run(_F function, std::stop_token token)
+[[nodiscard]] spawned_task<details::call_result_t<_F>> run(_F function, std::stop_token token)
 {
 	return run(details::call_unless_stopped(std::move(function), std::move(token)));
 }
 
 /// <summary>
-/// Queues function with copies of the arguments at once for a thread of the pool.
+/// Queues function with copies of the arguments at once for a thread of the pool. A task that function returns runs as part of the call.
 /// </summary>
 /// <returns>The queued or running call; its co_await throws operation_canceled when clear() dropped it from the queue.</returns>
 template <typename _F, typename... _Args>
 	requires std::invocable<_F, _Args...>
-[[nodiscard]] spawned_task<std::decay_t<std::invoke_result_t<_F, _Args...>>> run(sync_thread_pool& pool, _F function, _Args... arguments)
+[[nodiscard]] spawned_task<details::call_result_t<_F, _Args...>> run(sync_thread_pool& pool, _F function, _Args... arguments)
 {
 	return spawn(details::call_on(pool, std::move(function), std::move(arguments)...));
 }
@@ -717,7 +735,7 @@ template <typename _F, typename... _Args>
 /// </summary>
 /// <returns>The queued or running call; its co_await throws operation_canceled when the token was asked to stop before the call or clear() dropped it from the queue.</returns>
 template <std::invocable _F>
-[[nodiscard]] spawned_task<std::decay_t<std::invoke_result_t<_F>>> run(sync_thread_pool& pool, _F function, std::stop_token token)
+[[nodiscard]] spawned_task<details::call_result_t<_F>> run(sync_thread_pool& pool, _F function, std::stop_token token)
 {
 	return run(pool, details::call_unless_stopped(std::move(function), std::move(token)));
 }
