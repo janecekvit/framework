@@ -26,6 +26,7 @@ Purpose:	header file of static thread pool class
 #include <stdexcept>
 #include <stop_token>
 #include <thread>
+#include <type_traits>
 #include <utility>
 
 namespace janecekvit::thread
@@ -86,8 +87,9 @@ public:
 		template <typename _Fn>
 		struct callable : callable_base
 		{
-			explicit callable(_Fn&& function)
-				: _function(std::move(function))
+			template <typename _Fwd>
+			explicit callable(_Fwd&& function)
+				: _function(std::forward<_Fwd>(function))
 			{
 			}
 
@@ -105,8 +107,9 @@ public:
 		virtual ~move_only_function() = default;
 
 		template <typename _F>
+			requires(!std::is_same_v<std::remove_cvref_t<_F>, move_only_function>) && std::is_invocable_v<std::decay_t<_F>&>
 		move_only_function(_F&& function)
-			: _function(std::make_unique<callable<_F>>(std::move(function)))
+			: _function(std::make_unique<callable<std::decay_t<_F>>>(std::forward<_F>(function)))
 		{
 		}
 

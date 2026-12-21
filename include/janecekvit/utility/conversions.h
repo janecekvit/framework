@@ -232,7 +232,10 @@ inline std::wstring to_locale_wstring(const std::string& text)
 /// Joins the items of the container, each converted to _String, with ", ".
 /// </summary>
 template <constraints::string_type _String, class _Container>
-	requires constraints::is_container_v<_Container>
+	requires constraints::is_container_v<_Container> && requires(const _Container& items, _String joined) {
+		_String(*items.begin());
+		joined += *items.begin();
+	}
 _String to_string(const _Container& container)
 {
 	auto item = container.begin();

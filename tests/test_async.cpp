@@ -306,6 +306,30 @@ async::task<std::thread::id> thread_after_schedule_repeated_on_cancellation(sync
 
 #endif
 
+class value_built_when_told
+{
+public:
+	explicit value_built_when_told(int number) noexcept
+		: _number(number)
+	{
+	}
+
+	value_built_when_told(std::promise<void>& building, const std::future<void>& told_to_fail)
+	{
+		building.set_value();
+		told_to_fail.wait();
+		throw std::runtime_error("value refused");
+	}
+
+	[[nodiscard]] int number() const noexcept
+	{
+		return _number;
+	}
+
+private:
+	int _number = 0;
+};
+
 class test_async : public ::testing::Test
 {
 };
@@ -689,6 +713,39 @@ TEST_F(test_async, completion_source_has_no_result_after_set_value_that_threw)
 	auto result = async::start(source.get_task());
 	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
 	ASSERT_EQ(result.get(), "b");
+}
+
+TEST_F(test_async, value_set_while_another_value_fails_to_build_is_kept)
+{
+	async::completion_source<value_built_when_told> source;
+	std::promise<void> building;
+	std::promise<void> fail;
+	auto building_started = building.get_future();
+	auto failing = std::async(std::launch::async, [&source, &building, told_to_fail = fail.get_future()]()
+		{
+			static_cast<void>(source.set_value(building, told_to_fail));
+		});
+	const auto building_reached = finishes(building_started);
+
+	const bool value_taken = source.set_value(5);
+	fail.set_value();
+
+	ASSERT_TRUE(building_reached);
+	ASSERT_TRUE(value_taken);
+	ASSERT_THROW(failing.get(), std::runtime_error);
+	auto result = async::start(source.get_task());
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(result.get().number(), 5);
+}
+
+TEST_F(test_async, moved_from_completion_source_reports_missing_state)
+{
+	async::completion_source<int> source;
+	const auto taken = std::move(source);
+
+	ASSERT_THROW(std::ignore = source.set_value(5), std::future_error);
+	ASSERT_THROW(std::ignore = source.set_exception(std::make_exception_ptr(std::runtime_error("failed"))), std::future_error);
+	ASSERT_THROW(static_cast<void>(source.get_task()), std::future_error);
 }
 
 TEST_F(test_async, completion_source_takes_result_after_its_task_was_discarded)
@@ -1485,6 +1542,20 @@ TEST_F(test_async, run_with_pool_dropped_by_clear_does_not_call_function)
 }
 
 #endif // defined(JANECEKVIT_HAS_JTHREAD)
+
+#if defined(JANECEKVIT_TEST_TASK_OF_REFERENCE_IS_REJECTED)
+TEST_F(test_async, task_of_reference_is_rejected)
+{
+	ASSERT_NE(sizeof(async::task<int&>), std::size_t{ 0 });
+}
+#endif
+
+#if defined(JANECEKVIT_TEST_COMPLETION_SOURCE_OF_REFERENCE_IS_REJECTED)
+TEST_F(test_async, completion_source_of_reference_is_rejected)
+{
+	ASSERT_NE(sizeof(async::completion_source<int&>), std::size_t{ 0 });
+}
+#endif
 
 } // namespace
 } // namespace framework_tests

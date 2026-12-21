@@ -43,7 +43,15 @@ public:
 		catch (const std::exception& error)
 		{
 			if constexpr (!std::is_same_v<_E, constraints::default_exception_callback>)
-				_exception_callback(error);
+			{
+				try
+				{
+					_exception_callback(error);
+				}
+				catch (...)
+				{
+				}
+			}
 		}
 		catch (...)
 		{
@@ -51,8 +59,8 @@ public:
 	}
 
 private:
-	const _F _callback{};
-	const _E _exception_callback{};
+	_F _callback{};
+	_E _exception_callback{};
 };
 
 template <std::invocable _F>

@@ -54,7 +54,7 @@ public:
 public:
 	~type_map() = default;
 
-	type_map() noexcept = default;
+	type_map() = default;
 
 	type_map(const type_map&) = default;
 
@@ -245,7 +245,7 @@ public:
 	}
 
 	template <class _Func, class... _Args>
-		requires std::is_invocable_r_v<std::invoke_result_t<_Func, _Args...>, _Func, _Args...>
+		requires std::is_invocable_v<const _Func&, _Args...>
 	decltype(auto) call_first(_Args&&... args) const
 	{
 		auto&& function = first<_Func>();
@@ -253,7 +253,7 @@ public:
 	}
 
 	template <class _Func, class... _Args>
-		requires std::is_invocable_r_v<std::invoke_result_t<_Func, _Args...>, _Func, _Args...>
+		requires std::is_invocable_v<const _Func&, _Args...>
 	decltype(auto) call(size_t position, _Args&&... args) const
 	{
 		auto&& function = get<_Func>(position);
@@ -261,10 +261,10 @@ public:
 	}
 
 	template <class _Func, class... _Args>
-		requires std::is_invocable_r_v<std::invoke_result_t<_Func, _Args...>, _Func, _Args...>
+		requires std::is_invocable_v<const _Func&, _Args...>
 	decltype(auto) call_all(_Args&&... args) const
 	{
-		using result_type = std::invoke_result_t<_Func, _Args...>;
+		using result_type = std::invoke_result_t<const _Func&, _Args...>;
 		const auto functions = get<_Func>();
 		size_t invoked = 0;
 		auto invoke = [&](const _Func& function) -> result_type
@@ -285,7 +285,7 @@ public:
 		}
 		else
 		{
-			std::list<result_type> results = {};
+			std::list<std::remove_cvref_t<result_type>> results = {};
 			for (const auto& function : functions)
 				results.emplace_back(invoke(function));
 			return results;
