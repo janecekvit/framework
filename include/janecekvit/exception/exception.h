@@ -4,6 +4,7 @@
 #include "janecekvit/utility/conversions.h"
 
 #include <concepts>
+#include <cstddef>
 #include <exception>
 #include <memory>
 #include <source_location>
@@ -23,25 +24,40 @@ namespace janecekvit::exception
 {
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 /// <summary>
-/// A format text with the source location and the thread of the expression that wrote it.
-/// A text converts to it implicitly, so a constructor that ends with the format arguments still learns where it was called.
+/// A format text with the source location of the expression that wrote it. A text converts to it implicitly, so a constructor that
+/// ends with the format arguments still learns where it was called. A string literal is checked against _Args while it converts.
 /// </summary>
-template <class _Char>
+template <class _Char, class... _Args>
 class located_format
 {
 public:
+	template <std::size_t _Size>
+		requires(sizeof...(_Args) > 0)
+	consteval located_format(const _Char (&format)[_Size], std::source_location call_location = std::source_location::current())
+		: text(format)
+		, location(call_location)
+	{
+		static_cast<void>(std::basic_format_string<_Char, _Args...>(format));
+	}
+
 	template <class _Fmt>
-		requires std::constructible_from<std::basic_string_view<_Char>, const _Fmt&>
-	located_format(const _Fmt& format, std::source_location call_location = std::source_location::current(), std::thread::id call_thread = std::this_thread::get_id())
+		requires std::constructible_from<std::basic_string_view<_Char>, const _Fmt&> && (sizeof...(_Args) == 0 || !std::is_array_v<_Fmt>)
+	located_format(const _Fmt& format, std::source_location call_location = std::source_location::current())
 		: text(format)
 		, location(std::move(call_location))
-		, thread_id(std::move(call_thread))
+	{
+	}
+
+	template <class... _Unchecked>
+		requires(sizeof...(_Unchecked) == 0 && sizeof...(_Args) > 0)
+	located_format(const located_format<_Char, _Unchecked...>& unchecked) noexcept
+		: text(unchecked.text)
+		, location(unchecked.location)
 	{
 	}
 
 	std::basic_string_view<_Char> text;
 	std::source_location location;
-	std::thread::id thread_id;
 };
 #endif
 
@@ -55,18 +71,21 @@ public:
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 	template <class... _Args>
 		requires(janecekvit::constraints::has_formatter<_Args, char> && ...)
-	explicit exception(located_format<char> format, _Args&&... arguments)
+	explicit exception(located_format<char, std::type_identity_t<_Args>...> format, _Args&&... arguments)
 		: std::exception()
 		, _location(std::move(format.location))
-		, _thread(std::move(format.thread_id))
+		, _thread(std::this_thread::get_id())
 	{
 		_inner_processing(_format(format.text, arguments...));
 	}
 
 	template <janecekvit::constraints::format_string_view _Fmt, class... _Args>
 	exception(std::source_location&& location, std::thread::id&& thread, _Fmt&& format, _Args&&... arguments)
-		: exception(located_format<char>(format, std::move(location), std::move(thread)), std::forward<_Args>(arguments)...)
+		: std::exception()
+		, _location(std::move(location))
+		, _thread(std::move(thread))
 	{
+		_inner_processing(_format(std::string_view(format), arguments...));
 	}
 
 #else
@@ -81,12 +100,11 @@ public:
 #endif
 
 	exception(std::source_location&& location = std::source_location::current(), std::thread::id&& thread = std::this_thread::get_id())
-#if defined(JANECEKVIT_HAS_STD_FORMAT)
-		: exception(located_format<char>("", std::move(location), std::move(thread)))
-#else
-		: exception("", std::move(location), std::move(thread))
-#endif
+		: std::exception()
+		, _location(std::move(location))
+		, _thread(std::move(thread))
 	{
+		_inner_processing({});
 	}
 
 	virtual ~exception() = default;

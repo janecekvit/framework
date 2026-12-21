@@ -71,6 +71,33 @@ struct error_with_own_constructor : exception::exception
 	{
 	}
 };
+
+struct error_with_forwarded_format : exception::exception
+{
+	template <class _Fmt, class... _Args>
+	error_with_forwarded_format(std::source_location&& location, std::thread::id&& thread, _Fmt&& format, _Args&&... arguments)
+		: exception::exception(std::move(location), std::move(thread), std::forward<_Fmt>(format), std::forward<_Args>(arguments)...)
+	{
+	}
+};
+
+struct error_with_checked_format : exception::exception
+{
+	template <class... _Args>
+	explicit error_with_checked_format(janecekvit::exception::located_format<char, std::type_identity_t<_Args>...> format, _Args&&... arguments)
+		: exception::exception(std::move(format), std::forward<_Args>(arguments)...)
+	{
+	}
+};
+
+#if defined(JANECEKVIT_TEST_LITERAL_FORMAT_IS_CHECKED)
+void throw_with_format_that_misses_argument()
+{
+	throw exception::exception("{} of {}", 1);
+}
+#endif
+#elif defined(JANECEKVIT_TEST_LITERAL_FORMAT_IS_CHECKED)
+#error "an exception checks no format without std::format"
 #endif
 
 std::source_location other_place()
@@ -192,6 +219,31 @@ TEST_F(test_exception, format_passed_on_by_derived_exception_keeps_place_of_its_
 	ASSERT_TRUE(thrown.error().ends_with(". Ano: true."));
 }
 
+TEST_F(test_exception, checked_format_passed_on_by_derived_exception_keeps_place_of_its_caller)
+{
+	const auto expected_line = std::source_location::current().line() + 1;
+	const error_with_checked_format thrown("Ano: {}.", true);
+
+	ASSERT_EQ(thrown.source_location().line(), expected_line);
+	ASSERT_TRUE(thrown.error().ends_with(". Ano: true."));
+}
+
+TEST_F(test_exception, text_without_arguments_passed_on_by_derived_exception_keeps_place_of_its_caller)
+{
+	const auto expected_line = std::source_location::current().line() + 1;
+	const error_with_own_constructor thrown("Device {3F2504E0-4F89} failed");
+
+	ASSERT_EQ(thrown.source_location().line(), expected_line);
+	ASSERT_TRUE(thrown.error().ends_with(". Device {3F2504E0-4F89} failed"));
+}
+
+TEST_F(test_exception, format_forwarded_with_given_location_is_checked_at_run_time)
+{
+	const error_with_forwarded_format thrown(other_place(), std::thread::id(), "{} of {}", 1);
+
+	ASSERT_NE(thrown.error().find("Unexpected exception: "), std::string::npos);
+}
+
 TEST_F(test_exception, format_held_in_string_is_filled_with_arguments)
 {
 	const std::string format = "Port {} is taken";
@@ -227,16 +279,18 @@ TEST_F(test_exception, arguments_fill_wide_format)
 	ASSERT_TRUE(thrown.wide_error().ends_with(L". Ano: true, Ne: false."));
 }
 
-TEST_F(test_exception, exception_reports_format_failure_in_what)
+TEST_F(test_exception, exception_reports_failure_of_format_held_in_string_in_what)
 {
-	const exception::exception thrown("{} of {}", 1);
+	const std::string format = "{} of {}";
+	const exception::exception thrown(format, 1);
 
 	ASSERT_NE(std::string_view(thrown.what()).find("Unexpected exception: "), std::string_view::npos);
 }
 
-TEST_F(test_exception, wide_exception_reports_format_failure_in_both_texts)
+TEST_F(test_exception, wide_exception_reports_failure_of_format_held_in_string_in_both_texts)
 {
-	const exception::wide_exception thrown(L"{} of {}", 1);
+	const std::wstring format = L"{} of {}";
+	const exception::wide_exception thrown(format, 1);
 
 	ASSERT_NE(thrown.wide_error().find(L"Unexpected exception: "), std::wstring::npos);
 	ASSERT_NE(std::string_view(thrown.what()).find("Unexpected exception: "), std::string_view::npos);
@@ -244,14 +298,16 @@ TEST_F(test_exception, wide_exception_reports_format_failure_in_both_texts)
 
 TEST_F(test_exception, format_failure_keeps_format_text)
 {
-	const exception::exception thrown("Value {} of {", 42);
+	const std::string format = "Value {} of {";
+	const exception::exception thrown(format, 42);
 
 	ASSERT_NE(thrown.error().find("Value {} of {"), std::string::npos);
 }
 
 TEST_F(test_exception, wide_format_failure_keeps_format_text)
 {
-	const exception::wide_exception thrown(L"Value {} of {", 42);
+	const std::wstring format = L"Value {} of {";
+	const exception::wide_exception thrown(format, 42);
 
 	ASSERT_NE(thrown.wide_error().find(L"Value {} of {"), std::wstring::npos);
 }

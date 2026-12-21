@@ -10,6 +10,7 @@
 #include <string_view>
 #include <thread>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
@@ -27,16 +28,17 @@ public:
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 	template <class... _Args>
 		requires(janecekvit::constraints::has_formatter<_Args, wchar_t> && ...)
-	explicit wide_exception(located_format<wchar_t> format, _Args&&... arguments)
-		: exception(std::move(format.location), std::move(format.thread_id))
+	explicit wide_exception(located_format<wchar_t, std::type_identity_t<_Args>...> format, _Args&&... arguments)
+		: exception(std::move(format.location))
 	{
 		_inner_processing(_format(format.text, arguments...));
 	}
 
 	template <janecekvit::constraints::format_wstring_view _Fmt, class... _Args>
 	wide_exception(std::source_location&& location, std::thread::id&& thread, _Fmt&& format, _Args&&... arguments)
-		: wide_exception(located_format<wchar_t>(format, std::move(location), std::move(thread)), std::forward<_Args>(arguments)...)
+		: exception(std::move(location), std::move(thread))
 	{
+		_inner_processing(_format(std::wstring_view(format), arguments...));
 	}
 
 #else
