@@ -7,12 +7,33 @@
 
 #include "janecekvit/tracing/trace.h"
 
+#include <cstdint>
 #include <string>
 
 using namespace janecekvit;
 
 namespace
 {
+class console_trace : public tracing::trace<std::string>
+{
+public:
+	explicit console_trace(std::uint32_t trace_tag)
+		: tracing::trace<std::string>(trace_tag)
+	{
+	}
+
+protected:
+	void _process(event&& written) override
+	{
+		std::cout << "trace " << written.tag() << ": " << written.data() << '\n';
+	}
+
+	bool _accepts(tracing::level line_level) const override
+	{
+		return line_level <= tracing::level::notice;
+	}
+};
+
 std::string build_report()
 {
 	std::cout << "building the report\n";
@@ -22,7 +43,7 @@ std::string build_report()
 
 void examples::run_trace()
 {
-	tracing::trace<std::string> tracer;
+	tracing::queued_trace<std::string> tracer;
 	tracer.set_level(tracing::level::info);
 
 	const int user_id = 42;
@@ -53,18 +74,10 @@ void examples::run_trace()
 	while (const auto event = tracer.get_next_trace())
 		std::cout << "severity " << static_cast<int>(tracing::to_syslog_severity(event->line_level())) << ": " << event->data() << '\n';
 
-	const auto print_with_tag = [](tracing::trace<std::string>::event&& event)
-	{
-		std::cout << "trace " << event.tag() << ": " << event.data() << '\n';
-	};
-	tracing::trace<std::string> network_trace(print_with_tag, 1);
-	tracing::trace<std::string> disk_trace(print_with_tag, 2);
-	disk_trace.set_level_source([](tracing::level line_level)
-		{
-			return line_level <= tracing::level::warning;
-		});
+	console_trace network_trace(1);
+	console_trace disk_trace(2);
 
-	network_trace.log(tracing::level::info, "Connected in {} ms", 12);
+	network_trace.log(tracing::level::notice, "Connected in {} ms", 12);
 	disk_trace.log(tracing::level::info, "Cache of {} files loaded", 340);
 	disk_trace.log(tracing::level::error, "Disk {} is full", 'C');
 

@@ -14,12 +14,10 @@
 #include "janecekvit/utility/finally.h"
 #include "janecekvit/utility/lazy.h"
 
-#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <format>
 #include <future>
-#include <latch>
 #include <optional>
 #include <source_location>
 #include <stdexcept>
@@ -38,8 +36,8 @@ namespace framework_tests
 {
 namespace
 {
-using narrow_trace = tracing::trace<std::string>;
-using wide_trace = tracing::trace<std::wstring>;
+using narrow_trace = tracing::queued_trace<std::string>;
+using wide_trace = tracing::queued_trace<std::wstring>;
 using narrow_scope = tracing::trace_scope<std::string>;
 
 constexpr int producer_count = 4;
@@ -186,17 +184,25 @@ struct decimal_placeholder
 template <class _Format, class _Text>
 concept accepts_text = requires { typename std::bool_constant<(static_cast<void>(_Format(_Text::text)), true)>; };
 
-class recording_trace : public narrow_trace
+class recording_trace : public tracing::trace<std::string>
 {
 public:
-	using narrow_trace::narrow_trace;
-
 	std::vector<std::string> processed;
+	std::thread::id processing_thread;
+	tracing::level least_important_accepted = tracing::level::debug;
+	mutable int asked = 0;
 
 protected:
 	void _process(event&& new_event) override
 	{
+		processing_thread = std::this_thread::get_id();
 		processed.emplace_back(std::move(new_event).data());
+	}
+
+	bool _accepts(tracing::level line_level) const override
+	{
+		++asked;
+		return line_level <= least_important_accepted;
 	}
 };
 
@@ -857,183 +863,41 @@ TEST_F(test_trace, scope_log_rejects_unformattable_and_costly_arguments)
 	ASSERT_FALSE(scope_loggable<std::string>);
 }
 
-TEST_F(test_trace, sink_gets_event_on_writing_thread)
+TEST_F(test_trace, derived_trace_gets_event_on_writing_thread)
 {
-	std::thread::id sink_thread;
-	std::string text;
-	narrow_trace trace([&sink_thread, &text](narrow_trace::event&& written)
-		{
-			sink_thread = std::this_thread::get_id();
-			text = std::move(written).data();
-		});
+	recording_trace trace;
 
 	trace.log(tracing::level::info, "line {}", 1);
 
-	ASSERT_EQ(sink_thread, std::this_thread::get_id());
-	ASSERT_EQ(text, "line 1");
+	ASSERT_EQ(trace.processed, std::vector<std::string>{ "line 1" });
+	ASSERT_EQ(trace.processing_thread, std::this_thread::get_id());
 }
 
-TEST_F(test_trace, event_given_to_sink_stays_out_of_queue)
+TEST_F(test_trace, derived_trace_decides_level_that_passes_threshold)
 {
-	narrow_trace trace([](narrow_trace::event&&)
-		{
-		});
-
-	trace.log(tracing::level::info, "line");
-
-	ASSERT_EQ(trace.size(), 0u);
-}
-
-TEST_F(test_trace, sink_set_later_gets_next_event)
-{
-	int received = 0;
-	narrow_trace trace;
-	trace.log(tracing::level::info, "queued");
-
-	trace.set_sink([&received](narrow_trace::event&&)
-		{
-			++received;
-		});
-	trace.log(tracing::level::info, "given to sink");
-
-	ASSERT_EQ(received, 1);
-	ASSERT_EQ(trace.size(), 1u);
-}
-
-TEST_F(test_trace, empty_sink_returns_events_to_queue)
-{
-	int received = 0;
-	narrow_trace trace([&received](narrow_trace::event&&)
-		{
-			++received;
-		});
-
-	trace.set_sink({});
-	trace.log(tracing::level::info, "queued");
-
-	ASSERT_EQ(received, 0);
-	ASSERT_EQ(trace.size(), 1u);
-}
-
-TEST_F(test_trace, exception_of_sink_leaves_log)
-{
-	narrow_trace trace([](narrow_trace::event&&)
-		{
-			throw std::runtime_error("sink failed");
-		});
-
-	ASSERT_THROW(trace.log(tracing::level::info, "line"), std::runtime_error);
-}
-
-TEST_F(test_trace, derived_trace_that_overrides_process_gets_event_instead_of_sink)
-{
-	int received = 0;
-	recording_trace trace([&received](narrow_trace::event&&)
-		{
-			++received;
-		});
-
-	trace.log(tracing::level::info, "line");
-
-	ASSERT_EQ(trace.processed, std::vector<std::string>{ "line" });
-	ASSERT_EQ(received, 0);
-}
-
-TEST_F(test_trace, set_sink_waits_for_running_sink)
-{
-	std::promise<void> sink_entered;
-	std::promise<void> release_sink;
-	narrow_trace trace([&sink_entered, released = release_sink.get_future().share()](narrow_trace::event&&)
-		{
-			sink_entered.set_value();
-			released.wait();
-		});
-	auto writer = std::async(std::launch::async, [&trace]
-		{
-			trace.log(tracing::level::info, "line");
-		});
-	const auto entered = sink_entered.get_future().wait_for(10s);
-
-	auto replacing = std::async(std::launch::async, [&trace]
-		{
-			trace.set_sink({});
-		});
-	const auto before_release = replacing.wait_for(100ms);
-	release_sink.set_value();
-
-	ASSERT_EQ(entered, std::future_status::ready);
-	ASSERT_EQ(before_release, std::future_status::timeout);
-	ASSERT_EQ(replacing.wait_for(10s), std::future_status::ready);
-}
-
-TEST_F(test_trace, no_event_is_lost_while_sink_is_set_and_removed)
-{
-	std::atomic<int> given_to_sink = 0;
-	narrow_trace trace;
-	std::latch start(1);
-	std::vector<std::thread> producers;
-	for (int producer = 0; producer < producer_count; ++producer)
-		producers.emplace_back([&trace, &start, producer]
-			{
-				start.wait();
-				for (int line = 0; line < lines_per_producer; ++line)
-					trace.log(tracing::level::info, "{} {}", producer, line);
-			});
-
-	start.count_down();
-	for (int round = 0; round < lines_per_producer; ++round)
-	{
-		trace.set_sink([&given_to_sink](narrow_trace::event&&)
-			{
-				++given_to_sink;
-			});
-		trace.set_sink({});
-	}
-
-	for (auto& producer : producers)
-		producer.join();
-
-	ASSERT_EQ(given_to_sink + static_cast<int>(trace.size()), producer_count * lines_per_producer);
-}
-
-TEST_F(test_trace, level_source_decides_level_that_passes_threshold)
-{
-	narrow_trace trace;
-
-	trace.set_level_source([](tracing::level line_level)
-		{
-			return line_level <= tracing::level::warning;
-		});
+	recording_trace trace;
+	trace.least_important_accepted = tracing::level::warning;
 
 	ASSERT_TRUE(trace.enabled(tracing::level::error));
 	ASSERT_FALSE(trace.enabled(tracing::level::info));
 }
 
-TEST_F(test_trace, level_source_is_not_asked_for_level_below_threshold)
+TEST_F(test_trace, derived_trace_is_not_asked_for_level_below_threshold)
 {
-	int asked = 0;
-	narrow_trace trace;
+	recording_trace trace;
 	trace.set_level(tracing::level::warning);
-	trace.set_level_source([&asked](tracing::level)
-		{
-			++asked;
-			return true;
-		});
 
 	trace.log(tracing::level::info, "line");
 
-	ASSERT_EQ(asked, 0);
-	ASSERT_EQ(trace.size(), 0u);
+	ASSERT_EQ(trace.asked, 0);
+	ASSERT_TRUE(trace.processed.empty());
 }
 
-TEST_F(test_trace, line_dropped_by_level_source_is_not_formatted)
+TEST_F(test_trace, line_refused_by_derived_trace_is_not_formatted)
 {
 	int calls = 0;
-	narrow_trace trace;
-	trace.set_level_source([](tracing::level)
-		{
-			return false;
-		});
+	recording_trace trace;
+	trace.least_important_accepted = tracing::level::emergency;
 
 	trace.log(tracing::level::error, "{}", [&calls]
 		{
@@ -1041,20 +905,7 @@ TEST_F(test_trace, line_dropped_by_level_source_is_not_formatted)
 		});
 
 	ASSERT_EQ(calls, 0);
-	ASSERT_EQ(trace.size(), 0u);
-}
-
-TEST_F(test_trace, empty_level_source_leaves_threshold_alone_to_decide)
-{
-	narrow_trace trace;
-	trace.set_level_source([](tracing::level)
-		{
-			return false;
-		});
-
-	trace.set_level_source({});
-
-	ASSERT_TRUE(trace.enabled(tracing::level::info));
+	ASSERT_TRUE(trace.processed.empty());
 }
 
 TEST_F(test_trace, event_carries_tag_of_its_trace)
@@ -1066,22 +917,6 @@ TEST_F(test_trace, event_carries_tag_of_its_trace)
 	auto written = trace.get_next_trace();
 	ASSERT_TRUE(written.has_value());
 	ASSERT_EQ(written->tag(), 7u);
-}
-
-TEST_F(test_trace, one_sink_tells_traces_apart_by_tag)
-{
-	std::vector<std::uint32_t> tags;
-	const auto collect = [&tags](narrow_trace::event&& written)
-	{
-		tags.emplace_back(written.tag());
-	};
-	narrow_trace first(collect, 1);
-	narrow_trace second(collect, 2);
-
-	second.log(tracing::level::info, "line");
-	first.log(tracing::level::info, "line");
-
-	ASSERT_EQ(tags, (std::vector<std::uint32_t>{ 2, 1 }));
 }
 
 TEST_F(test_trace, log_through_null_pointer_calls_no_lazy_argument)
@@ -1097,26 +932,18 @@ TEST_F(test_trace, log_through_null_pointer_calls_no_lazy_argument)
 	ASSERT_EQ(calls, 0);
 }
 
-TEST_F(test_trace, log_through_pointer_writes_line)
+TEST_F(test_trace, log_through_pointer_to_base_writes_line)
 {
-	narrow_trace trace;
+	narrow_trace queued;
+	tracing::trace<std::string>* const target = &queued;
 	const int value = 5;
 
-	tracing::log(&trace, tracing::level::info, "value {} and {}", value, 7);
+	tracing::log(target, tracing::level::info, "value {} and {}", value, 7);
 
-	auto written = trace.get_next_trace();
+	auto written = queued.get_next_trace();
 	ASSERT_TRUE(written.has_value());
 	ASSERT_EQ(written->data(), "value 5 and 7");
 	ASSERT_EQ(written->line_level(), tracing::level::info);
-}
-
-TEST_F(test_trace, log_through_pointer_to_derived_trace_reaches_its_process)
-{
-	recording_trace trace;
-
-	tracing::log(&trace, tracing::level::info, "line");
-
-	ASSERT_EQ(trace.processed, std::vector<std::string>{ "line" });
 }
 
 #ifndef __APPLE__

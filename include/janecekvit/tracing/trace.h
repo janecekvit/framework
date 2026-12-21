@@ -19,9 +19,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <optional>
-#include <shared_mutex>
 #include <source_location>
 #include <string>
 #include <string_view>
@@ -239,8 +237,8 @@ private:
 };
 
 /// <summary>
-/// Trace lines filtered by level: they wait in a thread-safe queue for consumers in the order they were written, or a sink gets each
-/// as it is written. Format strings and text arguments have the character type of _Data, std::wstring unless given; other text does not compile.
+/// Base of a trace: it filters lines by level, formats them and hands each as an event to _process, which a derived class implements.
+/// Format strings and text arguments have the character type of _Data, std::wstring unless given; other text does not compile.
 /// </summary>
 template <constraints::format_output _Data>
 class trace
@@ -249,7 +247,7 @@ public:
 	using char_type = typename _Data::value_type;
 
 	/// <summary>
-	/// Trace line given to the sink or returned by get_next_trace, get_next_trace_wait and get_next_trace_wait_for.
+	/// Trace line handed to _process.
 	/// </summary>
 	class event
 	{
@@ -319,23 +317,6 @@ public:
 		std::uint32_t _tag = 0;
 	};
 
-	using sink_type = std::function<void(event&&)>;
-	using level_source_type = std::function<bool(level)>;
-
-	trace() = default;
-
-	explicit trace(std::uint32_t trace_tag)
-		: _tag(trace_tag)
-	{
-	}
-
-	explicit trace(sink_type sink, std::uint32_t trace_tag = 0)
-		: _tag(trace_tag)
-		, _sink(std::move(sink))
-		, _has_sink(static_cast<bool>(_sink))
-	{
-	}
-
 	virtual ~trace() = default;
 	trace(const trace&) = delete;
 	trace(trace&&) = delete;
@@ -370,38 +351,9 @@ public:
 		return static_cast<level>(threshold);
 	}
 
-	/// <summary>
-	/// Gives every event from now on to the sink, on the writing thread and instead of the queue, so the get_next_trace functions get
-	/// none; an empty sink returns the events to the queue. It waits for a running sink, which must not call it or log into this trace.
-	/// </summary>
-	void set_sink(sink_type sink)
-	{
-		const std::unique_lock lock(_callback_mutex);
-		_sink.swap(sink);
-		_has_sink = static_cast<bool>(_sink);
-	}
-
-	/// <summary>
-	/// Asks the source about every level that passes set_level, on the writing thread and before a line is formatted; the line is
-	/// written when it returns true. An empty source removes it. It waits for a running source, which must not call it.
-	/// </summary>
-	void set_level_source(level_source_type source)
-	{
-		const std::unique_lock lock(_callback_mutex);
-		_level_source.swap(source);
-		_has_level_source = static_cast<bool>(_level_source);
-	}
-
 	[[nodiscard]] bool enabled(level line_level) const
 	{
-		if (static_cast<std::int16_t>(line_level) > _threshold.load(std::memory_order_relaxed))
-			return false;
-
-		if (!_has_level_source)
-			return true;
-
-		const std::shared_lock lock(_callback_mutex);
-		return !_level_source || _level_source(line_level);
+		return static_cast<std::int16_t>(line_level) <= _threshold.load(std::memory_order_relaxed) && _accepts(line_level);
 	}
 
 	/// <summary>
@@ -427,6 +379,56 @@ public:
 			return trace_scope<_Data>{};
 
 		return trace_scope<_Data>(*this, line_level, std::chrono::steady_clock::now());
+	}
+
+protected:
+	trace() = default;
+
+	explicit trace(std::uint32_t trace_tag)
+		: _tag(trace_tag)
+	{
+	}
+
+	/// <summary>
+	/// Takes every written line, on the thread that wrote it.
+	/// </summary>
+	virtual void _process(event&& new_event) = 0;
+
+	/// <summary>
+	/// Asked about a level that passes set_level, before the line is formatted; the line is written when it returns true.
+	/// </summary>
+	[[nodiscard]] virtual bool _accepts(level) const
+	{
+		return true;
+	}
+
+private:
+	friend class trace_scope<_Data>;
+
+	void _write(level line_level, const std::source_location& call_site, std::optional<std::chrono::steady_clock::duration> elapsed, _Data&& text)
+	{
+		_process(event(_tag, line_level, std::this_thread::get_id(), call_site, std::chrono::system_clock::now(), elapsed, std::move(text)));
+	}
+
+	static constexpr std::int16_t _disabled_threshold = -1;
+	std::atomic<std::int16_t> _threshold{ static_cast<std::int16_t>(level::debug) };
+	const std::uint32_t _tag = 0;
+};
+
+/// <summary>
+/// Trace that keeps its lines in a thread-safe queue; consumers take them in the order they were written.
+/// </summary>
+template <constraints::format_output _Data = std::wstring>
+class queued_trace : public trace<_Data>
+{
+public:
+	using event = typename trace<_Data>::event;
+
+	queued_trace() = default;
+
+	explicit queued_trace(std::uint32_t trace_tag)
+		: trace<_Data>(trace_tag)
+	{
 	}
 
 	/// <summary>
@@ -503,18 +505,8 @@ public:
 	}
 
 protected:
-	virtual void _process(event&& new_event)
+	void _process(event&& new_event) override
 	{
-		if (_has_sink)
-		{
-			const std::shared_lock lock(_callback_mutex);
-			if (_sink)
-			{
-				_sink(std::move(new_event));
-				return;
-			}
-		}
-
 		const std::size_t limit = _queue_limit;
 		if (limit == 0)
 		{
@@ -546,23 +538,8 @@ protected:
 	mutable synchronization::concurrent::resource_owner_release<std::deque<event>> _traceQueue;
 
 private:
-	friend class trace_scope<_Data>;
-
-	void _write(level line_level, const std::source_location& call_site, std::optional<std::chrono::steady_clock::duration> elapsed, _Data&& text)
-	{
-		_process(event(_tag, line_level, std::this_thread::get_id(), call_site, std::chrono::system_clock::now(), elapsed, std::move(text)));
-	}
-
-	static constexpr std::int16_t _disabled_threshold = -1;
-	std::atomic<std::int16_t> _threshold{ static_cast<std::int16_t>(level::debug) };
 	std::atomic<std::size_t> _queue_limit{ std::numeric_limits<std::size_t>::max() };
 	std::atomic<std::uint64_t> _dropped_events{ 0 };
-	const std::uint32_t _tag = 0;
-	mutable std::shared_mutex _callback_mutex;
-	sink_type _sink;
-	level_source_type _level_source;
-	std::atomic<bool> _has_sink{ false };
-	std::atomic<bool> _has_level_source{ false };
 };
 
 /// <summary>
