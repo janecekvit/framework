@@ -62,6 +62,54 @@ TEST_F(test_finally, exception_that_is_not_std_exception_is_swallowed)
 	ASSERT_EQ(result, 5);
 }
 
+TEST_F(test_finally, callback_may_change_its_own_state)
+{
+	int result = 0;
+	{
+		auto finally = utility::make_finally([&result, calls = 0]() mutable
+			{
+				result = ++calls;
+			});
+	}
+
+	ASSERT_EQ(result, 1);
+}
+
+TEST_F(test_finally, exception_callback_may_change_its_own_state)
+{
+	int handled = 0;
+	{
+		auto finally = utility::make_finally([]()
+			{
+				throw std::runtime_error("HH");
+			},
+			[&handled, calls = 0](const std::exception&) mutable
+			{
+				handled = ++calls;
+			});
+	}
+
+	ASSERT_EQ(handled, 1);
+}
+
+TEST_F(test_finally, exception_from_exception_callback_is_swallowed)
+{
+	bool reported = false;
+	{
+		auto finally = utility::make_finally([]()
+			{
+				throw std::runtime_error("HH");
+			},
+			[&reported](const std::exception&)
+			{
+				reported = true;
+				throw std::runtime_error("report failed");
+			});
+	}
+
+	ASSERT_TRUE(reported);
+}
+
 TEST_F(test_finally, final_action_takes_lvalue_callbacks)
 {
 	int result = 0;

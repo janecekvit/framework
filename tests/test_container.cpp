@@ -3,8 +3,10 @@
 #include <cstddef>
 #include <gtest/gtest.h>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 using namespace janecekvit;
@@ -53,6 +55,37 @@ TEST_F(test_container, execute_passes_const_element_of_const_container)
 
 	ASSERT_EQ(found_result, 20);
 	ASSERT_EQ(missing_result, 0);
+}
+
+TEST_F(test_container, execute_passes_whole_element_of_set_of_pairs)
+{
+	const std::set<std::pair<int, int>> points = {
+		{ 1, 2 }
+	};
+
+	const auto found = utility::execute_on_container(points, std::pair{ 1, 2 }, [](const std::pair<int, int>& point)
+		{
+			return point.first + point.second;
+		});
+
+	ASSERT_EQ(found, 3);
+}
+
+TEST_F(test_container, execute_returns_copy_of_what_callback_refers_to)
+{
+	std::unordered_map<std::size_t, std::string> words = {
+		{ 5, "tezko" }
+	};
+	auto refer = [](std::string& word) -> std::string&
+	{
+		return word;
+	};
+
+	const auto found = utility::execute_on_container(words, 5, refer);
+	const auto missing = utility::execute_on_container(words, 6, refer);
+
+	ASSERT_EQ(found, "tezko");
+	ASSERT_EQ(missing, "");
 }
 
 TEST_F(test_container, execute_finds_character_in_string)

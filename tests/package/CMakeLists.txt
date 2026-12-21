@@ -14,3 +14,6 @@ endif()
 
 add_executable(framework_package_test main.cpp)
 target_link_libraries(framework_package_test PRIVATE framework::framework)
+
+enable_testing()
+add_test(NAME framework_package_test COMMAND framework_package_test)

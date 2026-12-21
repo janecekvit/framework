@@ -44,6 +44,33 @@ struct throwing_copy_task
 	}
 };
 
+class copy_counting_task
+{
+public:
+	explicit copy_counting_task(int& copies) noexcept
+		: _copies(&copies)
+	{
+	}
+
+	copy_counting_task(const copy_counting_task& other) noexcept
+		: _copies(other._copies)
+	{
+		++*_copies;
+	}
+
+	copy_counting_task(copy_counting_task&&) noexcept = default;
+	copy_counting_task& operator=(const copy_counting_task&) = delete;
+	copy_counting_task& operator=(copy_counting_task&&) = delete;
+	~copy_counting_task() = default;
+
+	void operator()() const noexcept
+	{
+	}
+
+private:
+	int* _copies = nullptr;
+};
+
 struct exposed_pool : sync_thread_pool
 {
 	using sync_thread_pool::_add_workers;
@@ -357,6 +384,31 @@ TEST_F(test_sync_thread_pool, waiting_worker_stops_when_its_thread_is_destroyed)
 	}
 
 	ASSERT_TRUE(stopped);
+}
+
+TEST_F(test_sync_thread_pool, task_is_built_from_lvalue_callable)
+{
+	int calls = 0;
+	auto count = [&calls]()
+	{
+		++calls;
+	};
+
+	sync_thread_pool::task work(count);
+	work();
+
+	ASSERT_EQ(calls, 1);
+}
+
+TEST_F(test_sync_thread_pool, task_keeps_copy_of_constant_lvalue_callable)
+{
+	int copies = 0;
+	const copy_counting_task source(copies);
+
+	sync_thread_pool::task work(source);
+	work();
+
+	ASSERT_EQ(copies, 1);
 }
 
 TEST_F(test_sync_thread_pool, packaged_task_without_state_is_rejected)

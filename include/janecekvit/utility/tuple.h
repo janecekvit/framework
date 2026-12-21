@@ -11,7 +11,7 @@ namespace janecekvit::utility::tuple
 namespace details
 {
 template <typename _F, std::size_t... _Indexes>
-constexpr auto generate(_F generator, std::index_sequence<_Indexes...>)
+constexpr auto generate([[maybe_unused]] _F generator, std::index_sequence<_Indexes...>)
 {
 	return std::make_tuple(generator(_Indexes)...);
 }

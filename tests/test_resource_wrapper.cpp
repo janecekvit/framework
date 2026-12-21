@@ -5,6 +5,7 @@
 #include <functional>
 #include <gtest/gtest.h>
 #include <memory>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -144,9 +145,62 @@ struct deleter_with_throwing_move_assignment
 	}
 };
 
+struct callback_moved_only_by_throwing_constructor
+{
+	callback_moved_only_by_throwing_constructor() = default;
+	callback_moved_only_by_throwing_constructor(const callback_moved_only_by_throwing_constructor&) = default;
+
+	callback_moved_only_by_throwing_constructor(callback_moved_only_by_throwing_constructor&&) noexcept(false)
+	{
+	}
+
+	callback_moved_only_by_throwing_constructor& operator=(const callback_moved_only_by_throwing_constructor&) = delete;
+	callback_moved_only_by_throwing_constructor& operator=(callback_moved_only_by_throwing_constructor&&) = delete;
+	~callback_moved_only_by_throwing_constructor() = default;
+
+	void operator()(const std::exception&) const
+	{
+	}
+};
+
+struct allocation_refused_on_request
+{
+	static inline bool refused = false;
+	int value = 0;
+
+	static void* operator new(std::size_t size)
+	{
+		if (refused)
+			throw std::bad_alloc();
+
+		return ::operator new(size);
+	}
+
+	static void operator delete(void* released) noexcept
+	{
+		::operator delete(released);
+	}
+};
+
 template <class _Resource>
 void leave(_Resource&)
 {
+}
+
+[[nodiscard]] auto counting_reports(int& reports)
+{
+	return [&reports](const std::exception&)
+	{
+		++reports;
+	};
+}
+
+[[nodiscard]] auto recording_release(numbers& released)
+{
+	return [&released](int& value)
+	{
+		released.emplace_back(value);
+	};
 }
 
 void fail_to_release(int*&)
@@ -166,6 +220,11 @@ pointer_deleter counting_deleter(int& calls)
 
 class test_resource_wrapper : public ::testing::Test
 {
+protected:
+	void TearDown() override
+	{
+		allocation_refused_on_request::refused = false;
+	}
 };
 
 TEST_F(test_resource_wrapper, destruction_gives_resource_to_deleter_once)
@@ -223,6 +282,33 @@ TEST_F(test_resource_wrapper, lvalue_resource_is_copied_into_wrapper)
 
 	ASSERT_EQ(copies, 1);
 	ASSERT_EQ(moves, 0);
+}
+
+TEST_F(test_resource_wrapper, rvalue_resource_is_released_when_wrapper_cannot_allocate)
+{
+	numbers released;
+	const auto record_release = [&released](allocation_refused_on_request& resource)
+	{
+		released.emplace_back(resource.value);
+	};
+	allocation_refused_on_request::refused = true;
+
+	ASSERT_THROW(static_cast<void>(storage::resource_wrapper<allocation_refused_on_request>(allocation_refused_on_request{ 5 }, record_release)), std::bad_alloc);
+	ASSERT_EQ(released, numbers{ 5 });
+}
+
+TEST_F(test_resource_wrapper, lvalue_resource_is_released_when_wrapper_cannot_allocate)
+{
+	numbers released;
+	const auto record_release = [&released](allocation_refused_on_request& resource)
+	{
+		released.emplace_back(resource.value);
+	};
+	const allocation_refused_on_request resource{ 5 };
+	allocation_refused_on_request::refused = true;
+
+	ASSERT_THROW(static_cast<void>(storage::resource_wrapper<allocation_refused_on_request>(resource, record_release)), std::bad_alloc);
+	ASSERT_EQ(released, numbers{ 5 });
 }
 
 TEST_F(test_resource_wrapper, move_only_resource_is_wrapped_and_released)
@@ -341,6 +427,15 @@ TEST_F(test_resource_wrapper, const_wrapper_converts_to_bool_of_its_pointer)
 	ASSERT_FALSE(static_cast<bool>(empty));
 }
 
+TEST_F(test_resource_wrapper, wrapper_converts_to_bool_of_resource_that_converts_only_explicitly)
+{
+	const storage::resource_wrapper<std::shared_ptr<int>> filled(std::make_shared<int>(5), leave<std::shared_ptr<int>>);
+	const storage::resource_wrapper<std::shared_ptr<int>> empty(nullptr, leave<std::shared_ptr<int>>);
+
+	ASSERT_TRUE(static_cast<bool>(filled));
+	ASSERT_FALSE(static_cast<bool>(empty));
+}
+
 TEST_F(test_resource_wrapper, address_of_wrapper_is_address_of_resource)
 {
 	storage::resource_wrapper<int> wrapper(5, leave<int>);
@@ -386,6 +481,16 @@ TEST_F(test_resource_wrapper, container_resource_is_iterated_through_wrapper)
 
 	ASSERT_EQ(numbers(wrapper.begin(), wrapper.end()), (numbers{ 10, 20, 30 }));
 	ASSERT_EQ(wrapper.size(), size_t{ 3 });
+}
+
+TEST_F(test_resource_wrapper, iterators_follow_constness_of_wrapper)
+{
+	using wrapper_type = storage::resource_wrapper<numbers>;
+
+	static_assert(std::is_same_v<decltype(std::declval<wrapper_type&>().begin()), numbers::iterator>);
+	static_assert(std::is_same_v<decltype(std::declval<wrapper_type&>().end()), numbers::iterator>);
+	static_assert(std::is_same_v<decltype(std::declval<const wrapper_type&>().begin()), numbers::const_iterator>);
+	static_assert(std::is_same_v<decltype(std::declval<const wrapper_type&>().end()), numbers::const_iterator>);
 }
 
 TEST_F(test_resource_wrapper, retrieve_gives_resource_to_accessor)
@@ -590,6 +695,43 @@ TEST_F(test_resource_wrapper, move_assignment_takes_exception_callback_for_next_
 	ASSERT_EQ(reports_to_source, 2);
 }
 
+TEST_F(test_resource_wrapper, move_assignment_takes_exception_callback_that_has_no_assignment)
+{
+	using callback_type = decltype(counting_reports(std::declval<int&>()));
+	using wrapper_type = storage::resource_wrapper<int*, pointer_deleter, callback_type>;
+	int first = 5;
+	int second = 7;
+	int next = 9;
+	int reports_to_source = 0;
+	int reports_to_target = 0;
+	{
+		wrapper_type source(&first, fail_to_release, counting_reports(reports_to_source));
+		wrapper_type target(&second, fail_to_release, counting_reports(reports_to_target));
+
+		target = std::move(source);
+		target = &next;
+	}
+
+	ASSERT_EQ(reports_to_target, 1);
+	ASSERT_EQ(reports_to_source, 2);
+}
+
+TEST_F(test_resource_wrapper, move_assignment_takes_deleter_that_has_no_assignment)
+{
+	numbers released_by_source;
+	numbers released_by_target;
+	{
+		auto source = storage::resource_wrapper(5, recording_release(released_by_source));
+		auto target = storage::resource_wrapper(7, recording_release(released_by_target));
+
+		target = std::move(source);
+		target = 9;
+	}
+
+	ASSERT_EQ(released_by_target, numbers{ 7 });
+	ASSERT_EQ(released_by_source, (numbers{ 5, 9 }));
+}
+
 TEST_F(test_resource_wrapper, copy_assignment_takes_exception_callback_for_next_resource)
 {
 	int first = 5;
@@ -758,6 +900,11 @@ TEST_F(test_resource_wrapper, deleter_missing_exception_names_type_of_deleter)
 	ASSERT_NE(message.find(typeid(pointer_deleter).name()), std::string::npos);
 }
 
+TEST_F(test_resource_wrapper, deleter_missing_exception_may_throw_while_it_builds_its_text)
+{
+	static_assert(!std::is_nothrow_constructible_v<pointer_wrapper::deleter_missing_exception, const std::type_info&>);
+}
+
 TEST_F(test_resource_wrapper, destruction_without_deleter_reports_only_missing_deleter_to_callback)
 {
 	int number = 5;
@@ -776,6 +923,20 @@ TEST_F(test_resource_wrapper, destruction_without_deleter_reports_only_missing_d
 	ASSERT_EQ(missing_deleter_reports, 1);
 	ASSERT_EQ(other_reports, 0);
 }
+
+#if defined(JANECEKVIT_TEST_ASSIGNMENT_NEEDS_MOVE_THAT_CANNOT_THROW)
+TEST_F(test_resource_wrapper, assignment_of_callback_moved_only_by_throwing_constructor_is_rejected)
+{
+	using wrapper_type = storage::resource_wrapper<int*, pointer_deleter, callback_moved_only_by_throwing_constructor>;
+	int number = 5;
+	wrapper_type source(&number, leave<int*>, callback_moved_only_by_throwing_constructor{});
+	wrapper_type target(&number, leave<int*>, callback_moved_only_by_throwing_constructor{});
+
+	target = std::move(source);
+
+	ASSERT_TRUE(static_cast<bool>(target));
+}
+#endif
 
 } // namespace
 } // namespace framework_tests

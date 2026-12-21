@@ -58,14 +58,14 @@ private: // private setter
 	= default;
 
 public: // public setter
-	template <class _FwdResource = _Resource, class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property>, int> = 0>
+	template <class _FwdResource = _Resource, class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property> && std::is_constructible_v<_Resource, _FwdResource>, int> = 0>
 	constexpr property(_FwdResource&& resource)
 		: _resource(std::forward<_FwdResource>(resource))
 	{
 	}
 
 private: // private setter
-	template <class _FwdResource = _Resource, class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property>, int> = 0>
+	template <class _FwdResource = _Resource, class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property> && std::is_constructible_v<_Resource, _FwdResource>, int> = 0>
 	constexpr property(_FwdResource&& resource)
 		: _resource(std::forward<_FwdResource>(resource))
 	{
@@ -174,14 +174,14 @@ private: // private setter or getter
 	}
 
 public: // public getter
-	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access> && constraints::is_convertible_v<_Quantified, bool>, int> = 0>
+	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access> && (constraints::is_convertible_v<_Quantified, bool> || constraints::is_explicitly_convertible_v<const _Quantified&, bool>), int> = 0>
 	[[nodiscard]] constexpr explicit operator bool() const
 	{
 		return static_cast<bool>(_resource);
 	}
 
 private: // private getter
-	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access> && constraints::is_convertible_v<_Quantified, bool>, int> = 0>
+	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access> && (constraints::is_convertible_v<_Quantified, bool> || constraints::is_explicitly_convertible_v<const _Quantified&, bool>), int> = 0>
 	[[nodiscard]] constexpr explicit operator bool() const
 	{
 		return static_cast<bool>(_resource);
@@ -437,14 +437,14 @@ private: // private getter
 
 public: // public getter
 	[[nodiscard]] explicit operator bool() const
-		requires public_access_v<_GetterAccess> && constraints::is_convertible_v<_Resource, bool>
+		requires public_access_v<_GetterAccess> && (constraints::is_convertible_v<_Resource, bool> || constraints::is_explicitly_convertible_v<_Resource, bool>)
 	{
 		return static_cast<bool>(_getter());
 	}
 
 private: // private getter
 	[[nodiscard]] explicit operator bool() const
-		requires(!public_access_v<_GetterAccess>) && constraints::is_convertible_v<_Resource, bool>
+		requires(!public_access_v<_GetterAccess>) && (constraints::is_convertible_v<_Resource, bool> || constraints::is_explicitly_convertible_v<_Resource, bool>)
 	{
 		return static_cast<bool>(_getter());
 	}

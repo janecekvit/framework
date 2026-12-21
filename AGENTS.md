@@ -22,6 +22,7 @@ Follow the [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppC
 - `noexcept` only where nothing inside can throw: a move, `swap`, a destructor. A function that allocates, locks a mutex or runs a user callback is not `noexcept`.
 - `[[nodiscard]]` on factories and on functions whose result must not be dropped; `[[deprecated("use X")]]` before a public API changes meaning or goes away.
 - New templates are constrained with concepts (`template <std::invocable _F>`), not SFINAE. An existing `enable_if` template parameter on a public function is part of its signature: convert it only on constructors, otherwise list it as an API change. `if constexpr` over template metaprogramming. `constexpr` whatever can be.
+- A constraint tests the expression that the body uses, with its constness and value category: a callable that a `const` member calls is checked as `std::is_invocable_v<const _F&>`, an element that the body converts is checked by that conversion. A constraint that accepts more than the body compiles makes `std::is_constructible` and overload resolution lie.
 - No C-style casts, `(void) expr` included: discard a result with `std::ignore = expr;` or `static_cast<void>(expr)`. `reinterpret_cast` only with a stated reason.
 - `final` only where the repo already uses it.
 - Unused parameters are unnamed, never commented out, also in `= delete` declarations and lambdas (`void f(int, const foo&)`).
@@ -161,7 +162,7 @@ out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1
 - Everything except the `framework` target and the install rules sits under `if(PROJECT_IS_TOP_LEVEL)`. A consumer using `add_subdirectory` or FetchContent gets no tests, no examples, no global flags and no install rules; `FRAMEWORK_INSTALL` defaults to `PROJECT_IS_TOP_LEVEL`.
 - A new public header goes into `FRAMEWORK_HEADERS` and into `include/janecekvit/framework.h`. `framework_tests` compiles every header of `FRAMEWORK_HEADERS` in its own translation unit (`header_check/` in the build tree), so a header that misses an include fails the build. One more unit there, `platform_macros.cpp`, compiles `framework.h` after the macros `_T`, `_TEXT`, `__T` and, on Windows, `min` and `max`.
 - Without `JANECEKVIT_HAS_STD_FORMAT` the umbrella header leaves `tracing/trace.h` out, and a direct include of it stops with an `#error`.
-- `tests/package` is a minimal consumer. CI builds it against the installed package (`find_package(framework 2.0)`) and as a subproject (`-DFRAMEWORK_SOURCE_DIR=<checkout>`).
+- `tests/package` is a minimal consumer. CI builds it against the installed package (`find_package(framework 2.0)`) and as a subproject (`-DFRAMEWORK_SOURCE_DIR=<checkout>`), and runs its program through `ctest` both times.
 
 ## Workflow
 
