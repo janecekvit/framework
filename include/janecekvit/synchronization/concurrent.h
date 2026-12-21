@@ -345,12 +345,12 @@ private:
 		*_resource = _Type(std::forward<_FwdType>(object));
 	}
 
-	constexpr void _swap_resource(_Type& object) noexcept
+	constexpr void _swap_resource(_Type& object)
 	{
 		std::swap(object, *_resource);
 	}
 
-	[[nodiscard]] constexpr _Type _move_resource() noexcept
+	[[nodiscard]] constexpr _Type _move_resource()
 	{
 		return std::move(*_resource);
 	}

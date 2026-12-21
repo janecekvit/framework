@@ -76,6 +76,21 @@ struct release_probe
 	std::promise<void>* released = nullptr;
 };
 
+struct resource_failing_to_move
+{
+	resource_failing_to_move() = default;
+	resource_failing_to_move(const resource_failing_to_move&) = default;
+
+	resource_failing_to_move(resource_failing_to_move&&)
+	{
+		throw std::runtime_error("move failed");
+	}
+
+	resource_failing_to_move& operator=(const resource_failing_to_move&) = default;
+	resource_failing_to_move& operator=(resource_failing_to_move&&) = default;
+	~resource_failing_to_move() = default;
+};
+
 class test_concurrent : public ::testing::Test
 {
 protected:
@@ -285,6 +300,21 @@ TEST_F(test_concurrent, move_gives_resource_away)
 
 	ASSERT_EQ(taken, (std::vector<int>{ 1, 2, 3 }));
 	ASSERT_TRUE(owner.concurrent()->empty());
+}
+
+TEST_F(test_concurrent, exception_from_move_of_resource_leaves_move)
+{
+	concurrent::resource_owner<resource_failing_to_move> owner;
+
+	ASSERT_THROW(std::ignore = owner.exclusive().move(), std::runtime_error);
+}
+
+TEST_F(test_concurrent, exception_from_move_of_resource_leaves_swap)
+{
+	concurrent::resource_owner<resource_failing_to_move> owner;
+	resource_failing_to_move other;
+
+	ASSERT_THROW(owner.exclusive().swap(other), std::runtime_error);
 }
 
 TEST_F(test_concurrent, unlocked_exclusive_holder_gives_no_access_to_resource)

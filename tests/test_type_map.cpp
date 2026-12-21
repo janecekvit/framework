@@ -71,6 +71,42 @@ struct copy_counter
 
 using consume = std::function<void(copy_counter)>;
 
+struct fragile_value
+{
+	int number = 0;
+	int* constructions_left = nullptr;
+
+	fragile_value(int value, int& left)
+		: number(value)
+		, constructions_left(&left)
+	{
+	}
+
+	fragile_value(const fragile_value& other)
+		: number(other.number)
+		, constructions_left(other.constructions_left)
+	{
+		if (*constructions_left == 0)
+			throw std::runtime_error("no construction left");
+
+		--*constructions_left;
+	}
+
+	fragile_value(fragile_value&& other) noexcept(false)
+		: number(std::exchange(other.number, 0))
+		, constructions_left(other.constructions_left)
+	{
+		if (*constructions_left == 0)
+			throw std::runtime_error("no construction left");
+
+		--*constructions_left;
+	}
+
+	fragile_value& operator=(const fragile_value&) = delete;
+	fragile_value& operator=(fragile_value&&) = delete;
+	~fragile_value() = default;
+};
+
 struct read_only_value
 {
 	const int number = 0;
@@ -355,6 +391,18 @@ TEST_F(test_type_map, set_accepts_value_of_same_container)
 	container.set<std::string>(container.get<std::string>(1));
 
 	ASSERT_EQ(values_of(container.get<std::string>()), (std::vector<std::string>{ "second" }));
+}
+
+TEST_F(test_type_map, set_constructs_value_once)
+{
+	int constructions_left = 100;
+	container_type container(fragile_value(1, constructions_left), fragile_value(2, constructions_left));
+	constructions_left = 1;
+
+	container.set<fragile_value>(fragile_value(3, constructions_left));
+
+	ASSERT_EQ(container.size<fragile_value>(), size_t{ 1 });
+	ASSERT_EQ(container.first<fragile_value>().number, 3);
 }
 
 TEST_F(test_type_map, get_lists_values_of_type_in_order)
@@ -779,6 +827,37 @@ TEST_F(test_type_map, erase_if_keeps_every_value_when_predicate_throws)
 
 	ASSERT_THROW(container.erase_if<std::string>(throw_on_third), std::runtime_error);
 	ASSERT_EQ(values_of(container.get<std::string>()), (std::vector<std::string>{ "first", "second", "third" }));
+}
+
+TEST_F(test_type_map, erase_if_keeps_every_value_when_kept_value_cannot_be_moved)
+{
+	int constructions_left = 100;
+	container_type container(fragile_value(1, constructions_left), fragile_value(2, constructions_left), fragile_value(3, constructions_left));
+	constructions_left = 1;
+	const auto is_first = [](const fragile_value& value)
+	{
+		return value.number == 1;
+	};
+
+	ASSERT_THROW(container.erase_if<fragile_value>(is_first), std::runtime_error);
+	ASSERT_EQ(container.size<fragile_value>(), size_t{ 3 });
+	ASSERT_EQ(container.get<fragile_value>(0).number, 1);
+	ASSERT_EQ(container.get<fragile_value>(1).number, 2);
+	ASSERT_EQ(container.get<fragile_value>(2).number, 3);
+}
+
+TEST_F(test_type_map, erase_if_that_removes_nothing_leaves_values_in_place)
+{
+	container_type container(1, 2, 3);
+	const int* const first = container.find<int>();
+
+	const size_t removed = container.erase_if<int>([](const int&)
+		{
+			return false;
+		});
+
+	ASSERT_EQ(removed, size_t{ 0 });
+	ASSERT_EQ(container.find<int>(), first);
 }
 
 TEST_F(test_type_map, erase_if_accepts_type_without_assignment)

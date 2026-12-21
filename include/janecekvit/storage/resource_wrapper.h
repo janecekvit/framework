@@ -126,10 +126,10 @@ public:
 		requires(!std::is_copy_constructible_v<_Resource>)
 	= delete;
 
-	constexpr resource_wrapper(resource_wrapper&& other) noexcept
+	constexpr resource_wrapper(resource_wrapper&& other) noexcept(std::is_nothrow_move_constructible_v<_ResourceDeleter> && std::is_nothrow_move_constructible_v<_ExceptionCallback>)
 		: _resource(std::move(other._resource))
 		, _deleter(std::move(other._deleter))
-		, _exception_callback(other._exception_callback)
+		, _exception_callback(std::move(other._exception_callback))
 	{
 	}
 
@@ -145,7 +145,7 @@ public:
 		requires(!std::is_copy_constructible_v<_Resource>)
 	= delete;
 
-	constexpr resource_wrapper& operator=(resource_wrapper&& other) noexcept
+	constexpr resource_wrapper& operator=(resource_wrapper&& other) noexcept(std::is_nothrow_move_assignable_v<_ResourceDeleter>)
 	{
 		if (this == std::addressof(other))
 			return *this;
@@ -329,7 +329,7 @@ protected:
 
 	std::shared_ptr<_Resource> _resource{};
 	_ResourceDeleter _deleter{};
-	const _ExceptionCallback _exception_callback{};
+	_ExceptionCallback _exception_callback{};
 };
 
 } // namespace janecekvit::storage

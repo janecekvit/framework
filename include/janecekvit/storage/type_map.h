@@ -94,9 +94,12 @@ public:
 		requires(std::is_same_v<_T, std::decay_t<_T>> && std::constructible_from<_T, _Value>)
 	void set(_Value&& value)
 	{
-		_T replacement(std::forward<_Value>(value));
-		clear<_T>();
-		_store(std::move(replacement));
+		static_assert(std::is_copy_constructible_v<_T>, "type_map stores only values that can be copied");
+		std::vector<_T> replacement;
+		replacement.emplace_back(std::forward<_Value>(value));
+		auto& stored = _group_of<_T>();
+		_vector_of<_T>(stored).swap(replacement);
+		stored.size = 1;
 	}
 
 	template <class _T, class _Predicate>
@@ -112,14 +115,23 @@ public:
 		}
 
 		const size_t removed = values.size() - kept_positions.size();
+		if (removed == 0)
+			return 0;
+
+		if (kept_positions.empty())
+		{
+			clear<_T>();
+			return removed;
+		}
+
 		std::vector<_T> kept;
 		kept.reserve(kept_positions.size());
 		for (const size_t position : kept_positions)
-			kept.emplace_back(std::move(values[position]));
+			kept.emplace_back(std::move_if_noexcept(values[position]));
 
-		clear<_T>();
-		if (!kept.empty())
-			_groups.emplace(_type_key<_T>(), group{ std::move(kept), kept_positions.size() });
+		auto& stored = _group_of<_T>();
+		_vector_of<_T>(stored).swap(kept);
+		stored.size = kept_positions.size();
 		return removed;
 	}
 
