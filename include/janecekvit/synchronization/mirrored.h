@@ -185,8 +185,7 @@ public:
 
 	/// <summary>
 	/// Calls the callable with the readable instance and returns its result by value. Never waits for a writer,
-	/// but a long read delays every update() until it returns. A result that refers into the instance (a view, an iterator,
-	/// a pointer) is invalid once read() has returned: return a copy of the data.
+	/// but a long read delays every update() until it returns.
 	/// </summary>
 	template <class _Reader>
 		requires std::invocable<_Reader&, const _Type&>
