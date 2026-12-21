@@ -588,7 +588,6 @@ TEST_F(test_trace, line_written_by_log_has_no_duration)
 	ASSERT_FALSE(written->duration().has_value());
 }
 
-#ifndef __APPLE__
 TEST_F(test_trace, scope_event_carries_call_site_of_its_own_line)
 {
 	narrow_trace trace;
@@ -605,7 +604,6 @@ TEST_F(test_trace, scope_event_carries_call_site_of_its_own_line)
 	ASSERT_EQ(first->source_location().line(), first_line);
 	ASSERT_EQ(second->source_location().line(), first_line + 1);
 }
-#endif
 
 TEST_F(test_trace, scope_is_subject_of_extension_method)
 {
@@ -771,22 +769,20 @@ TEST_F(test_trace, event_carries_level_thread_time_and_call_site)
 	narrow_trace trace;
 	const auto before = std::chrono::system_clock::now();
 
-	[[maybe_unused]] const auto call_line = std::source_location::current().line() + 1;
+	const auto call_line = std::source_location::current().line() + 1;
 	trace.log(tracing::level::notice, "located");
 
 	const auto after = std::chrono::system_clock::now();
-	[[maybe_unused]] const auto test_location = std::source_location::current();
+	const auto test_location = std::source_location::current();
 	auto written = trace.get_next_trace();
 	ASSERT_TRUE(written.has_value());
 	ASSERT_EQ(written->line_level(), tracing::level::notice);
 	ASSERT_EQ(written->thread_id(), std::this_thread::get_id());
 	ASSERT_LE(before, written->time());
 	ASSERT_LE(written->time(), after);
-#ifndef __APPLE__
 	ASSERT_STREQ(written->source_location().file_name(), test_location.file_name());
 	ASSERT_STREQ(written->source_location().function_name(), test_location.function_name());
 	ASSERT_EQ(written->source_location().line(), call_line);
-#endif
 }
 
 TEST_F(test_trace, event_data_of_temporary_is_returned_by_value)
@@ -947,7 +943,6 @@ TEST_F(test_trace, log_through_pointer_to_base_writes_line)
 	ASSERT_EQ(written->line_level(), tracing::level::info);
 }
 
-#ifndef __APPLE__
 TEST_F(test_trace, log_through_pointer_carries_call_site_of_caller)
 {
 	narrow_trace trace;
@@ -960,7 +955,6 @@ TEST_F(test_trace, log_through_pointer_carries_call_site_of_caller)
 	ASSERT_EQ(written->source_location().line(), expected_line);
 	ASSERT_EQ(std::string_view(written->source_location().file_name()), std::string_view(std::source_location::current().file_name()));
 }
-#endif
 
 TEST_F(test_trace, consumer_receives_lines_from_several_producers)
 {
