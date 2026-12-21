@@ -330,6 +330,29 @@ private:
 	int _number = 0;
 };
 
+class value_counting_moves
+{
+public:
+	explicit value_counting_moves(int& moves) noexcept
+		: _moves(&moves)
+	{
+	}
+
+	value_counting_moves(const value_counting_moves&) = delete;
+	value_counting_moves& operator=(const value_counting_moves&) = delete;
+	value_counting_moves& operator=(value_counting_moves&&) = delete;
+	~value_counting_moves() = default;
+
+	value_counting_moves(value_counting_moves&& other) noexcept
+		: _moves(other._moves)
+	{
+		++*_moves;
+	}
+
+private:
+	int* _moves = nullptr;
+};
+
 class test_async : public ::testing::Test
 {
 };
@@ -726,16 +749,37 @@ TEST_F(test_async, value_set_while_another_value_fails_to_build_is_kept)
 			static_cast<void>(source.set_value(building, told_to_fail));
 		});
 	const auto building_reached = finishes(building_started);
-
-	const bool value_taken = source.set_value(5);
+	auto taking = std::async(std::launch::async, [&source]()
+		{
+			return source.set_value(5);
+		});
 	fail.set_value();
 
 	ASSERT_TRUE(building_reached);
-	ASSERT_TRUE(value_taken);
+	ASSERT_TRUE(finishes(taking));
+	ASSERT_TRUE(taking.get());
 	ASSERT_THROW(failing.get(), std::runtime_error);
 	auto result = async::start(source.get_task());
 	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
 	ASSERT_EQ(result.get().number(), 5);
+}
+
+TEST_F(test_async, set_value_that_loses_keeps_its_argument)
+{
+	async::completion_source<std::unique_ptr<int>> source;
+	ASSERT_TRUE(source.set_value(std::make_unique<int>(1)));
+
+	auto kept = std::make_unique<int>(2);
+	ASSERT_FALSE(source.set_value(std::move(kept)));
+	ASSERT_NE(kept, nullptr);
+}
+
+TEST_F(test_async, set_value_builds_result_without_moving_it)
+{
+	int moves = 0;
+	async::completion_source<value_counting_moves> source;
+	ASSERT_TRUE(source.set_value(moves));
+	ASSERT_EQ(moves, 0);
 }
 
 TEST_F(test_async, moved_from_completion_source_reports_missing_state)

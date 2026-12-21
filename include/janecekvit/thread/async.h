@@ -608,11 +608,12 @@ class completion_source
 	{
 		~shared_result()
 		{
-			if (!finished.exchange(true))
+			if (!finished)
 				details::spawn_promise<_T>{ state }.set_exception(std::make_exception_ptr(operation_canceled{}));
 		}
 
-		std::atomic<bool> finished{ false };
+		std::mutex mutex;
+		bool finished = false;
 		std::atomic<bool> task_given{ false };
 		std::shared_ptr<details::spawn_state<_T>> state = std::make_shared<details::spawn_state<_T>>();
 	};
@@ -639,22 +640,10 @@ public:
 		requires std::constructible_from<details::when_all_value<_T>, _Value...> && std::move_constructible<details::when_all_value<_T>>
 	bool set_value(_Value&&... value)
 	{
-		auto& shared = _get_shared();
-		details::when_all_value<_T> built(std::forward<_Value>(value)...);
-		if (shared.finished.exchange(true))
-			return false;
-
-		try
-		{
-			details::spawn_promise<_T>{ shared.state }.set_value(std::move(built));
-		}
-		catch (...)
-		{
-			shared.finished = false;
-			throw;
-		}
-
-		return true;
+		return _finish([&](details::when_all_slot<_T>& slot)
+			{
+				slot.value.emplace(std::forward<_Value>(value)...);
+			});
 	}
 
 	/// <summary>
@@ -663,15 +652,31 @@ public:
 	/// <returns>False when the task already has a result, which stays.</returns>
 	bool set_exception(std::exception_ptr error)
 	{
-		auto& shared = _get_shared();
-		if (shared.finished.exchange(true))
-			return false;
-
-		details::spawn_promise<_T>{ shared.state }.set_exception(std::move(error));
-		return true;
+		return _finish([&](details::when_all_slot<_T>& slot)
+			{
+				slot.error = std::move(error);
+			});
 	}
 
 private:
+	template <typename _Store>
+		requires std::invocable<_Store&, details::when_all_slot<_T>&>
+	bool _finish(_Store&& store) const
+	{
+		auto& shared = _get_shared();
+		{
+			std::scoped_lock lock(shared.mutex);
+			if (shared.finished)
+				return false;
+
+			store(shared.state->slot);
+			shared.finished = true;
+		}
+
+		thread::details::resume_contained(shared.state->counter.finish_child());
+		return true;
+	}
+
 	[[nodiscard]] shared_result& _get_shared() const
 	{
 		if (!_shared)
