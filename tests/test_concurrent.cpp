@@ -116,6 +116,12 @@ TEST_F(test_concurrent, owner_built_from_value_holds_it)
 	ASSERT_EQ(owner.concurrent().get(), (std::vector<int>{ 1, 2, 3 }));
 }
 
+TEST_F(test_concurrent, owner_is_built_from_its_resource_only_explicitly)
+{
+	static_assert(std::is_constructible_v<numbers_owner, std::vector<int>>);
+	static_assert(!std::is_convertible_v<std::vector<int>, numbers_owner>);
+}
+
 TEST_F(test_concurrent, exclusive_arrow_changes_resource)
 {
 	numbers_owner owner(std::vector<int>{ 1, 2, 3 });

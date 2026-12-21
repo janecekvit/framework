@@ -303,7 +303,7 @@ public:
 		return *this = std::as_const(other);
 	}
 
-	constexpr resource_owner_base(_Type&& object)
+	constexpr explicit resource_owner_base(_Type&& object)
 		: base_type()
 		, _resource(std::make_shared<_Type>(std::forward<_Type>(object)))
 	{

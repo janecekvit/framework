@@ -107,16 +107,30 @@ public:
 		_inner_processing({});
 	}
 
+	exception(const exception&) = default;
+
+	exception(exception&& other) noexcept
+		: exception(std::as_const(other))
+	{
+	}
+
+	exception& operator=(const exception&) = default;
+
+	exception& operator=(exception&& other) noexcept
+	{
+		return *this = std::as_const(other);
+	}
+
 	virtual ~exception() = default;
 
 	[[nodiscard]] const char* what() const noexcept override
 	{
-		return _error.c_str();
+		return _error->c_str();
 	}
 
 	[[nodiscard]] const std::string& error() const noexcept
 	{
-		return _error;
+		return *_error;
 	}
 
 	[[nodiscard]] const std::source_location& source_location() const noexcept
@@ -156,9 +170,10 @@ private:
 
 	void _inner_processing(const std::string& message)
 	{
-		_error = _format_source_location();
-		_error += _format_thread();
-		_error += message;
+		auto text = _format_source_location();
+		text += _format_thread();
+		text += message;
+		_error = std::make_shared<const std::string>(std::move(text));
 	}
 
 private:
@@ -185,7 +200,7 @@ private:
 	}
 
 private:
-	std::string _error;
+	std::shared_ptr<const std::string> _error;
 	std::source_location _location;
 	std::thread::id _thread;
 };

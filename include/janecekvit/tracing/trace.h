@@ -410,6 +410,9 @@ public:
 		return _pop_front(scope);
 	}
 
+	/// <summary>
+	/// An override hides the overload that takes a stop token; a class that overrides it declares using queued_trace::get_next_trace_wait.
+	/// </summary>
 	[[nodiscard]] virtual event get_next_trace_wait()
 	{
 		auto&& scope = _traceQueue.exclusive();

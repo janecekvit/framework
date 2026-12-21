@@ -40,6 +40,9 @@ inline constexpr non_owning_t non_owning{};
 template <constraints::pointer_type _Type>
 class [[nodiscard]] not_null_ptr
 {
+	template <constraints::pointer_type>
+	friend class not_null_ptr;
+
 	using deleter_type = std::conditional_t<std::is_pointer_v<_Type>, std::shared_ptr<const void>, std::monostate>;
 
 public:
@@ -95,6 +98,14 @@ public:
 	{
 		if (!_pointer)
 			throw exception::exception("Null pointer assignment to not_null_ptr");
+	}
+
+	template <constraints::pointer_type _Other>
+		requires(!std::same_as<_Other, _Type>) && (std::is_pointer_v<_Other> == std::is_pointer_v<_Type>) && std::convertible_to<const _Other&, _Type>
+	constexpr not_null_ptr(const not_null_ptr<_Other>& other) noexcept(std::is_nothrow_constructible_v<_Type, const _Other&>)
+		: _pointer(other._pointer)
+		, _deleter(other._deleter)
+	{
 	}
 
 	constexpr not_null_ptr(const not_null_ptr&) = default;

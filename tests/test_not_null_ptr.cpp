@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <list>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -22,6 +23,44 @@ struct destruction_counter
 	{
 		++destroyed;
 	}
+};
+
+struct shape
+{
+	int sides = 0;
+};
+
+struct square : shape
+{
+	square()
+		: shape{ 4 }
+	{
+	}
+};
+
+struct shape_handle
+{
+	shape_handle(shape* target)
+		: pointer(target)
+	{
+	}
+
+	shape& operator*() const
+	{
+		return *pointer;
+	}
+
+	shape* operator->() const
+	{
+		return pointer;
+	}
+
+	explicit operator bool() const
+	{
+		return pointer != nullptr;
+	}
+
+	shape* pointer = nullptr;
 };
 
 template <class _Pointer>
@@ -301,6 +340,52 @@ TEST_F(test_not_null_ptr, move_of_shared_pointer_wrapper_leaves_source_not_null)
 
 	ASSERT_NE(source.get(), nullptr);
 	ASSERT_EQ(source.get(), target.get());
+}
+
+TEST_F(test_not_null_ptr, wrapper_of_shared_pointer_to_derived_converts_to_wrapper_of_base)
+{
+	const auto derived = memory::make_not_null_ptr<std::shared_ptr<square>>();
+
+	const memory::not_null_ptr<std::shared_ptr<shape>> base = derived;
+
+	ASSERT_EQ(base.get().get(), derived.get().get());
+	ASSERT_EQ(base->sides, 4);
+}
+
+TEST_F(test_not_null_ptr, wrapper_of_raw_pointer_to_derived_converts_and_shares_ownership)
+{
+	int deleted = 0;
+	{
+		std::optional<memory::not_null_ptr<shape*>> base;
+		{
+			const memory::not_null_ptr<square*> derived(new square, [&deleted](square* pointer)
+				{
+					delete pointer;
+					++deleted;
+				});
+			base.emplace(derived);
+		}
+
+		ASSERT_EQ(deleted, 0);
+	}
+
+	ASSERT_EQ(deleted, 1);
+}
+
+TEST_F(test_not_null_ptr, wrapper_converts_only_the_way_its_pointer_does)
+{
+	using shared_base = memory::not_null_ptr<std::shared_ptr<shape>>;
+	using shared_derived = memory::not_null_ptr<std::shared_ptr<square>>;
+	using unique_base = memory::not_null_ptr<std::unique_ptr<shape>>;
+	using unique_derived = memory::not_null_ptr<std::unique_ptr<square>>;
+
+	static_assert(std::is_convertible_v<shared_derived, shared_base>);
+	static_assert(std::is_convertible_v<memory::not_null_ptr<square*>, memory::not_null_ptr<shape*>>);
+	static_assert(!std::is_constructible_v<shared_derived, shared_base>);
+	static_assert(!std::is_constructible_v<memory::not_null_ptr<square*>, memory::not_null_ptr<shape*>>);
+	static_assert(!std::is_constructible_v<unique_base, const unique_derived&>);
+	static_assert(std::is_convertible_v<shape*, shape_handle>);
+	static_assert(!std::is_constructible_v<memory::not_null_ptr<shape_handle>, const memory::not_null_ptr<shape*>&>);
 }
 
 TEST_F(test_not_null_ptr, wrapper_of_unique_pointer_is_neither_copied_nor_moved)

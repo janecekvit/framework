@@ -17,6 +17,7 @@ Header-only C++ library of small building blocks: exceptions with formatted text
   - [Synchronization primitives](#synchronization-primitives): [Concurrent Data Structures](#concurrent-data-structures), [Mirrored Resource Owner](#mirrored-resource-owner), [Lock-owner Mechanisms](#lock-owner-mechanisms), [Signalization](#signalization), [Wait for Multiple Signals](#wait-for-multiple-signals)
   - [Multi-threaded Extensions](#multi-threaded-extensions): [Async](#async), [Sync Thread Pool](#sync-thread-pool)
   - [Tracing and Logging](#tracing-and-logging)
+- [Migrating from 2.3](#migrating-from-23)
 - [Migrating from 2.2](#migrating-from-22)
 - [Migrating from 2.0](#migrating-from-20)
 - [Migrating from 1.x](#migrating-from-1x)
@@ -109,6 +110,7 @@ throw exception::exception("Cannot open {}, error {}", path, code);
 - **Format**: The text is a `std::format` string only when arguments follow it; without arguments it is kept as written, braces included. A string literal is checked against its arguments at compile time, as `std::format` checks it. Other text (a `std::string`, a `const char*`) is checked when the exception is built, and a format that fails then does not throw: `what()` reports the failure and keeps the format.
 - **Place of the throw**: The source location comes with the text, in `exception::located_format`, to which a text converts at the place of the call; the thread is the one that builds the exception. A derived exception keeps the place of its caller when it inherits the constructors (`using exception::exception;`) or takes a `located_format` and passes it on: `located_format<char, std::type_identity_t<_Args>...>` keeps the check of a literal, `located_format<char>` leaves every format to the check at run time. One that takes the text as `const char*` reports its own constructor. `exception(location, thread, format, arguments...)` sets both by hand and checks its format at run time.
 - **Tuples**: A `std::tuple` after the format is one argument. It is formatted as a tuple where the standard library can do it (C++23) and does not compile elsewhere; to fill several placeholders, pass the elements.
+- **Copies**: An exception and its copies share one text, so a copy cannot throw, as `std::exception` asks; a move is such a copy.
 - **Wide text**: `wide_exception` (`wide_exception.h`, included by `exception.h`) takes a wide format. It derives from `exception`, so one `catch` handles both: `what()` gives the text as UTF-8, whatever the locale, and `wide_error()` gives the same place and thread followed by the text as it was thrown.
 
 Example: [`examples/exception.cpp`](examples/exception.cpp)
@@ -148,6 +150,7 @@ Example: [`examples/cloneable.cpp`](examples/cloneable.cpp)
 
 - **Ownership of a raw pointer**: State it: `not_null_ptr<T*>(ptr, memory::owning)`, `not_null_ptr<T*>(ptr, memory::non_owning)`, or a custom deleter. Copies of an owning pointer share the ownership, and the last one calls the deleter. `make_required` takes the same arguments.
 - **Deprecated**: `not_null_ptr<T*>(ptr)` and `make_required<T*>(ptr)` take ownership silently and delete `ptr`, which is undefined behavior for an object that is on the stack or owned elsewhere.
+- **Conversion**: A `not_null_ptr` converts to one of another pointer type where the pointers convert, such as derived to base: raw to raw, sharing the ownership, and smart to smart.
 - **Moving**: A moved-from raw or `std::shared_ptr` based pointer keeps its value. `not_null_ptr<std::unique_ptr<T>>` cannot be copied or moved, because the source would be null.
 - **`get()`** returns a const reference, so the stored pointer cannot be replaced, reset or moved out through it.
 
@@ -280,7 +283,7 @@ Example: [`examples/resource_wrapper.cpp`](examples/resource_wrapper.cpp)
 
 - **Reading** gives const references and const iterators only; on maps use `at()` or `find()` instead of `operator[]`.
 - **Holder lifetime**: A reference, pointer or iterator from a holder is valid only while the holder lives. `const auto& values = owner.concurrent().get();` outlives the lock; Clang reports it as `-Wdangling`, other compilers stay silent. Keep the holder in a variable, or copy the value.
-- **Construction**: An owner takes a resource to move in, or `std::in_place` and the arguments to build it from: `concurrent::vector<int> numbers(std::in_place, 3, 7);`. The second also holds a resource that cannot be moved.
+- **Construction**: An owner takes a resource to move in, or `std::in_place` and the arguments to build it from: `concurrent::vector<int> numbers(std::in_place, 3, 7);`. The second also holds a resource that cannot be moved. Both constructors are explicit: a resource does not turn into an owner by itself.
 - **Shallow copy**: A copy of an owner shares the resource and its mutex, like a copy of a `std::shared_ptr`, and `set()` is seen by every copy. A move is such a copy as well: the source keeps the resource. Assigning one owner to another is not synchronized: do not assign to an owner while one of its holders lives.
 - **Who holds the lock**: See lock tracking in [Lock-owner Mechanisms](#lock-owner-mechanisms).
 
@@ -290,7 +293,7 @@ Example: [`examples/concurrent.cpp`](examples/concurrent.cpp)
 
 `janecekvit/synchronization/mirrored.h` is for data that is read much more often than written. `mirrored::resource_owner<T>` keeps two instances of `T` (the left-right algorithm of Ramalhete and Correia): readers never wait for a writer, and a write neither copies `T` nor allocates. `mirrored::vector<int>`, `mirrored::unordered_map<std::string, int>` and the like name the owner of a standard container.
 
-- **`read(callable)`** calls the callable with the instance that readers see and returns its result by value. Reads scale with the number of threads. A long read delays every writer.
+- **`read(callable)`** calls the callable with the instance that readers see and returns its result by value. Return a copy of the data: a `std::string_view`, a `std::span`, an iterator or a pointer into the instance is invalid once `read` has returned, because a writer changes the instance in place. Reads scale with the number of threads. A long read delays every writer.
 - **`update(callable)`** applies the change to one instance, switches the readers over to it, waits for the running reads to leave the other one and applies the change there too. The callable runs twice, so it must be deterministic: no random numbers, clocks, generated ids or moving out of captured state. A throw from the first run publishes nothing, a throw from the second keeps the change; both instances end equal either way.
 - **Deadlock**: `update()` from inside `read()` or `update()` of the same owner deadlocks, and so does a read that waits for something only the waiting writer can provide. Without `NDEBUG` the nested `update()` throws `std::logic_error` instead. Build every translation unit that shares an owner with the same `NDEBUG` setting.
 - **When not to use it**: for a change that cannot run twice, for writes that run back to back, or for a `T` that must not exist twice in memory. Use `concurrent::resource_owner` or a `std::mutex` there.
@@ -428,12 +431,20 @@ Example: [`examples/sync_thread_pool.cpp`](examples/sync_thread_pool.cpp)
 - **Lazy arguments**: A callable without parameters and without a formatter (a lambda, a `utility::lazy_action`, a function) is called only when the line is written, left to right. C++ evaluates the other arguments before the call, so `log` rejects a temporary that is not trivially copyable, such as a string returned by a function: wrap it in a lambda, or store it in a variable first. An expensive call with a cheap result (`int count_slow()`) still passes and still runs.
 - **Scopes**: `if (auto scope = trace.scope(level))` skips a whole block when the level is off. Each `scope.log` writes an event of its own and records the time since the scope started, so several lines of one scope time its steps. A scope can be copied, also into another thread, and must not outlive its trace. An `extensions::extension_method` adds a reusable step: `scope | describe_request(request)`.
 - **Events** carry the level, thread, source location, time, `duration()` (empty outside a scope) and the text. A `std::exception` thrown by a lazy argument or a formatter becomes the text of the line; a wide trace reads its `what()` as UTF-8.
-- **Consumers** of a `queued_trace`: `get_next_trace`, `get_next_trace_wait` and `get_next_trace_wait_for` take the events in order. `get_next_trace_wait(stop_token)` returns an empty `std::optional` once a stop is requested and the queue is empty.
+- **Consumers** of a `queued_trace`: `get_next_trace`, `get_next_trace_wait` and `get_next_trace_wait_for` take the events in order. `get_next_trace_wait(stop_token)` returns an empty `std::optional` once a stop is requested and the queue is empty. A class that overrides `get_next_trace_wait()` hides that overload, as C++ does with every overloaded name, unless it declares `using queued_trace::get_next_trace_wait;`.
 - **A trace of your own** derives from `trace` and overrides `_process(event&&)`, which gets every event on the thread that wrote it, at once and without a queue. Several threads may be in it at the same time, so it guards what they share; an exception that it throws leaves `log`. Overriding `_accepts(level)` lets a host refuse a level that passes `set_level`, before the line is formatted.
 - **Optional trace**: `tracing::log(pointer, level, format, arguments...)` writes through a pointer to a trace and does nothing for a null one, so a component logs in one line into a trace it may not have.
 - **Queue limit**: The queue of a `queued_trace` grows without a limit unless `set_queue_limit(n)` is set; a full queue then drops its oldest event, and `dropped_events()` counts them.
 
 Example: [`examples/trace.cpp`](examples/trace.cpp)
+
+## Migrating from 2.3
+
+Version 2.4 changes these signatures and behaviors:
+
+| 2.3 | 2.4 |
+| --- | --- |
+| `concurrent::resource_owner<T> owner = std::move(value);` and a `T` passed where an owner is expected | the constructor is `explicit`: `concurrent::resource_owner<T> owner(std::move(value));` |
 
 ## Migrating from 2.2
 

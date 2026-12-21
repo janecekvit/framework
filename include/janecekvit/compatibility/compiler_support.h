@@ -13,6 +13,10 @@ Purpose:	header for compiler support
 #include <memory>
 #include <version>
 
+#if defined(__APPLE__) && defined(__has_include) && __has_include(<Availability.h>)
+#include <Availability.h>
+#endif
+
 #if defined(__cpp_lib_jthread) && __cpp_lib_jthread >= 201911L && defined(__has_include) && __has_include(<stop_token>)
 #include <stop_token>
 #define JANECEKVIT_HAS_JTHREAD
