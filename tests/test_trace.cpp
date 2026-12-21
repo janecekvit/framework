@@ -717,10 +717,12 @@ TEST_F(test_trace, lazy_arguments_after_throwing_one_are_skipped)
 
 TEST_F(test_trace, trace_without_text_type_is_wide)
 {
-	const bool trace_is_wide = std::is_same_v<tracing::trace<>, wide_trace>;
+	const bool trace_is_wide = std::is_same_v<tracing::trace<>, tracing::trace<std::wstring>>;
+	const bool queued_trace_is_wide = std::is_same_v<tracing::queued_trace<>, wide_trace>;
 	const bool scope_is_wide = std::is_same_v<tracing::trace_scope<>, tracing::trace_scope<std::wstring>>;
 
 	ASSERT_TRUE(trace_is_wide);
+	ASSERT_TRUE(queued_trace_is_wide);
 	ASSERT_TRUE(scope_is_wide);
 }
 
