@@ -52,6 +52,26 @@ void examples::run_trace()
 
 	while (const auto event = tracer.get_next_trace())
 		std::cout << "severity " << static_cast<int>(tracing::to_syslog_severity(event->line_level())) << ": " << event->data() << '\n';
+
+	const auto print_with_tag = [](tracing::trace<std::string>::event&& event)
+	{
+		std::cout << "trace " << event.tag() << ": " << event.data() << '\n';
+	};
+	tracing::trace<std::string> network_trace(print_with_tag, 1);
+	tracing::trace<std::string> disk_trace(print_with_tag, 2);
+	disk_trace.set_level_source([](tracing::level line_level)
+		{
+			return line_level <= tracing::level::warning;
+		});
+
+	network_trace.log(tracing::level::info, "Connected in {} ms", 12);
+	disk_trace.log(tracing::level::info, "Cache of {} files loaded", 340);
+	disk_trace.log(tracing::level::error, "Disk {} is full", 'C');
+
+	tracing::trace<std::string>* optional_trace = nullptr;
+	tracing::log(optional_trace, tracing::level::error, "Nobody listens to request {}", request_id);
+	optional_trace = &network_trace;
+	tracing::log(optional_trace, tracing::level::notice, "Somebody listens to request {}", request_id);
 }
 
 #else

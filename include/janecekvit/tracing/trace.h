@@ -19,7 +19,9 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <source_location>
 #include <string>
 #include <string_view>
@@ -237,8 +239,8 @@ private:
 };
 
 /// <summary>
-/// Thread-safe queue of trace lines filtered by level; consumers take them in the order they were written.
-/// Format strings and text arguments have the character type of _Data, std::wstring unless given; other text does not compile.
+/// Trace lines filtered by level: they wait in a thread-safe queue for consumers in the order they were written, or a sink gets each
+/// as it is written. Format strings and text arguments have the character type of _Data, std::wstring unless given; other text does not compile.
 /// </summary>
 template <constraints::format_output _Data>
 class trace
@@ -247,7 +249,7 @@ public:
 	using char_type = typename _Data::value_type;
 
 	/// <summary>
-	/// Trace line returned by get_next_trace, get_next_trace_wait and get_next_trace_wait_for.
+	/// Trace line given to the sink or returned by get_next_trace, get_next_trace_wait and get_next_trace_wait_for.
 	/// </summary>
 	class event
 	{
@@ -255,6 +257,12 @@ public:
 		[[nodiscard]] level line_level() const noexcept
 		{
 			return _level;
+		}
+
+		/// <returns>The tag given to the constructor of the trace that wrote the line, 0 when it got none.</returns>
+		[[nodiscard]] std::uint32_t tag() const noexcept
+		{
+			return _tag;
 		}
 
 		[[nodiscard]] std::thread::id thread_id() const noexcept
@@ -272,7 +280,8 @@ public:
 			return _time;
 		}
 
-		[[nodiscard]] std::chrono::steady_clock::duration duration() const noexcept
+		/// <returns>The time since the scope of the line was started; empty for a line written outside a scope.</returns>
+		[[nodiscard]] std::optional<std::chrono::steady_clock::duration> duration() const noexcept
 		{
 			return _duration;
 		}
@@ -290,13 +299,14 @@ public:
 	private:
 		friend class trace;
 
-		event(level event_level, std::thread::id writer, std::source_location call_site, std::chrono::system_clock::time_point written_at, std::chrono::steady_clock::duration elapsed, _Data text)
+		event(std::uint32_t trace_tag, level event_level, std::thread::id writer, std::source_location call_site, std::chrono::system_clock::time_point written_at, std::optional<std::chrono::steady_clock::duration> elapsed, _Data text)
 			: _level(event_level)
 			, _thread(writer)
 			, _location(call_site)
 			, _time(written_at)
 			, _duration(elapsed)
 			, _data(std::move(text))
+			, _tag(trace_tag)
 		{
 		}
 
@@ -304,11 +314,28 @@ public:
 		std::thread::id _thread{};
 		std::source_location _location{};
 		std::chrono::system_clock::time_point _time{};
-		std::chrono::steady_clock::duration _duration{};
+		std::optional<std::chrono::steady_clock::duration> _duration{};
 		_Data _data{};
+		std::uint32_t _tag = 0;
 	};
 
+	using sink_type = std::function<void(event&&)>;
+	using level_source_type = std::function<bool(level)>;
+
 	trace() = default;
+
+	explicit trace(std::uint32_t trace_tag)
+		: _tag(trace_tag)
+	{
+	}
+
+	explicit trace(sink_type sink, std::uint32_t trace_tag = 0)
+		: _tag(trace_tag)
+		, _sink(std::move(sink))
+		, _has_sink(static_cast<bool>(_sink))
+	{
+	}
+
 	virtual ~trace() = default;
 	trace(const trace&) = delete;
 	trace(trace&&) = delete;
@@ -343,13 +370,42 @@ public:
 		return static_cast<level>(threshold);
 	}
 
-	[[nodiscard]] bool enabled(level line_level) const noexcept
+	/// <summary>
+	/// Gives every event from now on to the sink, on the writing thread and instead of the queue, so the get_next_trace functions get
+	/// none; an empty sink returns the events to the queue. It waits for a running sink, which must not call it or log into this trace.
+	/// </summary>
+	void set_sink(sink_type sink)
 	{
-		return static_cast<std::int16_t>(line_level) <= _threshold.load(std::memory_order_relaxed);
+		const std::unique_lock lock(_callback_mutex);
+		_sink.swap(sink);
+		_has_sink = static_cast<bool>(_sink);
 	}
 
 	/// <summary>
-	/// Formats the arguments and queues one line when line_level is on. An argument callable without parameters and without a formatter
+	/// Asks the source about every level that passes set_level, on the writing thread and before a line is formatted; the line is
+	/// written when it returns true. An empty source removes it. It waits for a running source, which must not call it.
+	/// </summary>
+	void set_level_source(level_source_type source)
+	{
+		const std::unique_lock lock(_callback_mutex);
+		_level_source.swap(source);
+		_has_level_source = static_cast<bool>(_level_source);
+	}
+
+	[[nodiscard]] bool enabled(level line_level) const
+	{
+		if (static_cast<std::int16_t>(line_level) > _threshold.load(std::memory_order_relaxed))
+			return false;
+
+		if (!_has_level_source)
+			return true;
+
+		const std::shared_lock lock(_callback_mutex);
+		return !_level_source || _level_source(line_level);
+	}
+
+	/// <summary>
+	/// Formats the arguments and writes one line when line_level is on. An argument callable without parameters and without a formatter
 	/// is called only then, left to right. A temporary that is neither such a callable nor trivially copyable does not compile.
 	/// </summary>
 	template <class... _Args>
@@ -359,13 +415,13 @@ public:
 		if (!enabled(line_level))
 			return;
 
-		_write(line_level, text.location, std::chrono::steady_clock::duration::zero(), details::format_line<_Data>(text.format.get(), args...));
+		_write(line_level, text.location, std::nullopt, details::format_line<_Data>(text.format.get(), args...));
 	}
 
 	/// <summary>
 	/// Starts a scope at line_level and its clock; the scope converts to false when that level is off. It must not outlive the trace.
 	/// </summary>
-	[[nodiscard]] trace_scope<_Data> scope(level line_level) noexcept
+	[[nodiscard]] trace_scope<_Data> scope(level line_level)
 	{
 		if (!enabled(line_level))
 			return trace_scope<_Data>{};
@@ -449,6 +505,16 @@ public:
 protected:
 	virtual void _process(event&& new_event)
 	{
+		if (_has_sink)
+		{
+			const std::shared_lock lock(_callback_mutex);
+			if (_sink)
+			{
+				_sink(std::move(new_event));
+				return;
+			}
+		}
+
 		const std::size_t limit = _queue_limit;
 		if (limit == 0)
 		{
@@ -482,16 +548,33 @@ protected:
 private:
 	friend class trace_scope<_Data>;
 
-	void _write(level line_level, const std::source_location& call_site, std::chrono::steady_clock::duration elapsed, _Data&& text)
+	void _write(level line_level, const std::source_location& call_site, std::optional<std::chrono::steady_clock::duration> elapsed, _Data&& text)
 	{
-		_process(event(line_level, std::this_thread::get_id(), call_site, std::chrono::system_clock::now(), elapsed, std::move(text)));
+		_process(event(_tag, line_level, std::this_thread::get_id(), call_site, std::chrono::system_clock::now(), elapsed, std::move(text)));
 	}
 
 	static constexpr std::int16_t _disabled_threshold = -1;
 	std::atomic<std::int16_t> _threshold{ static_cast<std::int16_t>(level::debug) };
 	std::atomic<std::size_t> _queue_limit{ std::numeric_limits<std::size_t>::max() };
 	std::atomic<std::uint64_t> _dropped_events{ 0 };
+	const std::uint32_t _tag = 0;
+	mutable std::shared_mutex _callback_mutex;
+	sink_type _sink;
+	level_source_type _level_source;
+	std::atomic<bool> _has_sink{ false };
+	std::atomic<bool> _has_level_source{ false };
 };
+
+/// <summary>
+/// Writes one line like trace::log when target is not null; a null target formats nothing and calls no lazy argument.
+/// </summary>
+template <constraints::format_output _Data, class... _Args>
+	requires details::line_arguments<typename _Data::value_type, _Args...>
+void log(trace<_Data>* target, level line_level, details::trace_format<typename _Data::value_type, details::argument_value_t<typename _Data::value_type, _Args>...> text, _Args&&... args)
+{
+	if (target != nullptr)
+		target->log(line_level, text, std::forward<_Args>(args)...);
+}
 
 } // namespace janecekvit::tracing
 
