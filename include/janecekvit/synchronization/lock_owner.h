@@ -596,6 +596,22 @@ private:
 public:
 	virtual ~owner_lock_details() = default;
 
+	owner_lock_details() = default;
+
+	owner_lock_details(const owner_lock_details&) = default;
+
+	owner_lock_details(owner_lock_details&& other) noexcept
+		: owner_lock_details(std::as_const(other))
+	{
+	}
+
+	owner_lock_details& operator=(const owner_lock_details&) = default;
+
+	owner_lock_details& operator=(owner_lock_details&& other) noexcept
+	{
+		return *this = std::as_const(other);
+	}
+
 	[[nodiscard]] exclusive_lock_details get_exclusive_lock_details() const
 	{
 		std::lock_guard lock(_lock_details->mutex);
@@ -688,6 +704,20 @@ public:
 				exclusive_lock_holder<_Type, _Policy> cleanup(*this, std::source_location::current());
 			}
 		}
+	}
+
+	lock_owner_base(const lock_owner_base&) = default;
+
+	lock_owner_base(lock_owner_base&& other) noexcept
+		: lock_owner_base(std::as_const(other))
+	{
+	}
+
+	lock_owner_base& operator=(const lock_owner_base&) = default;
+
+	lock_owner_base& operator=(lock_owner_base&& other) noexcept
+	{
+		return *this = std::as_const(other);
 	}
 
 	[[nodiscard]] constexpr auto exclusive()

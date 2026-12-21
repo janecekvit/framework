@@ -112,7 +112,12 @@ struct callback_with_throwing_move
 	}
 
 	callback_with_throwing_move& operator=(const callback_with_throwing_move&) = default;
-	callback_with_throwing_move& operator=(callback_with_throwing_move&&) = default;
+
+	callback_with_throwing_move& operator=(callback_with_throwing_move&&) noexcept(false)
+	{
+		return *this;
+	}
+
 	~callback_with_throwing_move() = default;
 
 	void operator()(const std::exception&) const
@@ -555,7 +560,59 @@ TEST_F(test_resource_wrapper, move_of_wrapper_may_throw_only_when_move_of_delete
 	static_assert(std::is_nothrow_move_constructible_v<reporting_wrapper>);
 	static_assert(!std::is_nothrow_move_constructible_v<storage::resource_wrapper<int*, pointer_deleter, callback_with_throwing_move>>);
 	static_assert(std::is_nothrow_move_assignable_v<pointer_wrapper>);
+	static_assert(std::is_nothrow_move_assignable_v<reporting_wrapper>);
 	static_assert(!std::is_nothrow_move_assignable_v<storage::resource_wrapper<int*, deleter_with_throwing_move_assignment>>);
+	static_assert(!std::is_nothrow_move_assignable_v<storage::resource_wrapper<int*, pointer_deleter, callback_with_throwing_move>>);
+}
+
+TEST_F(test_resource_wrapper, move_assignment_takes_exception_callback_for_next_resource)
+{
+	int first = 5;
+	int second = 7;
+	int next = 9;
+	int reports_to_source = 0;
+	int reports_to_target = 0;
+	{
+		reporting_wrapper source(&first, fail_to_release, [&reports_to_source](const std::exception&)
+			{
+				++reports_to_source;
+			});
+		reporting_wrapper target(&second, fail_to_release, [&reports_to_target](const std::exception&)
+			{
+				++reports_to_target;
+			});
+
+		target = std::move(source);
+		target = &next;
+	}
+
+	ASSERT_EQ(reports_to_target, 1);
+	ASSERT_EQ(reports_to_source, 2);
+}
+
+TEST_F(test_resource_wrapper, copy_assignment_takes_exception_callback_for_next_resource)
+{
+	int first = 5;
+	int second = 7;
+	int next = 9;
+	int reports_to_source = 0;
+	int reports_to_target = 0;
+	{
+		const reporting_wrapper source(&first, fail_to_release, [&reports_to_source](const std::exception&)
+			{
+				++reports_to_source;
+			});
+		reporting_wrapper target(&second, fail_to_release, [&reports_to_target](const std::exception&)
+			{
+				++reports_to_target;
+			});
+
+		target = source;
+		target = &next;
+	}
+
+	ASSERT_EQ(reports_to_target, 1);
+	ASSERT_EQ(reports_to_source, 2);
 }
 
 TEST_F(test_resource_wrapper, move_assignment_releases_previous_resource_and_takes_new_one)
@@ -619,6 +676,25 @@ TEST_F(test_resource_wrapper, exception_of_deleter_at_destruction_goes_to_callba
 	}
 
 	ASSERT_EQ(reported, "release failed");
+}
+
+TEST_F(test_resource_wrapper, exception_of_deleter_is_swallowed_when_wrapper_got_no_callback)
+{
+	int number = 5;
+	reporting_wrapper wrapper(&number, fail_to_release);
+
+	ASSERT_NO_THROW(wrapper.reset());
+}
+
+TEST_F(test_resource_wrapper, exception_of_callback_is_swallowed)
+{
+	int number = 5;
+	reporting_wrapper wrapper(&number, fail_to_release, [](const std::exception&)
+		{
+			throw std::runtime_error("report failed");
+		});
+
+	ASSERT_NO_THROW(wrapper.reset());
 }
 
 TEST_F(test_resource_wrapper, moved_wrapper_keeps_exception_callback_for_next_resource)

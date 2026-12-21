@@ -1,6 +1,7 @@
 #include "janecekvit/synchronization/concurrent.h"
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -431,6 +432,41 @@ TEST_F(test_concurrent, copy_shares_resource_and_mutex)
 
 	ASSERT_EQ(original.concurrent().get(), std::vector<int>{ 1 });
 	ASSERT_EQ(original.get_mutex(), copy.get_mutex());
+}
+
+TEST_F(test_concurrent, move_of_owner_leaves_source_sharing_resource_and_mutex)
+{
+	numbers_owner source(std::vector<int>{ 1, 2, 3 });
+
+	const numbers_owner target(std::move(source));
+
+	ASSERT_EQ(source.concurrent().get(), (std::vector<int>{ 1, 2, 3 }));
+	ASSERT_EQ(source.get_mutex(), target.get_mutex());
+}
+
+TEST_F(test_concurrent, move_assignment_of_owner_leaves_source_sharing_resource_and_mutex)
+{
+	numbers_owner source(std::vector<int>{ 1, 2, 3 });
+	numbers_owner target;
+
+	target = std::move(source);
+
+	ASSERT_EQ(source.concurrent().get(), (std::vector<int>{ 1, 2, 3 }));
+	ASSERT_EQ(source.get_mutex(), target.get_mutex());
+}
+
+TEST_F(test_concurrent, in_place_owner_builds_resource_from_arguments)
+{
+	const numbers_owner owner(std::in_place, size_t{ 3 }, 7);
+
+	ASSERT_EQ(owner.concurrent().get(), (std::vector<int>{ 7, 7, 7 }));
+}
+
+TEST_F(test_concurrent, in_place_owner_holds_resource_that_cannot_be_moved)
+{
+	const concurrent::resource_owner<std::atomic<int>> owner(std::in_place, 5);
+
+	ASSERT_EQ(owner.concurrent()->load(), 5);
 }
 
 TEST_F(test_concurrent, set_reaches_every_copy)
