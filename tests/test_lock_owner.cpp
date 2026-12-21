@@ -35,6 +35,9 @@ using debug_owner = synchronization::lock_owner_debug<>;
 using runtime_owner = synchronization::lock_owner_runtime<>;
 using release_owner = synchronization::lock_owner_release<>;
 
+using tracked_exclusive_holder = synchronization::exclusive_lock_holder<std::shared_mutex, synchronization::lock_tracking_enabled>;
+using tracked_concurrent_holder = synchronization::concurrent_lock_holder<std::shared_mutex, synchronization::lock_tracking_enabled>;
+
 constexpr auto wait_timeout = 10s;
 
 template <class _Owner>
@@ -555,6 +558,35 @@ TEST_F(test_lock_owner, details_follow_move_assigned_exclusive_holder)
 	ASSERT_FALSE(second.get_exclusive_lock_details().has_value());
 }
 
+TEST_F(test_lock_owner, moved_exclusive_holder_locked_again_keeps_resource_type)
+{
+	debug_owner owner;
+	tracked_exclusive_holder lock(owner, std::source_location::current(), typeid(int));
+	auto moved_lock = std::move(lock);
+	moved_lock.unlock();
+
+	moved_lock.lock();
+
+	const auto details = owner.get_exclusive_lock_details();
+	ASSERT_TRUE(details.has_value());
+	ASSERT_EQ(details->ResourceType, std::optional(std::type_index(typeid(int))));
+}
+
+TEST_F(test_lock_owner, move_assigned_exclusive_holder_locked_again_has_resource_type_of_its_source)
+{
+	debug_owner first;
+	debug_owner second;
+	tracked_exclusive_holder lock(first, std::source_location::current());
+	lock = tracked_exclusive_holder(second, std::source_location::current(), typeid(int));
+	lock.unlock();
+
+	lock.lock();
+
+	const auto details = second.get_exclusive_lock_details();
+	ASSERT_TRUE(details.has_value());
+	ASSERT_EQ(details->ResourceType, std::optional(std::type_index(typeid(int))));
+}
+
 TEST_F(test_lock_owner, exclusive_details_describe_acquisition)
 {
 	debug_owner owner;
@@ -661,6 +693,35 @@ TEST_F(test_lock_owner, details_follow_move_assigned_concurrent_holder)
 	ASSERT_EQ(first_recorded_after_assignment, size_t{ 0 });
 	ASSERT_EQ(second_recorded_after_assignment, size_t{ 1 });
 	ASSERT_TRUE(second.get_concurrent_lock_details().empty());
+}
+
+TEST_F(test_lock_owner, moved_concurrent_holder_locked_again_keeps_resource_type)
+{
+	debug_owner owner;
+	tracked_concurrent_holder lock(owner, std::source_location::current(), typeid(int));
+	auto moved_lock = std::move(lock);
+	moved_lock.unlock();
+
+	moved_lock.lock();
+
+	const auto recorded = owner.get_concurrent_lock_details();
+	ASSERT_EQ(recorded.size(), size_t{ 1 });
+	ASSERT_EQ(recorded.begin()->second.ResourceType, std::optional(std::type_index(typeid(int))));
+}
+
+TEST_F(test_lock_owner, move_assigned_concurrent_holder_locked_again_has_resource_type_of_its_source)
+{
+	debug_owner first;
+	debug_owner second;
+	tracked_concurrent_holder lock(first, std::source_location::current());
+	lock = tracked_concurrent_holder(second, std::source_location::current(), typeid(int));
+	lock.unlock();
+
+	lock.lock();
+
+	const auto recorded = second.get_concurrent_lock_details();
+	ASSERT_EQ(recorded.size(), size_t{ 1 });
+	ASSERT_EQ(recorded.begin()->second.ResourceType, std::optional(std::type_index(typeid(int))));
 }
 
 TEST_F(test_lock_owner, concurrent_details_describe_acquisition)
@@ -1418,6 +1479,46 @@ TEST_F(test_lock_owner, copy_of_owner_shares_mutex)
 	const auto copy = owner;
 
 	ASSERT_EQ(copy.get_mutex(), owner.get_mutex());
+}
+
+TEST_F(test_lock_owner, copy_of_owner_records_holder_of_original)
+{
+	debug_owner owner;
+	const auto copy = owner;
+
+	auto lock = owner.exclusive();
+
+	ASSERT_TRUE(copy.get_exclusive_lock_details().has_value());
+}
+
+TEST_F(test_lock_owner, copy_of_owner_forgets_holder_that_original_no_longer_records)
+{
+	debug_owner owner;
+	auto lock = owner.concurrent();
+	const auto copy = owner;
+
+	lock.unlock();
+
+	ASSERT_TRUE(copy.get_concurrent_lock_details().empty());
+}
+
+TEST_F(test_lock_owner, owner_may_be_copied_while_other_threads_lock)
+{
+	debug_owner owner;
+	std::atomic<bool> stop = false;
+	auto reader = std::async(std::launch::async, [&]()
+		{
+			while (!stop)
+				auto lock = owner.concurrent();
+		});
+
+	for (int i = 0; i < 20000; i++)
+	{
+		const auto copy = owner;
+	}
+
+	stop = true;
+	reader.get();
 }
 
 TEST_F(test_lock_owner, last_tracked_owner_waits_for_running_holder)

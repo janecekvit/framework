@@ -1,5 +1,6 @@
 #include "janecekvit/synchronization/signal.h"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <future>
@@ -9,6 +10,8 @@
 #include <mutex>
 #include <semaphore>
 #include <string>
+#include <thread>
+#include <tuple>
 #include <utility>
 
 using namespace janecekvit;
@@ -108,6 +111,88 @@ template <class _Signal>
 
 	return true;
 }
+
+template <class _Wait>
+[[nodiscard]] ::testing::AssertionResult signalize_all_racing_with_start_of_wait_releases_only_that_wait(_Wait&& wait_for_signal)
+{
+	constexpr int rounds = 20000;
+	constexpr int stopped = rounds + 1;
+	condition_signal signal;
+	std::mutex mutex;
+	std::atomic<int> requested = 0;
+	std::atomic<int> completed = 0;
+	auto waiter = std::async(std::launch::async, [&]()
+		{
+			std::unique_lock lock(mutex);
+			for (int round = 1; round <= rounds; round++)
+			{
+				while (requested < round)
+					std::this_thread::yield();
+
+				if (requested == stopped)
+					return;
+
+				wait_for_signal(signal, lock);
+				completed = round;
+			}
+		});
+
+	auto result = ::testing::AssertionSuccess();
+	for (int round = 1; round <= rounds && result; round++)
+	{
+		requested = round;
+		signal.signalize_all();
+
+		const auto deadline = std::chrono::steady_clock::now() + wait_timeout;
+		while (completed < round && std::chrono::steady_clock::now() < deadline)
+			std::this_thread::yield();
+
+		if (completed < round)
+		{
+			signal.signalize();
+			result = ::testing::AssertionFailure() << "waiter was not released in round " << round;
+		}
+		else if (signal.is_signalized())
+		{
+			result = ::testing::AssertionFailure() << "signal stayed raised in round " << round;
+		}
+	}
+
+	requested = stopped;
+	return result;
+}
+
+class lock_given_back_on_request
+{
+public:
+	void lock()
+	{
+		if (!std::exchange(_announced, true))
+			_wanted_back.set_value();
+
+		_given_back.wait();
+	}
+
+	void unlock() noexcept
+	{
+	}
+
+	[[nodiscard]] std::future<void> wanted_back()
+	{
+		return _wanted_back.get_future();
+	}
+
+	void give_back()
+	{
+		_give_back.set_value();
+	}
+
+private:
+	std::promise<void> _wanted_back;
+	std::promise<void> _give_back;
+	std::shared_future<void> _given_back = _give_back.get_future().share();
+	bool _announced = false;
+};
 
 class test_signal : public ::testing::Test
 {
@@ -694,6 +779,42 @@ TEST_F(test_signal, signalize_racing_with_start_of_wait_is_not_lost_with_plain_c
 	synchronization::signal<std::condition_variable> signal;
 
 	ASSERT_TRUE(signalize_racing_with_start_of_wait_releases_waiter(signal, _condition_mutex));
+}
+
+TEST_F(test_signal, signalize_all_racing_with_start_of_wait_keeps_no_signal)
+{
+	ASSERT_TRUE(signalize_all_racing_with_start_of_wait_releases_only_that_wait([](condition_signal& signal, std::unique_lock<std::mutex>& lock)
+		{
+			signal.wait(lock);
+		}));
+}
+
+TEST_F(test_signal, signalize_all_racing_with_start_of_timed_wait_keeps_no_signal)
+{
+	ASSERT_TRUE(signalize_all_racing_with_start_of_wait_releases_only_that_wait([](condition_signal& signal, std::unique_lock<std::mutex>& lock)
+		{
+			std::ignore = signal.wait_for(lock, 1h);
+		}));
+}
+
+TEST_F(test_signal, signalize_all_for_waiter_taking_its_lock_back_keeps_no_signal)
+{
+	condition_signal signal;
+	lock_given_back_on_request lock;
+	auto wanted_back = lock.wanted_back();
+	auto waiter = std::async(std::launch::async, [&]()
+		{
+			return signal.wait_for(lock, 0ms);
+		});
+	const bool waiter_wants_lock_back = finishes_in_time(wanted_back);
+
+	signal.signalize_all();
+	lock.give_back();
+
+	ASSERT_TRUE(waiter_wants_lock_back);
+	ASSERT_TRUE(finishes_in_time(waiter));
+	ASSERT_TRUE(waiter.get());
+	ASSERT_FALSE(signal.is_signalized());
 }
 
 TEST_F(test_signal, second_signalize_of_raised_semaphore_signal_adds_no_release)

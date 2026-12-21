@@ -265,7 +265,7 @@ Example: [`examples/parameter_pack.cpp`](examples/parameter_pack.cpp)
 
 #### Resource Wrapper
 
-`janecekvit/storage/resource_wrapper.h` releases a resource with a custom deleter when the last copy of the wrapper goes out of scope. An optional callback gets the exception of a deleter that throws. As with `std::unique_ptr`, the deleter never runs for a resource equal to `nullptr`, such as the result of a failed `fopen`.
+`janecekvit/storage/resource_wrapper.h` releases a resource with a custom deleter when the last copy of the wrapper goes out of scope. An optional callback gets the exception of a deleter that throws. As with `std::unique_ptr`, the deleter never runs for a resource equal to `nullptr`, such as the result of a failed `fopen`. `reset()` releases the resource at once and leaves a value-initialized one.
 
 Example: [`examples/resource_wrapper.cpp`](examples/resource_wrapper.cpp)
 
@@ -307,7 +307,7 @@ Example: [`examples/mirrored.cpp`](examples/mirrored.cpp)
 | `_release` | never |
 | `_runtime` | between `lock_tracking_runtime::enable_tracking()` and `disable_tracking()`, for the whole process; a lock taken while it is off stays untracked |
 
-- **Reading it**: `get_exclusive_lock_details()` and `get_concurrent_lock_details()` tell who holds the lock now. The `_release` types do not have them.
+- **Reading it**: `get_exclusive_lock_details()` and `get_concurrent_lock_details()` tell who holds the lock now. Copies of an owner share the mutex and tell the same. The `_release` types do not have them.
 - **Without a suffix**: The name means `_runtime` with `SYNCHRONIZATION_RUNTIME_TRACKING`, otherwise `_release` with `NDEBUG` or `SYNCHRONIZATION_NO_TRACKING`, otherwise `_debug`. Build everything that is linked together with the same setting, or use the names with a suffix; MSVC refuses to link a mix (`LNK2038` for `janecekvit_lock_tracking`).
 - **Logging**: `set_logging_callback` gets every tracked lock. The callback runs on the locking thread under the lock it reports, so it must not lock the same owner. Locks that it takes on other owners are not reported, so it may write into a `concurrent::` container or a `tracing::trace`. `set_logging_callback` and `clear_logging_callback` wait for a running callback to return; a lock acquired meanwhile is not reported.
 
@@ -317,7 +317,7 @@ Example: [`examples/lock_owner.cpp`](examples/lock_owner.cpp)
 
 `janecekvit/synchronization/signal.h` lets threads wait for a signal, with a timeout or a predicate if needed. It works over `std::condition_variable_any`, `std::condition_variable` or `std::binary_semaphore`.
 
-- **Auto reset**: `signalize()` releases one waiter, `signalize_all()` (condition variables only) all current ones. When nobody waits, the signal stays set for the next waiter.
+- **Auto reset**: `signalize()` releases one waiter, `signalize_all()` (condition variables only) all current ones. When nobody waits, the signal stays set for the next waiter. A thread waits from its call of `wait` until that call returns.
 - **Manual reset** (condition variables only): The signal stays set and releases every waiter until `reset()`, like a Windows manual-reset event. Waiters blocked at the time of `signalize()` are released even when `reset()` follows at once.
 - **Lifetime**: A waiter may destroy the signal as soon as its wait has returned with the signal.
 
@@ -409,7 +409,7 @@ Example: [`examples/async.cpp`](examples/async.cpp) uses every row of the table.
 
 `janecekvit/thread/sync_thread_pool.h` runs queued tasks on a fixed number of threads, `sync_thread_pool pool(4)`. A size of zero throws `std::invalid_argument`.
 
-- **`add_task`** queues a task; an exception it throws is discarded. **`add_waitable_task`** returns a `std::future` with the result or the exception. Both throw when the task cannot be copied or queued, and queue nothing then.
+- **`add_task`** queues a task; an exception it throws is discarded. **`add_waitable_task`** returns a `std::future` with the result or the exception. Both throw when the task cannot be copied or queued, or when it is a `std::packaged_task` without a task in it (`std::future_error`), and queue nothing then.
 - **`co_await pool.schedule()`** moves a coroutine to a thread of the pool, and `async::run(pool, function)` calls a function there; see [Async](#async).
 - **Destruction** runs every queued task first. **`clear()`** drops those that no worker has taken yet: the future of a dropped task throws `std::future_error`, and a dropped coroutine continues on the thread that called `clear()`, where its `co_await` throws `operation_canceled`.
 

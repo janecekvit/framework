@@ -3,6 +3,7 @@
 #include "janecekvit/constraints/constraints.h"
 
 #include <any>
+#include <concepts>
 #include <list>
 #include <stdexcept>
 #include <string>
@@ -67,7 +68,7 @@ protected:
 		auto process = [&](auto&& value)
 		{
 			using value_type = std::decay_t<decltype(value)>;
-			if constexpr (std::is_same_v<value_type, parameter_pack>)
+			if constexpr (std::derived_from<value_type, parameter_pack>)
 			{
 				for (const auto& item : value._arguments)
 					_arguments.emplace_back(item);

@@ -71,12 +71,17 @@ public:
 	void wait(_Lock& lock, _Predicate&& predicate) const
 		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate>
 	{
+		std::unique_lock state_lock(_state.state_mutex);
 		const auto initial_version = _get_initial_version();
-
-		_wait(lock, [this, initial_version, user_predicate = std::forward<_Predicate>(predicate)]() -> bool
-			{
-				return user_predicate() || _check_signal(initial_version);
-			});
+		while (!(predicate() || _check_signal(initial_version)))
+		{
+			const auto counted = _count_waiter(state_lock);
+			lock.unlock();
+			_primitive.wait(state_lock);
+			state_lock.unlock();
+			lock.lock();
+			state_lock.lock();
+		}
 	}
 
 	void wait() const
@@ -136,12 +141,22 @@ public:
 	[[nodiscard]] bool wait_until(_Lock& lock, const std::chrono::time_point<_Clock, _Duration>& abs_time, _Predicate&& predicate) const
 		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate>
 	{
+		std::unique_lock state_lock(_state.state_mutex);
 		const auto initial_version = _get_initial_version();
+		for (bool timed_out = false; !(predicate() || _check_signal(initial_version));)
+		{
+			if (timed_out)
+				return false;
 
-		return _wait_until(lock, abs_time, [this, initial_version, user_predicate = std::forward<_Predicate>(predicate)]() -> bool
-			{
-				return user_predicate() || _check_signal(initial_version);
-			});
+			const auto counted = _count_waiter(state_lock);
+			lock.unlock();
+			timed_out = _primitive.wait_until(state_lock, abs_time) == std::cv_status::timeout;
+			state_lock.unlock();
+			lock.lock();
+			state_lock.lock();
+		}
+
+		return true;
 	}
 
 	template <class _Clock, class _Duration>
@@ -245,43 +260,16 @@ private:
 		return false;
 	};
 
-	template <class _Lock, class _Predicate>
-	void _wait(_Lock& lock, _Predicate&& predicate) const
+	[[nodiscard]] auto _count_waiter(std::unique_lock<std::mutex>& state_lock) const
 	{
-		for (;;)
-		{
-			std::unique_lock state_lock(_state.state_mutex);
-			if (predicate())
-				return;
+		++_state.waiters;
+		return utility::make_finally([this, &state_lock]()
+			{
+				if (!state_lock.owns_lock())
+					state_lock.lock();
 
-			lock.unlock();
-			++_state.waiters;
-			_primitive.wait(state_lock);
-			--_state.waiters;
-			state_lock.unlock();
-			lock.lock();
-		}
-	}
-
-	template <class _Lock, class _Clock, class _Duration, class _Predicate>
-	bool _wait_until(_Lock& lock, const std::chrono::time_point<_Clock, _Duration>& abs_time, _Predicate&& predicate) const
-	{
-		for (bool timed_out = false;;)
-		{
-			std::unique_lock state_lock(_state.state_mutex);
-			if (predicate())
-				return true;
-
-			if (timed_out)
-				return false;
-
-			lock.unlock();
-			++_state.waiters;
-			timed_out = _primitive.wait_until(state_lock, abs_time) == std::cv_status::timeout;
-			--_state.waiters;
-			state_lock.unlock();
-			lock.lock();
-		}
+				--_state.waiters;
+			});
 	}
 
 	void _let_signalize_finish() const
