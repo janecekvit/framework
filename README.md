@@ -44,7 +44,7 @@ include(FetchContent)
 FetchContent_Declare(
     framework
     GIT_REPOSITORY https://github.com/janecekvit/framework.git
-    GIT_TAG        v2.3.0 # pin a release tag or a commit
+    GIT_TAG        v2.3.1 # pin a release tag or a commit
 )
 FetchContent_MakeAvailable(framework)
 

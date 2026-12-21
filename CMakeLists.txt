@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Framework VERSION 2.3.0 LANGUAGES CXX)
+project(Framework VERSION 2.3.1 LANGUAGES CXX)
 
 option(FRAMEWORK_INSTALL "Generate the framework install rules" ${PROJECT_IS_TOP_LEVEL})
 
