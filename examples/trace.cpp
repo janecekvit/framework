@@ -39,9 +39,8 @@ std::string build_report()
 	std::cout << "building the report\n";
 	return "3 users, 1 error";
 }
-} // namespace
 
-void examples::run_trace()
+void read_lines_of_queued_trace()
 {
 	tracing::queued_trace<std::string> tracer;
 	tracer.set_level(tracing::level::info);
@@ -72,8 +71,11 @@ void examples::run_trace()
 		});
 
 	while (const auto event = tracer.get_next_trace())
-		std::cout << "severity " << static_cast<int>(tracing::to_syslog_severity(event->line_level())) << ": " << event->data() << '\n';
+		std::cout << "queued_trace: severity " << static_cast<int>(tracing::to_syslog_severity(event->line_level())) << ": " << event->data() << '\n';
+}
 
+void write_lines_into_own_trace()
+{
 	console_trace network_trace(1);
 	console_trace disk_trace(2);
 
@@ -81,10 +83,18 @@ void examples::run_trace()
 	disk_trace.log(tracing::level::info, "Cache of {} files loaded", 340);
 	disk_trace.log(tracing::level::error, "Disk {} is full", 'C');
 
+	const int request_id = 7;
 	tracing::trace<std::string>* optional_trace = nullptr;
 	tracing::log(optional_trace, tracing::level::error, "Nobody listens to request {}", request_id);
 	optional_trace = &network_trace;
 	tracing::log(optional_trace, tracing::level::notice, "Somebody listens to request {}", request_id);
+}
+} // namespace
+
+void examples::run_trace()
+{
+	read_lines_of_queued_trace();
+	write_lines_into_own_trace();
 }
 
 #else

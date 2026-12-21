@@ -110,7 +110,6 @@ struct produced_value<_T, _Char>
 	using type = std::remove_cvref_t<std::invoke_result_t<_T&>>;
 };
 
-// Must stay a nested ::type: a deduced context here would stop a string literal from converting to trace_format.
 template <class _Char, class _Arg>
 using argument_value_t = typename produced_value<std::remove_reference_t<_Arg>, _Char>::type;
 
@@ -129,7 +128,6 @@ decltype(auto) resolve(_T& argument)
 template <class _Char, class... _Args>
 struct trace_format
 {
-	// Implicit on purpose: a string literal converts to it at the call site, as to std::format_string.
 	template <class _Text>
 		requires std::convertible_to<const _Text&, std::basic_string_view<_Char>>
 	consteval trace_format(const _Text& text, std::source_location call_site = std::source_location::current())
@@ -185,8 +183,8 @@ _Data format_line(std::basic_string_view<typename _Data::value_type> format, _Ar
 } // namespace details
 
 /// <summary>
-/// A stretch of work traced at one level, returned by trace::scope; it converts to false when that level is off.
-/// Each line it logs is an event of its own that carries the time since the scope was started.
+/// A stretch of work traced at one level, returned by trace::scope; it converts to false when that level is off and must not outlive
+/// its trace. Each line it logs is an event of its own that carries the time since the scope was started.
 /// </summary>
 template <constraints::format_output _Data = std::wstring>
 class trace_scope
@@ -204,10 +202,6 @@ public:
 		return _level;
 	}
 
-	/// <summary>
-	/// Writes one line like trace::log, under the same argument rules, with the time since the scope was started as its duration.
-	/// A scope whose level is off formats nothing and calls no lazy argument.
-	/// </summary>
 	template <class... _Args>
 		requires details::line_arguments<char_type, _Args...>
 	void log(details::trace_format<char_type, details::argument_value_t<char_type, _Args>...> text, _Args&&... args) const
@@ -247,7 +241,7 @@ public:
 	using char_type = typename _Data::value_type;
 
 	/// <summary>
-	/// Trace line handed to _process.
+	/// Trace line handed to _process; its duration() is empty for a line written outside a scope.
 	/// </summary>
 	class event
 	{
@@ -257,7 +251,6 @@ public:
 			return _level;
 		}
 
-		/// <returns>The tag given to the constructor of the trace that wrote the line, 0 when it got none.</returns>
 		[[nodiscard]] std::uint32_t tag() const noexcept
 		{
 			return _tag;
@@ -278,7 +271,6 @@ public:
 			return _time;
 		}
 
-		/// <returns>The time since the scope of the line was started; empty for a line written outside a scope.</returns>
 		[[nodiscard]] std::optional<std::chrono::steady_clock::duration> duration() const noexcept
 		{
 			return _duration;
@@ -323,25 +315,16 @@ public:
 	trace& operator=(const trace&) = delete;
 	trace& operator=(trace&&) = delete;
 
-	/// <summary>
-	/// Writes the lines at least_important and at every more important level from now on; any thread may call it.
-	/// </summary>
 	void set_level(level least_important) noexcept
 	{
 		_threshold = static_cast<std::int16_t>(least_important);
 	}
 
-	/// <summary>
-	/// Writes no line at any level until the next set_level.
-	/// </summary>
 	void disable() noexcept
 	{
 		_threshold = _disabled_threshold;
 	}
 
-	/// <summary>
-	/// The level given to set_level, or std::nullopt after disable. A new trace writes debug and every more important level.
-	/// </summary>
 	[[nodiscard]] std::optional<level> current_level() const noexcept
 	{
 		const auto threshold = _threshold.load(std::memory_order_relaxed);
@@ -370,9 +353,6 @@ public:
 		_write(line_level, text.location, std::nullopt, details::format_line<_Data>(text.format.get(), args...));
 	}
 
-	/// <summary>
-	/// Starts a scope at line_level and its clock; the scope converts to false when that level is off. It must not outlive the trace.
-	/// </summary>
 	[[nodiscard]] trace_scope<_Data> scope(level line_level)
 	{
 		if (!enabled(line_level))
@@ -417,6 +397,7 @@ private:
 
 /// <summary>
 /// Trace that keeps its lines in a thread-safe queue; consumers take them in the order they were written.
+/// After set_queue_limit a line written to a full queue drops the oldest event.
 /// </summary>
 template <constraints::format_output _Data = std::wstring>
 class queued_trace : public trace<_Data>
@@ -431,15 +412,11 @@ public:
 	{
 	}
 
-	/// <summary>
-	/// Keeps at most limit events in the queue from now on: a line written to a full queue drops the oldest event.
-	/// </summary>
 	void set_queue_limit(std::size_t limit) noexcept
 	{
 		_queue_limit = limit;
 	}
 
-	/// <returns>The number of events dropped so far because the queue was full.</returns>
 	[[nodiscard]] std::uint64_t dropped_events() const noexcept
 	{
 		return _dropped_events;
@@ -466,7 +443,6 @@ public:
 	}
 
 #if defined(JANECEKVIT_HAS_JTHREAD)
-	/// <returns>The next event, or std::nullopt when a stop is requested while the queue is empty.</returns>
 	[[nodiscard]] std::optional<event> get_next_trace_wait(std::stop_token stop)
 	{
 		auto&& scope = _traceQueue.exclusive();

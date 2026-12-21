@@ -180,7 +180,6 @@ struct decimal_placeholder
 	static constexpr char text[] = "{:d}";
 };
 
-// A requires-expression does not evaluate its operands, so the consteval format check runs only inside a template argument.
 template <class _Format, class _Text>
 concept accepts_text = requires { typename std::bool_constant<(static_cast<void>(_Format(_Text::text)), true)>; };
 
