@@ -448,6 +448,7 @@ private:
 	using base_type = lock_holder_base<_Type, _Policy, std::unique_lock<_Type>>;
 	using base_type::_lock;
 	using base_type::_owner;
+	using base_type::_resourceType;
 	using base_type::_tracking_enabled;
 
 public:
@@ -473,6 +474,7 @@ public:
 	constexpr exclusive_lock_holder(exclusive_lock_holder&& other) noexcept
 		: base_type(*other._owner, other._tracking_enabled, std::move(other._lock))
 	{
+		_resourceType = other._resourceType;
 		other._tracking_enabled = false;
 	}
 
@@ -486,6 +488,7 @@ public:
 		_owner = other._owner;
 		_lock = std::move(other._lock);
 		_tracking_enabled = other._tracking_enabled;
+		_resourceType = other._resourceType;
 		other._tracking_enabled = false;
 		return *this;
 	}
@@ -501,6 +504,7 @@ private:
 	using base_type = lock_holder_base<_Type, _Policy, std::shared_lock<_Type>>;
 	using base_type::_lock;
 	using base_type::_owner;
+	using base_type::_resourceType;
 	using base_type::_tracking_enabled;
 
 public:
@@ -526,6 +530,8 @@ public:
 	constexpr concurrent_lock_holder(concurrent_lock_holder&& other) noexcept
 		: base_type(*other._owner, other._tracking_enabled, std::move(other._lock))
 	{
+		_resourceType = other._resourceType;
+
 		if constexpr (base_type::_needs_runtime_tracking())
 		{
 			if (_tracking_enabled && _lock.owns_lock())
@@ -545,6 +551,7 @@ public:
 		_owner = other._owner;
 		_lock = std::move(other._lock);
 		_tracking_enabled = other._tracking_enabled;
+		_resourceType = other._resourceType;
 
 		if constexpr (base_type::_needs_runtime_tracking())
 		{
@@ -576,46 +583,54 @@ public:
 	using concurrent_lock_details = std::conditional_t<constraints::is_shared_mutex_type<_MutexType>, std::unordered_map<void*, lock_information>, std::monostate>;
 	using mutex_lock_details = std::shared_ptr<std::mutex>;
 
+private:
+	struct recorded_locks
+	{
+		std::mutex mutex;
+		exclusive_lock_details exclusive;
+		concurrent_lock_details concurrent;
+	};
+
 public:
 	virtual ~owner_lock_details() = default;
 
 	[[nodiscard]] exclusive_lock_details get_exclusive_lock_details() const
 	{
-		std::lock_guard lock(*_mutex_lock_details);
-		return _exclusive_lock_details;
+		std::lock_guard lock(_recorded->mutex);
+		return _recorded->exclusive;
 	}
 
 	[[nodiscard]] concurrent_lock_details get_concurrent_lock_details() const
 		requires(constraints::is_shared_mutex_type<_MutexType>)
 	{
-		std::lock_guard lock(*_mutex_lock_details);
-		return _concurrent_lock_details;
+		std::lock_guard lock(_recorded->mutex);
+		return _recorded->concurrent;
 	}
 
 private:
 	const lock_information& _push_exclusive_lock_details(std::type_index&& mutex_type, std::source_location&& location, std::optional<std::type_index> resource_type = {})
 	{
-		std::lock_guard lock(*_mutex_lock_details);
-		_exclusive_lock_details = lock_information{
+		std::lock_guard lock(_recorded->mutex);
+		_recorded->exclusive = lock_information{
 			std::move(mutex_type),
 			std::move(location),
 			std::this_thread::get_id(),
 			std::chrono::system_clock::now(),
 			std::move(resource_type),
 		};
-		return *_exclusive_lock_details;
+		return *_recorded->exclusive;
 	}
 
 	void _pop_exclusive_lock_details() noexcept
 	{
-		std::lock_guard lock(*_mutex_lock_details);
-		_exclusive_lock_details.reset();
+		std::lock_guard lock(_recorded->mutex);
+		_recorded->exclusive.reset();
 	}
 
 	const lock_information& _push_concurrent_lock_details(void* holder, std::type_index&& mutex_type, std::source_location&& location, std::optional<std::type_index> resource_type = {}) const
 		requires(constraints::is_shared_mutex_type<_MutexType>)
 	{
-		std::lock_guard lock(*_mutex_lock_details);
+		std::lock_guard lock(_recorded->mutex);
 		auto information = lock_information{
 			std::move(mutex_type),
 			std::move(location),
@@ -623,30 +638,28 @@ private:
 			std::chrono::system_clock::now(),
 			std::move(resource_type),
 		};
-		return _concurrent_lock_details.emplace(holder, std::move(information)).first->second;
+		return _recorded->concurrent.emplace(holder, std::move(information)).first->second;
 	}
 
 	void _pop_concurrent_lock_details(void* holder) const noexcept
 		requires(constraints::is_shared_mutex_type<_MutexType>)
 	{
-		std::lock_guard lock(*_mutex_lock_details);
-		_concurrent_lock_details.erase(holder);
+		std::lock_guard lock(_recorded->mutex);
+		_recorded->concurrent.erase(holder);
 	}
 
 	void _move_concurrent_lock_details(void* old_holder, void* new_holder) const
 		requires(constraints::is_shared_mutex_type<_MutexType>)
 	{
-		std::lock_guard lock(*_mutex_lock_details);
-		auto node = _concurrent_lock_details.extract(old_holder);
+		std::lock_guard lock(_recorded->mutex);
+		auto node = _recorded->concurrent.extract(old_holder);
 		if (node.empty())
 			return;
 
-		_concurrent_lock_details.emplace(new_holder, std::move(node.mapped()));
+		_recorded->concurrent.emplace(new_holder, std::move(node.mapped()));
 	}
 
-	mutable mutex_lock_details _mutex_lock_details = std::make_shared<std::mutex>();
-	mutable exclusive_lock_details _exclusive_lock_details;
-	mutable concurrent_lock_details _concurrent_lock_details;
+	std::shared_ptr<recorded_locks> _recorded = std::make_shared<recorded_locks>();
 };
 
 /// <summary>

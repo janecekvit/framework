@@ -73,21 +73,21 @@ private: // private setter
 
 public: // public setter
 	template <class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
-	property(property&& other)
+	property(property&& other) noexcept(std::is_nothrow_move_constructible_v<_Resource>)
 		: _resource(std::forward<_Resource>(other._resource))
 	{
 	}
 
 private: // private setter
 	template <class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
-	property(property&& other)
+	property(property&& other) noexcept(std::is_nothrow_move_constructible_v<_Resource>)
 		: _resource(std::forward<_Resource>(other._resource))
 	{
 	}
 
 public: // public setter
 	template <class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access>, int> = 0>
-	property& operator=(property&& other)
+	property& operator=(property&& other) noexcept(std::is_nothrow_move_assignable_v<_Resource>)
 	{
 		_resource = std::move(other._resource);
 		return *this;
@@ -95,7 +95,7 @@ public: // public setter
 
 private: // private setter
 	template <class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access>, int> = 0>
-	property& operator=(property&& other)
+	property& operator=(property&& other) noexcept(std::is_nothrow_move_assignable_v<_Resource>)
 	{
 		_resource = std::move(other._resource);
 		return *this;

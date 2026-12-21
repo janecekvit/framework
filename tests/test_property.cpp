@@ -230,6 +230,25 @@ struct guarded_pointer_accessor_owner
 	}
 };
 
+struct throwing_move
+{
+	throwing_move() = default;
+	throwing_move(const throwing_move&) = default;
+
+	throwing_move(throwing_move&&) noexcept(false)
+	{
+	}
+
+	throwing_move& operator=(const throwing_move&) = default;
+
+	throwing_move& operator=(throwing_move&&) noexcept(false)
+	{
+		return *this;
+	}
+
+	~throwing_move() = default;
+};
+
 class test_property : public ::testing::Test
 {
 };
@@ -288,6 +307,16 @@ TEST_F(test_property, move_assignment_takes_value)
 
 	ASSERT_EQ(value_of(target), (std::vector<int>{ 1, 2, 3 }));
 	ASSERT_TRUE(value_of(source).empty());
+}
+
+TEST_F(test_property, move_of_property_may_throw_only_when_move_of_resource_may)
+{
+	static_assert(std::is_nothrow_move_constructible_v<utility::property<std::string>>);
+	static_assert(std::is_nothrow_move_assignable_v<utility::property<std::string>>);
+	static_assert(std::is_nothrow_move_constructible_v<guarded_owner>);
+	static_assert(std::is_nothrow_move_assignable_v<guarded_owner>);
+	static_assert(!std::is_nothrow_move_constructible_v<utility::property<throwing_move>>);
+	static_assert(!std::is_nothrow_move_assignable_v<utility::property<throwing_move>>);
 }
 
 TEST_F(test_property, assignment_of_value_replaces_stored_value)

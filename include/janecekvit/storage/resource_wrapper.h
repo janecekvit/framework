@@ -172,7 +172,7 @@ public:
 	constexpr void reset()
 	{
 		_check_deleter();
-		_resource = _create_resource(nullptr, _ResourceDeleter(_deleter), _ExceptionCallback(_exception_callback));
+		_resource = _create_resource(_Resource{}, _ResourceDeleter(_deleter), _ExceptionCallback(_exception_callback));
 	}
 
 	constexpr void retrieve(const const_accessor& access) const

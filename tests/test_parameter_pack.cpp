@@ -15,6 +15,11 @@ namespace framework_tests
 {
 namespace
 {
+struct derived_pack : storage::parameter_pack
+{
+	using storage::parameter_pack::parameter_pack;
+};
+
 class test_parameter_pack : public ::testing::Test
 {
 };
@@ -47,6 +52,15 @@ TEST_F(test_parameter_pack, copy_of_mutable_pack_holds_its_values)
 	const storage::parameter_pack copy(source);
 
 	ASSERT_EQ((copy.get_pack<int, std::string>()), std::make_tuple(42, "hello"s));
+}
+
+TEST_F(test_parameter_pack, copy_of_derived_pack_through_its_base_holds_its_values)
+{
+	const derived_pack source(1, "two"s, 3);
+
+	const storage::parameter_pack copy(source);
+
+	ASSERT_EQ((copy.get_pack<int, std::string, int>()), std::make_tuple(1, "two"s, 3));
 }
 
 TEST_F(test_parameter_pack, tuple_is_unpacked_into_its_elements)

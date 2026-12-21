@@ -333,6 +333,39 @@ TEST_F(test_sync_thread_pool, destructor_runs_every_queued_task)
 	ASSERT_EQ(executed.load(), task_count);
 }
 
+TEST_F(test_sync_thread_pool, waiting_worker_stops_when_its_thread_is_destroyed)
+{
+	exposed_pool pool(1);
+	busy_worker busy(pool);
+	ASSERT_TRUE(busy.is_running());
+	auto added_workers = pool._add_workers(1);
+	auto task_of_added_worker = pool.add_waitable_task([]()
+		{
+		});
+	ASSERT_TRUE(finishes_in_time(task_of_added_worker));
+
+	auto destroyed = std::async(std::launch::async, [&added_workers]()
+		{
+			added_workers.clear();
+		});
+	const bool stopped = finishes_in_time(destroyed);
+	if (!stopped)
+	{
+		pool.add_task([]()
+			{
+			});
+	}
+
+	ASSERT_TRUE(stopped);
+}
+
+TEST_F(test_sync_thread_pool, packaged_task_without_state_is_rejected)
+{
+	sync_thread_pool pool(1);
+
+	ASSERT_THROW(pool.add_task(std::packaged_task<void()>{}), std::future_error);
+}
+
 TEST_F(test_sync_thread_pool, exception_from_copy_of_task_leaves_add_task)
 {
 	sync_thread_pool pool(worker_count);

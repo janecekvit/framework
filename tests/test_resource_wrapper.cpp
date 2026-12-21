@@ -365,6 +365,21 @@ TEST_F(test_resource_wrapper, reset_leaves_null_resource)
 	ASSERT_EQ(held, nullptr);
 }
 
+TEST_F(test_resource_wrapper, reset_of_resource_that_is_no_pointer_releases_it_and_leaves_default_value)
+{
+	numbers released;
+	storage::resource_wrapper<int> wrapper(5, [&released](int& value)
+		{
+			released.emplace_back(value);
+		});
+
+	wrapper.reset();
+
+	const int held = wrapper;
+	ASSERT_EQ(released, numbers{ 5 });
+	ASSERT_EQ(held, 0);
+}
+
 TEST_F(test_resource_wrapper, resource_released_by_reset_is_not_released_again)
 {
 	int calls = 0;

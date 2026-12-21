@@ -24,6 +24,7 @@ Purpose:	header file of static thread pool class
 #include <queue>
 #include <ranges>
 #include <stdexcept>
+#include <stop_token>
 #include <thread>
 #include <utility>
 
@@ -226,16 +227,7 @@ public:
 	sync_thread_pool& operator=(sync_thread_pool&&) = delete;
 
 public:
-	virtual ~sync_thread_pool()
-	{
-		{
-			std::scoped_lock lock(_mutex);
-			for (auto& worker : _workers)
-				worker.request_stop();
-		}
-
-		_condition.notify_all();
-	}
+	virtual ~sync_thread_pool() = default;
 
 	template <typename _Fn>
 		requires std::is_invocable_v<_Fn>
@@ -257,6 +249,9 @@ public:
 
 	void add_task(std::packaged_task<void()>&& fn)
 	{
+		if (!fn.valid())
+			throw std::future_error(std::future_errc::no_state);
+
 		std::scoped_lock lock(_mutex);
 		_tasks.emplace(std::move(fn));
 		_condition.notify_one();
@@ -310,6 +305,12 @@ public:
 protected:
 	void _work(std::stop_token token)
 	{
+		const std::stop_callback wake_on_stop(token, [this]()
+			{
+				std::scoped_lock lock(_mutex);
+				_condition.notify_all();
+			});
+
 		for (;;)
 		{
 			std::unique_lock lock(_mutex);
