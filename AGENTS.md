@@ -30,6 +30,7 @@ Follow the [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppC
 - A header includes what it uses. Removing an include it no longer needs can break consumers that rely on it, so that is an API change.
 - A header never has `using namespace` at file or namespace scope; function scope is fine.
 - Every macro a header defines, even one it `#undef`s again, is `JANECEKVIT_SCREAMING_CASE`. Library code tests `JANECEKVIT_HAS_*`; the unprefixed `HAS_*` aliases exist only for consumers.
+- A name that a platform header defines as a function-like macro is never followed by `(`: `_T` (`<tchar.h>`), `min` and `max` (`<windows.h>` without `NOMINMAX`). A template parameter `_T` builds its value through an alias (`using value_type = _T;`), and the functions are called as `(std::max)(a, b)` and `(std::numeric_limits<int>::max)()`.
 
 ### Standard library traps
 
@@ -158,7 +159,7 @@ out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1
 ## Consumer view
 
 - Everything except the `framework` target and the install rules sits under `if(PROJECT_IS_TOP_LEVEL)`. A consumer using `add_subdirectory` or FetchContent gets no tests, no examples, no global flags and no install rules; `FRAMEWORK_INSTALL` defaults to `PROJECT_IS_TOP_LEVEL`.
-- A new public header goes into `FRAMEWORK_HEADERS` and into `include/janecekvit/framework.h`. `framework_tests` compiles every header of `FRAMEWORK_HEADERS` in its own translation unit (`header_check/` in the build tree), so a header that misses an include fails the build.
+- A new public header goes into `FRAMEWORK_HEADERS` and into `include/janecekvit/framework.h`. `framework_tests` compiles every header of `FRAMEWORK_HEADERS` in its own translation unit (`header_check/` in the build tree), so a header that misses an include fails the build. One more unit there, `platform_macros.cpp`, compiles `framework.h` after the macros `_T`, `_TEXT`, `__T` and, on Windows, `min` and `max`.
 - Without `JANECEKVIT_HAS_STD_FORMAT` the umbrella header leaves `tracing/trace.h` out, and a direct include of it stops with an `#error`.
 - `tests/package` is a minimal consumer. CI builds it against the installed package (`find_package(framework 2.0)`) and as a subproject (`-DFRAMEWORK_SOURCE_DIR=<checkout>`).
 

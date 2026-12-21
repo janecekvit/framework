@@ -493,7 +493,7 @@ protected:
 	mutable synchronization::concurrent::resource_owner_release<std::deque<event>> _traceQueue;
 
 private:
-	std::atomic<std::size_t> _queue_limit{ std::numeric_limits<std::size_t>::max() };
+	std::atomic<std::size_t> _queue_limit{ (std::numeric_limits<std::size_t>::max)() };
 	std::atomic<std::uint64_t> _dropped_events{ 0 };
 };
 

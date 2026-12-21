@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Framework VERSION 2.3.0 LANGUAGES CXX)
+project(Framework VERSION 2.3.1 LANGUAGES CXX)
 
 option(FRAMEWORK_INSTALL "Generate the framework install rules" ${PROJECT_IS_TOP_LEVEL})
 
@@ -269,6 +269,11 @@ if(PROJECT_IS_TOP_LEVEL)
             endif()
             list(APPEND HEADER_CHECK_SOURCES ${HEADER_CHECK_SOURCE})
         endforeach()
+
+        # framework.h after the function-like macros of <tchar.h> and <windows.h>
+        set(PLATFORM_MACROS_SOURCE ${CMAKE_BINARY_DIR}/header_check/platform_macros.cpp)
+        file(CONFIGURE OUTPUT ${PLATFORM_MACROS_SOURCE} CONTENT "#define __T(x) L##x\n#define _T(x) __T(x)\n#define _TEXT(x) __T(x)\n#if defined(_WIN32)\n#define min(a, b) (((a) < (b)) ? (a) : (b))\n#define max(a, b) (((a) > (b)) ? (a) : (b))\n#endif\n#include \"janecekvit/framework.h\"\n")
+        list(APPEND HEADER_CHECK_SOURCES ${PLATFORM_MACROS_SOURCE})
         source_group("Header checks" FILES ${HEADER_CHECK_SOURCES})
 
         add_executable(framework_tests ${TEST_SOURCES} ${HEADER_CHECK_SOURCES})

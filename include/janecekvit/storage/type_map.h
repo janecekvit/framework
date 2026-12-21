@@ -87,7 +87,8 @@ public:
 		requires(std::is_same_v<_T, std::decay_t<_T>> && std::constructible_from<_T, _First, _Rest...>)
 	void emplace(_First&& first, _Rest&&... rest)
 	{
-		_store(_T(std::forward<_First>(first), std::forward<_Rest>(rest)...));
+		using value_type = _T;
+		_store(value_type(std::forward<_First>(first), std::forward<_Rest>(rest)...));
 	}
 
 	template <class _T, class _Value = _T>

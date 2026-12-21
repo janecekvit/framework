@@ -26,9 +26,9 @@ template <class _Rep, class _Period>
 	if (!(rel_time > rel_time.zero()))
 		return now;
 
-	const auto remaining = std::chrono::duration_cast<float_seconds>(clock_type::time_point::max() - now);
+	const auto remaining = std::chrono::duration_cast<float_seconds>((clock_type::time_point::max)() - now);
 	if (!(std::chrono::duration_cast<float_seconds>(rel_time) < remaining - float_seconds(1)))
-		return clock_type::time_point::max();
+		return (clock_type::time_point::max)();
 
 	return now + std::chrono::ceil<clock_type::duration>(rel_time);
 }
