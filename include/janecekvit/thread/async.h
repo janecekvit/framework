@@ -609,15 +609,19 @@ class completion_source
 		}
 
 		std::atomic<bool> finished{ false };
+		std::atomic<bool> task_given{ false };
 		std::shared_ptr<details::spawn_state<_T>> state = std::make_shared<details::spawn_state<_T>>();
 	};
 
 public:
 	/// <summary>
-	/// Gives the task that the source finishes. Call it once.
+	/// Gives the task that the source finishes, once for the source and all its copies; another call throws std::future_error.
 	/// </summary>
-	[[nodiscard]] spawned_task<_T> get_task() const noexcept
+	[[nodiscard]] spawned_task<_T> get_task() const
 	{
+		if (_shared->task_given.exchange(true))
+			throw std::future_error(std::future_errc::future_already_retrieved);
+
 		return spawned_task<_T>{ _shared->state };
 	}
 

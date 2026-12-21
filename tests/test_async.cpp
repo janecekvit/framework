@@ -698,6 +698,34 @@ TEST_F(test_async, completion_source_takes_result_after_its_task_was_discarded)
 	ASSERT_TRUE(source.set_value(5));
 }
 
+TEST_F(test_async, completion_source_refuses_second_task)
+{
+	async::completion_source<int> source;
+	std::ignore = source.get_task();
+
+	ASSERT_THROW(static_cast<void>(source.get_task()), std::future_error);
+}
+
+TEST_F(test_async, copy_of_completion_source_refuses_second_task)
+{
+	async::completion_source<int> source;
+	const auto copy = source;
+	std::ignore = source.get_task();
+
+	ASSERT_THROW(static_cast<void>(copy.get_task()), std::future_error);
+}
+
+TEST_F(test_async, task_of_completion_source_finishes_after_second_task_was_refused)
+{
+	async::completion_source<int> source;
+	auto result = async::start(source.get_task());
+	ASSERT_THROW(static_cast<void>(source.get_task()), std::future_error);
+
+	ASSERT_TRUE(source.set_value(5));
+	ASSERT_EQ(result.wait_for(no_wait), std::future_status::ready);
+	ASSERT_EQ(result.get(), 5);
+}
+
 TEST_F(test_async, coroutine_awaiting_completion_source_continues_on_thread_that_set_the_result)
 {
 	async::completion_source<int> source;
