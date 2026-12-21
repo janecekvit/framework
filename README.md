@@ -17,6 +17,7 @@ Header-only C++ library of small building blocks: exceptions with formatted text
   - [Synchronization primitives](#synchronization-primitives): [Concurrent Data Structures](#concurrent-data-structures), [Mirrored Resource Owner](#mirrored-resource-owner), [Lock-owner Mechanisms](#lock-owner-mechanisms), [Signalization](#signalization), [Wait for Multiple Signals](#wait-for-multiple-signals)
   - [Multi-threaded Extensions](#multi-threaded-extensions): [Async](#async), [Sync Thread Pool](#sync-thread-pool)
   - [Tracing and Logging](#tracing-and-logging)
+- [Migrating from 2.3](#migrating-from-23)
 - [Migrating from 2.2](#migrating-from-22)
 - [Migrating from 2.0](#migrating-from-20)
 - [Migrating from 1.x](#migrating-from-1x)
@@ -311,9 +312,9 @@ Example: [`examples/mirrored.cpp`](examples/mirrored.cpp)
 | `_release` | never |
 | `_runtime` | between `lock_tracking_runtime::enable_tracking()` and `disable_tracking()`, for the whole process; a lock taken while it is off stays untracked |
 
-- **Reading it**: `get_exclusive_lock_details()` and `get_concurrent_lock_details()` tell who holds the lock now. Copies of an owner share the mutex and tell the same, and a moved owner is such a copy. The `_release` types do not have them.
+- **Reading it**: `get_exclusive_lock_details()` and `get_concurrent_lock_details()` tell who holds the lock now; a holder that waits on a condition variable does not hold it and is not listed until its wait returns. Copies of an owner share the mutex and tell the same, and a moved owner is such a copy. The `_release` types do not have them.
 - **Without a suffix**: The name means `_runtime` with `SYNCHRONIZATION_RUNTIME_TRACKING`, otherwise `_release` with `NDEBUG` or `SYNCHRONIZATION_NO_TRACKING`, otherwise `_debug`. Build everything that is linked together with the same setting, or use the names with a suffix; MSVC refuses to link a mix (`LNK2038` for `janecekvit_lock_tracking`).
-- **Logging**: `set_logging_callback` gets every tracked lock. The callback runs on the locking thread under the lock it reports, so it must not lock the same owner. Locks that it takes on other owners are not reported, so it may write into a `concurrent::` container or a `tracing::trace`. `set_logging_callback` and `clear_logging_callback` wait for a running callback to return; a lock acquired meanwhile is not reported.
+- **Logging**: `set_logging_callback` gets every tracked lock. The callback runs on the locking thread under the lock it reports, so it must not lock the same owner. Locks that it takes on other owners are not reported, but a tracked owner that it writes into reports to it every lock taken elsewhere, also the one of the code that reads the log, and the callback then waits for the lock it runs under. Write into an owner that is not tracked, `concurrent::resource_owner_release`, or into a `tracing::trace`. `set_logging_callback` and `clear_logging_callback` wait for a running callback to return; a lock acquired meanwhile is not reported.
 
 Example: [`examples/lock_owner.cpp`](examples/lock_owner.cpp)
 
@@ -322,6 +323,7 @@ Example: [`examples/lock_owner.cpp`](examples/lock_owner.cpp)
 `janecekvit/synchronization/signal.h` lets threads wait for a signal, with a timeout or a predicate if needed. It works over `std::condition_variable_any`, `std::condition_variable` or `std::binary_semaphore`.
 
 - **Auto reset**: `signalize()` releases one waiter, `signalize_all()` (condition variables only) all current ones. When nobody waits, the signal stays set for the next waiter. A thread waits from its call of `wait` until that call returns.
+- **Predicate**: A wait with a predicate also ends once the predicate is true, and takes no signal then: a waiter that a signal woke and that leaves through its predicate passes the signal on to another waiter, or leaves it set when nobody else waits. The predicate runs under the lock of the caller only, never under a lock of the signal, so it may take the locks that the thread calling `signalize()` holds.
 - **Manual reset** (condition variables only): The signal stays set and releases every waiter until `reset()`, like a Windows manual-reset event. Waiters blocked at the time of `signalize()` are released even when `reset()` follows at once.
 - **Lifetime**: A waiter may destroy the signal as soon as its wait has returned with the signal.
 
@@ -333,7 +335,7 @@ Example: [`examples/signal.cpp`](examples/signal.cpp)
 
 - **One state per wait**: A wait returns one signaled state and resets it; the others stay signaled for the next waits. Signalizing a state that is already signaled changes nothing.
 - **Order**: The state with the lowest value comes first. Put the one that must win, such as a stop request, first in the enum.
-- **Predicate**: A wait that its predicate ends while no state is signaled returns the state signalized last.
+- **Predicate**: A wait that its predicate ends while no state is signaled returns the state signalized last, and the value 0 of the enum when none ever was. Where that has to be told apart, give the enum a value 0 that is never signalized.
 - **Timeout**: `wait_for` and `wait_until` return an empty `std::optional` when the time runs out.
 
 Example: [`examples/wait_for_multiple_signals.cpp`](examples/wait_for_multiple_signals.cpp)
@@ -434,6 +436,17 @@ Example: [`examples/sync_thread_pool.cpp`](examples/sync_thread_pool.cpp)
 - **Queue limit**: The queue of a `queued_trace` grows without a limit unless `set_queue_limit(n)` is set; a full queue then drops its oldest event, and `dropped_events()` counts them.
 
 Example: [`examples/trace.cpp`](examples/trace.cpp)
+
+## Migrating from 2.3
+
+Version 2.4 changes these signatures and behaviors:
+
+| 2.3 | 2.4 |
+| --- | --- |
+| a waiter of an auto-reset `synchronization::signal` that leaves through its predicate keeps the signal set while another thread waits | it passes the signal on, and the other waiter is released |
+| the predicate of a `signal` over a condition variable runs under a lock of the signal | under the lock of the caller only |
+| a concurrent holder that waits on a condition variable stays in `get_concurrent_lock_details()` | it is not listed until its wait returns, like an exclusive one |
+| the destruction of the last copy of a tracked `lock_owner` or `concurrent::resource_owner` reports a lock to the logging callback | it reports none |
 
 ## Migrating from 2.2
 

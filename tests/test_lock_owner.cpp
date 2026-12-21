@@ -49,6 +49,18 @@ concept records_concurrent_holders = requires(const _Owner& owner) { owner.get_c
 template <class _Owner>
 concept hands_out_concurrent_holder = requires(const _Owner& owner) { owner.concurrent(); };
 
+template <class _Holder, class _Condition>
+concept waits_on = requires(_Holder& holder, _Condition& condition) { holder.wait(condition); };
+
+template <class _Holder, class _Condition>
+concept waits_with_predicate_on = requires(_Holder& holder, _Condition& condition, bool (*predicate)()) { holder.wait(condition, predicate); };
+
+template <class _Holder, class _Condition>
+concept waits_for_time_on = requires(_Holder& holder, _Condition& condition) { holder.wait_for(condition, 1s); };
+
+template <class _Holder, class _Condition>
+concept waits_for_time_with_predicate_on = requires(_Holder& holder, _Condition& condition, bool (*predicate)()) { holder.wait_for(condition, 1s, predicate); };
+
 template <class _Result>
 [[nodiscard]] bool finishes_in_time(const std::future<_Result>& task)
 {
@@ -935,6 +947,77 @@ TEST_F(test_lock_owner, exclusive_wait_restores_details_of_waiting_holder)
 	ASSERT_EQ(details->Location.line(), locked_at_line);
 }
 
+TEST_F(test_lock_owner, waiting_concurrent_holder_is_not_recorded)
+{
+	debug_owner owner;
+	std::condition_variable_any condition;
+	bool finish = false;
+	std::size_t recorded_during_wait = 1;
+	std::promise<void> locked;
+	auto locked_future = locked.get_future();
+	auto waiter = std::async(std::launch::async, [&]()
+		{
+			auto lock = owner.concurrent();
+			locked.set_value();
+			lock.wait(condition, [&finish]()
+				{
+					return finish;
+				});
+		});
+	locked_future.wait();
+
+	{
+		auto writer = owner.exclusive();
+		recorded_during_wait = owner.get_concurrent_lock_details().size();
+		finish = true;
+	}
+	condition.notify_all();
+
+	ASSERT_EQ(recorded_during_wait, std::size_t{ 0 });
+}
+
+TEST_F(test_lock_owner, concurrent_wait_restores_details_of_waiting_holder)
+{
+	debug_owner owner;
+	std::condition_variable_any condition;
+	bool ready = false;
+	const auto locked_at_line = std::source_location::current().line() + 1;
+	auto lock = owner.concurrent();
+	auto notifier = std::async(std::launch::async, [&]()
+		{
+			{
+				auto other_lock = owner.exclusive();
+				ready = true;
+			}
+			condition.notify_all();
+		});
+
+	lock.wait(condition, [&ready]()
+		{
+			return ready;
+		});
+	notifier.get();
+
+	const auto details = owner.get_concurrent_lock_details();
+	ASSERT_EQ(details.size(), std::size_t{ 1 });
+	ASSERT_EQ(details.begin()->second.ThreadId, std::this_thread::get_id());
+	ASSERT_EQ(details.begin()->second.Location.line(), locked_at_line);
+}
+
+TEST_F(test_lock_owner, holder_of_shared_mutex_waits_only_on_condition_variable_any)
+{
+	using plain_exclusive_holder = synchronization::exclusive_lock_holder<std::mutex, synchronization::lock_tracking_enabled>;
+
+	static_assert(waits_on<tracked_exclusive_holder, std::condition_variable_any>);
+	static_assert(waits_on<tracked_concurrent_holder, std::condition_variable_any>);
+	static_assert(waits_on<plain_exclusive_holder, std::condition_variable>);
+	static_assert(!waits_on<tracked_exclusive_holder, std::condition_variable>);
+	static_assert(!waits_with_predicate_on<tracked_exclusive_holder, std::condition_variable>);
+	static_assert(!waits_for_time_on<tracked_exclusive_holder, std::condition_variable>);
+	static_assert(!waits_for_time_with_predicate_on<tracked_exclusive_holder, std::condition_variable>);
+	static_assert(!waits_on<tracked_concurrent_holder, std::condition_variable>);
+}
+
 TEST_F(test_lock_owner, timed_wait_without_notification_times_out)
 {
 	debug_owner owner;
@@ -1580,6 +1663,22 @@ TEST_F(test_lock_owner, last_tracked_owner_waits_for_running_holder)
 
 	ASSERT_EQ(status_while_locked, std::future_status::timeout);
 	ASSERT_TRUE(finishes_in_time(destroyed));
+}
+
+TEST_F(test_lock_owner, destroyed_owner_reports_no_lock_to_callback)
+{
+	int logged = 0;
+	synchronization::lock_tracking_enabled::set_logging_callback(
+		[&logged](const synchronization::lock_information&, const void*)
+		{
+			++logged;
+		});
+
+	{
+		const debug_owner owner;
+	}
+
+	ASSERT_EQ(logged, 0);
 }
 
 TEST_F(test_lock_owner, destroyed_copy_of_owner_does_not_wait_for_holder_of_original)

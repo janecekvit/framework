@@ -1,4 +1,5 @@
 #include "janecekvit/synchronization/signal.h"
+#include "janecekvit/utility/finally.h"
 
 #include <atomic>
 #include <chrono>
@@ -193,6 +194,47 @@ private:
 	std::shared_future<void> _given_back = _give_back.get_future().share();
 	bool _announced = false;
 };
+
+template <class _Wait>
+[[nodiscard]] ::testing::AssertionResult signalize_returns_while_predicate_of_woken_waiter_runs(_Wait&& wait_for_signal)
+{
+	condition_signal signal;
+	std::mutex mutex;
+	std::atomic<bool> waiter_blocked = false;
+	std::latch predicate_started{ 1 };
+	std::unique_lock lock(mutex);
+	auto signalizer = std::async(std::launch::async, [&]()
+		{
+			{
+				std::lock_guard blocked(mutex);
+			}
+
+			waiter_blocked = true;
+			signal.signalize();
+			predicate_started.wait();
+			signal.signalize();
+		});
+	bool announced = false;
+	bool signalize_returned = false;
+	auto predicate = [&]()
+	{
+		if (!waiter_blocked)
+			return false;
+
+		if (!std::exchange(announced, true))
+			predicate_started.count_down();
+
+		signalize_returned = finishes_in_time(signalizer);
+		return true;
+	};
+
+	wait_for_signal(signal, lock, predicate);
+
+	if (!signalize_returned)
+		return ::testing::AssertionFailure() << "signalize() waited for the predicate to return";
+
+	return ::testing::AssertionSuccess();
+}
 
 class test_signal : public ::testing::Test
 {
@@ -841,6 +883,140 @@ TEST_F(test_signal, condition_wait_leaves_lvalue_predicate_intact)
 	signal.wait(lock, predicate);
 
 	ASSERT_TRUE(predicate());
+}
+
+TEST_F(test_signal, semaphore_timed_wait_calls_move_only_lvalue_predicate)
+{
+	const semaphore_signal signal;
+	auto predicate = [state = std::make_unique<bool>(true)]()
+	{
+		return *state;
+	};
+
+	ASSERT_TRUE(signal.wait_for(0ms, predicate));
+}
+
+TEST_F(test_signal, signalize_returns_while_predicate_of_starting_condition_wait_runs)
+{
+	condition_signal signal;
+	std::unique_lock lock(_condition_mutex);
+	std::promise<void> predicate_started;
+	auto started = predicate_started.get_future();
+	auto signalizer = std::async(std::launch::async, [&]()
+		{
+			started.wait();
+			signal.signalize();
+		});
+	bool signalize_returned = false;
+
+	signal.wait(lock, [&]()
+		{
+			predicate_started.set_value();
+			signalize_returned = finishes_in_time(signalizer);
+			return true;
+		});
+
+	ASSERT_TRUE(signalize_returned);
+}
+
+TEST_F(test_signal, signalize_returns_while_predicate_of_woken_condition_wait_runs)
+{
+	ASSERT_TRUE(signalize_returns_while_predicate_of_woken_waiter_runs([](condition_signal& signal, std::unique_lock<std::mutex>& lock, auto& predicate)
+		{
+			signal.wait(lock, predicate);
+		}));
+}
+
+TEST_F(test_signal, signalize_returns_while_predicate_of_woken_timed_condition_wait_runs)
+{
+	ASSERT_TRUE(signalize_returns_while_predicate_of_woken_waiter_runs([](condition_signal& signal, std::unique_lock<std::mutex>& lock, auto& predicate)
+		{
+			std::ignore = signal.wait_for(lock, 1h, predicate);
+		}));
+}
+
+TEST_F(test_signal, condition_waiter_leaving_through_predicate_passes_signal_on)
+{
+	condition_signal signal;
+	bool stopped = false;
+	std::latch holding_mutex{ 2 };
+	auto wait_until_stopped = [&]()
+	{
+		std::unique_lock lock(_condition_mutex);
+		holding_mutex.count_down();
+		signal.wait(lock, [&]()
+			{
+				return stopped;
+			});
+	};
+	auto first = std::async(std::launch::async, wait_until_stopped);
+	auto second = std::async(std::launch::async, wait_until_stopped);
+	const auto release_waiters = utility::make_finally([&]()
+		{
+			signal.signalize_all();
+		});
+	wait_until_waiters_released_mutex(holding_mutex);
+	{
+		std::lock_guard lock(_condition_mutex);
+		stopped = true;
+	}
+
+	signal.signalize();
+
+	ASSERT_TRUE(finishes_in_time(first));
+	ASSERT_TRUE(finishes_in_time(second));
+}
+
+TEST_F(test_signal, semaphore_waiter_leaving_through_predicate_passes_signal_on)
+{
+	semaphore_signal signal;
+	std::atomic<bool> stopped = false;
+	std::latch waiting{ 2 };
+	auto wait_until_stopped = [&]()
+	{
+		bool announced = false;
+		signal.wait([&]()
+			{
+				if (!std::exchange(announced, true))
+					waiting.count_down();
+
+				return stopped.load();
+			});
+	};
+	auto first = std::async(std::launch::async, wait_until_stopped);
+	auto second = std::async(std::launch::async, wait_until_stopped);
+	const auto release_waiters = utility::make_finally([&]()
+		{
+			signal.signalize();
+		});
+	waiting.wait();
+	stopped = true;
+
+	signal.signalize();
+
+	ASSERT_TRUE(finishes_in_time(first));
+	ASSERT_TRUE(finishes_in_time(second));
+}
+
+TEST_F(test_signal, signalize_all_after_signalize_keeps_no_signal)
+{
+	condition_signal signal;
+	std::latch holding_mutex{ 1 };
+	auto waiter = std::async(std::launch::async, [&]()
+		{
+			std::unique_lock lock(_condition_mutex);
+			holding_mutex.count_down();
+			signal.wait(lock);
+		});
+	holding_mutex.wait();
+	{
+		std::lock_guard lock(_condition_mutex);
+		signal.signalize();
+		signal.signalize_all();
+	}
+
+	ASSERT_TRUE(finishes_in_time(waiter));
+	ASSERT_FALSE(signal.is_signalized());
 }
 
 TEST_F(test_signal, semaphore_signal_may_be_destroyed_as_soon_as_wait_returns)
