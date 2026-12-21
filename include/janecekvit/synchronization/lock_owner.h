@@ -264,7 +264,7 @@ public:
 	}
 
 	template <class _Condition, class _Predicate>
-		requires constraints::condition_variable_type<_Condition>
+		requires constraints::condition_variable_type<_Condition> && constraints::condition_variable_notify<_Condition, _LockType>
 	constexpr decltype(auto) wait(_Condition& condition, _Predicate&& predicate) const
 	{
 		_check_ownership();
@@ -275,7 +275,7 @@ public:
 	}
 
 	template <class _Condition>
-		requires constraints::condition_variable_type<_Condition>
+		requires constraints::condition_variable_type<_Condition> && constraints::condition_variable_notify<_Condition, _LockType>
 	constexpr decltype(auto) wait(_Condition& condition) const
 	{
 		_check_ownership();
@@ -286,6 +286,7 @@ public:
 	}
 
 	template <constraints::condition_variable_type _Condition, class _Rep, class _Period>
+		requires constraints::condition_variable_notify<_Condition, _LockType>
 	[[nodiscard]] decltype(auto) wait_for(_Condition& condition, const std::chrono::duration<_Rep, _Period>& rel_time) const
 	{
 		_check_ownership();
@@ -296,6 +297,7 @@ public:
 	}
 
 	template <constraints::condition_variable_type _Condition, class _Rep, class _Period, class _Predicate>
+		requires constraints::condition_variable_notify<_Condition, _LockType>
 	[[nodiscard]] decltype(auto) wait_for(_Condition& condition, const std::chrono::duration<_Rep, _Period>& rel_time, _Predicate&& predicate) const
 	{
 		_check_ownership();
@@ -307,6 +309,7 @@ public:
 
 #if defined(JANECEKVIT_HAS_JTHREAD)
 	template <constraints::condition_variable_type _Condition, class _Predicate>
+		requires constraints::condition_variable_notify<_Condition, _LockType>
 	decltype(auto) wait(_Condition& condition, std::stop_token stop_token, _Predicate&& predicate) const
 	{
 		_check_ownership();
@@ -317,6 +320,7 @@ public:
 	}
 
 	template <constraints::condition_variable_type _Condition, class _Rep, class _Period, class _Predicate>
+		requires constraints::condition_variable_notify<_Condition, _LockType>
 	[[nodiscard]] decltype(auto) wait_for(_Condition& condition, std::stop_token stop_token, const std::chrono::duration<_Rep, _Period>& rel_time, _Predicate&& predicate) const
 	{
 		_check_ownership();
@@ -365,6 +369,20 @@ protected:
 				return wait();
 			}
 		}
+
+		if constexpr (std::is_same_v<_LockType, std::shared_lock<_Type>> && _needs_runtime_tracking())
+		{
+			if (_tracking_enabled)
+			{
+				auto details = _owner->_pop_concurrent_lock_details(const_cast<lock_holder_base*>(this));
+				const auto restore = utility::make_finally([this, &details]()
+					{
+						_owner->_restore_concurrent_lock_details(std::move(details));
+					});
+				return wait();
+			}
+		}
+
 		return wait();
 	}
 
@@ -658,11 +676,19 @@ private:
 		return _lock_details->concurrent.emplace(holder, std::move(information)).first->second;
 	}
 
-	void _pop_concurrent_lock_details(void* holder) const noexcept
+	auto _pop_concurrent_lock_details(void* holder) const noexcept
 		requires(constraints::is_shared_mutex_type<_MutexType>)
 	{
 		std::lock_guard lock(_lock_details->mutex);
-		_lock_details->concurrent.erase(holder);
+		return _lock_details->concurrent.extract(holder);
+	}
+
+	template <class _Node>
+	void _restore_concurrent_lock_details(_Node&& details) const
+		requires(constraints::is_shared_mutex_type<_MutexType>)
+	{
+		std::lock_guard lock(_lock_details->mutex);
+		_lock_details->concurrent.insert(std::forward<_Node>(details));
 	}
 
 	void _move_concurrent_lock_details(void* old_holder, void* new_holder) const
@@ -673,7 +699,8 @@ private:
 		if (node.empty())
 			return;
 
-		_lock_details->concurrent.emplace(new_holder, std::move(node.mapped()));
+		node.key() = new_holder;
+		_lock_details->concurrent.insert(std::move(node));
 	}
 
 	std::shared_ptr<lock_details> _lock_details = std::make_shared<lock_details>();
@@ -700,7 +727,7 @@ public:
 			// Waits for running holders, so destroying a still locked owner deadlocks in debug instead of being undefined.
 			if (_is_last_tracked_owner())
 			{
-				exclusive_lock_holder<_Type, _Policy> cleanup(*this, std::source_location::current());
+				exclusive_lock_holder<_Type, _Policy> cleanup(*this);
 			}
 		}
 	}

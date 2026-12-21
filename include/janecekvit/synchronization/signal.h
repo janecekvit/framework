@@ -71,17 +71,11 @@ public:
 	void wait(_Lock& lock, _Predicate&& predicate) const
 		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate>
 	{
-		std::unique_lock state_lock(_state.state_mutex);
-		const auto initial_version = _get_initial_version();
-		while (!(predicate() || _check_signal(initial_version)))
-		{
-			const auto counted = _count_waiter(state_lock);
-			lock.unlock();
-			_primitive.wait(state_lock);
-			state_lock.unlock();
-			lock.lock();
-			state_lock.lock();
-		}
+		std::ignore = _wait_on_condition(lock, predicate, [this](std::unique_lock<std::mutex>& state_lock)
+			{
+				_primitive.wait(state_lock);
+				return false;
+			});
 	}
 
 	void wait() const
@@ -95,11 +89,13 @@ public:
 		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
 	{
 		const auto initial_version = _get_initial_version();
-
+		bool woken = false;
+		const auto leaving = _pass_signal_on_when_leaving(woken);
 		while (!(predicate() || _check_signal(initial_version)))
+		{
 			_primitive.acquire();
-
-		_let_signalize_finish();
+			woken = true;
+		}
 	}
 
 	template <class _Lock, class _Rep, class _Period>
@@ -141,22 +137,10 @@ public:
 	[[nodiscard]] bool wait_until(_Lock& lock, const std::chrono::time_point<_Clock, _Duration>& abs_time, _Predicate&& predicate) const
 		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate>
 	{
-		std::unique_lock state_lock(_state.state_mutex);
-		const auto initial_version = _get_initial_version();
-		for (bool timed_out = false; !(predicate() || _check_signal(initial_version));)
-		{
-			if (timed_out)
-				return false;
-
-			const auto counted = _count_waiter(state_lock);
-			lock.unlock();
-			timed_out = _primitive.wait_until(state_lock, abs_time) == std::cv_status::timeout;
-			state_lock.unlock();
-			lock.lock();
-			state_lock.lock();
-		}
-
-		return true;
+		return _wait_on_condition(lock, predicate, [this, &abs_time](std::unique_lock<std::mutex>& state_lock)
+			{
+				return _primitive.wait_until(state_lock, abs_time) == std::cv_status::timeout;
+			});
 	}
 
 	template <class _Clock, class _Duration>
@@ -170,21 +154,18 @@ public:
 	[[nodiscard]] bool wait_until(const std::chrono::time_point<_Clock, _Duration>& abs_time, _Predicate&& predicate) const
 		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
 	{
-		auto user_predicate = std::forward<_Predicate>(predicate);
 		const auto initial_version = _get_initial_version();
-
-		bool released = true;
-		while (!(user_predicate() || _check_signal(initial_version)))
+		bool woken = false;
+		const auto leaving = _pass_signal_on_when_leaving(woken);
+		while (!(predicate() || _check_signal(initial_version)))
 		{
 			if (!_primitive.try_acquire_until(abs_time))
-			{
-				released = user_predicate() || _check_signal(initial_version);
-				break;
-			}
+				return predicate() || _check_signal(initial_version);
+
+			woken = true;
 		}
 
-		_let_signalize_finish();
-		return released;
+		return true;
 	}
 
 	void signalize()
@@ -214,8 +195,7 @@ public:
 		else
 		{
 			_state.auto_reset_version.fetch_add(1, std::memory_order_acq_rel);
-			if (_state.waiters == 0)
-				_state.signalized.store(true, std::memory_order_release);
+			_state.signalized.store(_state.waiters == 0, std::memory_order_release);
 		}
 
 		_primitive.notify_all();
@@ -260,21 +240,60 @@ private:
 		return false;
 	};
 
-	[[nodiscard]] auto _count_waiter(std::unique_lock<std::mutex>& state_lock) const
+	template <class _Lock, class _Predicate, class _Block>
+	[[nodiscard]] bool _wait_on_condition(_Lock& lock, _Predicate& predicate, _Block&& block) const
 	{
+		if (predicate())
+			return true;
+
+		std::unique_lock state_lock(_state.state_mutex);
+		const auto initial_version = _get_initial_version();
+		if (_check_signal(initial_version))
+			return true;
+
 		++_state.waiters;
-		return utility::make_finally([this, &state_lock]()
+		const auto counted = utility::make_finally([this, &state_lock]()
 			{
 				if (!state_lock.owns_lock())
 					state_lock.lock();
 
 				--_state.waiters;
+				if constexpr (!_ManualReset)
+				{
+					if (_state.waiters > 0 && _state.signalized.load(std::memory_order_acquire))
+						_primitive.notify_one();
+				}
 			});
+
+		for (;;)
+		{
+			lock.unlock();
+			const bool timed_out = block(state_lock);
+			state_lock.unlock();
+			lock.lock();
+			if (predicate())
+				return true;
+
+			state_lock.lock();
+			if (_check_signal(initial_version))
+				return true;
+
+			if (timed_out)
+				return false;
+		}
 	}
 
-	void _let_signalize_finish() const
+	[[nodiscard]] auto _pass_signal_on_when_leaving(const bool& woken) const
 	{
-		std::lock_guard lock(_state.state_mutex);
+		return utility::make_finally([this, &woken]()
+			{
+				std::lock_guard lock(_state.state_mutex);
+				if (woken && _state.signalized.load(std::memory_order_acquire))
+				{
+					std::ignore = _primitive.try_acquire();
+					_primitive.release();
+				}
+			});
 	}
 
 	std::uint64_t _get_initial_version() const noexcept

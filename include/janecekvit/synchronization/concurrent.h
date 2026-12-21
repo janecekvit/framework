@@ -149,17 +149,20 @@ public:
 	}
 
 	template <class _Key>
-	[[nodiscard]] constexpr auto& operator[](const _Key& key) JANECEKVIT_LIFETIMEBOUND
+	[[nodiscard]] constexpr decltype(auto) operator[](const _Key& key) JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
 		return _owner->_get_resource()[key];
 	}
 
 	template <class _Key>
-	[[nodiscard]] constexpr const auto& operator[](const _Key& key) const JANECEKVIT_LIFETIMEBOUND
+	[[nodiscard]] constexpr decltype(auto) operator[](const _Key& key) const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
-		return _owner->_get_resource()[key];
+		if constexpr (requires(const _Type& resource) { resource[key]; })
+			return std::as_const(_owner->_get_resource())[key];
+		else
+			return std::as_const(_owner->_get_resource()[key]);
 	}
 
 private:
@@ -250,7 +253,7 @@ public:
 	}
 
 	template <class _Key>
-	[[nodiscard]] constexpr const auto& operator[](const _Key& key) const JANECEKVIT_LIFETIMEBOUND
+	[[nodiscard]] constexpr decltype(auto) operator[](const _Key& key) const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
 		return _owner->_get_resource()[key];
