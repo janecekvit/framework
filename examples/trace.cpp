@@ -7,8 +7,8 @@
 
 #include "janecekvit/tracing/trace.h"
 
-#include <cstdint>
 #include <string>
+#include <utility>
 
 using namespace janecekvit;
 
@@ -17,21 +17,24 @@ namespace
 class console_trace : public tracing::trace<std::string>
 {
 public:
-	explicit console_trace(std::uint32_t trace_tag)
-		: tracing::trace<std::string>(trace_tag)
+	explicit console_trace(std::string channel)
+		: _channel(std::move(channel))
 	{
 	}
 
 protected:
 	void _process(event&& written) override
 	{
-		std::cout << "trace " << written.tag() << ": " << written.data() << '\n';
+		std::cout << "trace of " << _channel << ": " << written.data() << '\n';
 	}
 
 	bool _accepts(tracing::level line_level) const override
 	{
 		return line_level <= tracing::level::notice;
 	}
+
+private:
+	std::string _channel;
 };
 
 std::string build_report()
@@ -76,8 +79,8 @@ void read_lines_of_queued_trace()
 
 void write_lines_into_own_trace()
 {
-	console_trace network_trace(1);
-	console_trace disk_trace(2);
+	console_trace network_trace("network");
+	console_trace disk_trace("disk");
 
 	network_trace.log(tracing::level::notice, "Connected in {} ms", 12);
 	disk_trace.log(tracing::level::info, "Cache of {} files loaded", 340);

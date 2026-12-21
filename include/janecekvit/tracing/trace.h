@@ -251,11 +251,6 @@ public:
 			return _level;
 		}
 
-		[[nodiscard]] std::uint32_t tag() const noexcept
-		{
-			return _tag;
-		}
-
 		[[nodiscard]] std::thread::id thread_id() const noexcept
 		{
 			return _thread;
@@ -289,14 +284,13 @@ public:
 	private:
 		friend class trace;
 
-		event(std::uint32_t trace_tag, level event_level, std::thread::id writer, std::source_location call_site, std::chrono::system_clock::time_point written_at, std::optional<std::chrono::steady_clock::duration> elapsed, _Data text)
+		event(level event_level, std::thread::id writer, std::source_location call_site, std::chrono::system_clock::time_point written_at, std::optional<std::chrono::steady_clock::duration> elapsed, _Data text)
 			: _level(event_level)
 			, _thread(writer)
 			, _location(call_site)
 			, _time(written_at)
 			, _duration(elapsed)
 			, _data(std::move(text))
-			, _tag(trace_tag)
 		{
 		}
 
@@ -306,9 +300,9 @@ public:
 		std::chrono::system_clock::time_point _time{};
 		std::optional<std::chrono::steady_clock::duration> _duration{};
 		_Data _data{};
-		std::uint32_t _tag = 0;
 	};
 
+	trace() = default;
 	virtual ~trace() = default;
 	trace(const trace&) = delete;
 	trace(trace&&) = delete;
@@ -362,15 +356,8 @@ public:
 	}
 
 protected:
-	trace() = default;
-
-	explicit trace(std::uint32_t trace_tag)
-		: _tag(trace_tag)
-	{
-	}
-
 	/// <summary>
-	/// Takes every written line, on the thread that wrote it.
+	/// Takes every written line on the thread that wrote it; several threads may call it at once.
 	/// </summary>
 	virtual void _process(event&& new_event) = 0;
 
@@ -387,12 +374,11 @@ private:
 
 	void _write(level line_level, const std::source_location& call_site, std::optional<std::chrono::steady_clock::duration> elapsed, _Data&& text)
 	{
-		_process(event(_tag, line_level, std::this_thread::get_id(), call_site, std::chrono::system_clock::now(), elapsed, std::move(text)));
+		_process(event(line_level, std::this_thread::get_id(), call_site, std::chrono::system_clock::now(), elapsed, std::move(text)));
 	}
 
 	static constexpr std::int16_t _disabled_threshold = -1;
 	std::atomic<std::int16_t> _threshold{ static_cast<std::int16_t>(level::debug) };
-	const std::uint32_t _tag = 0;
 };
 
 /// <summary>
@@ -404,13 +390,6 @@ class queued_trace : public trace<_Data>
 {
 public:
 	using event = typename trace<_Data>::event;
-
-	queued_trace() = default;
-
-	explicit queued_trace(std::uint32_t trace_tag)
-		: trace<_Data>(trace_tag)
-	{
-	}
 
 	void set_queue_limit(std::size_t limit) noexcept
 	{

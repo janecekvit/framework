@@ -15,7 +15,6 @@
 #include "janecekvit/utility/lazy.h"
 
 #include <chrono>
-#include <cstdint>
 #include <format>
 #include <future>
 #include <optional>
@@ -903,17 +902,6 @@ TEST_F(test_trace, line_refused_by_derived_trace_is_not_formatted)
 
 	ASSERT_EQ(calls, 0);
 	ASSERT_TRUE(trace.processed.empty());
-}
-
-TEST_F(test_trace, event_carries_tag_of_its_trace)
-{
-	narrow_trace trace(std::uint32_t{ 7 });
-
-	trace.log(tracing::level::info, "line");
-
-	auto written = trace.get_next_trace();
-	ASSERT_TRUE(written.has_value());
-	ASSERT_EQ(written->tag(), 7u);
 }
 
 TEST_F(test_trace, log_through_null_pointer_calls_no_lazy_argument)
