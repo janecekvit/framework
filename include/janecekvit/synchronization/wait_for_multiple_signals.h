@@ -39,9 +39,6 @@ public:
 		return wait(lock, _no_predicate);
 	}
 
-	/// <summary>
-	/// A true predicate ends the wait as well; with no state signaled it returns the state that was signalized last.
-	/// </summary>
 	template <class _Lock, class _Predicate>
 		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate>
 	[[nodiscard]] _Enum wait(_Lock& lock, _Predicate&& predicate) const
@@ -59,9 +56,6 @@ public:
 		return wait(_no_predicate);
 	}
 
-	/// <summary>
-	/// A true predicate ends the wait as well; with no state signaled it returns the state that was signalized last.
-	/// </summary>
 	template <class _Predicate>
 	[[nodiscard]] _Enum wait(_Predicate&& predicate) const
 		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
