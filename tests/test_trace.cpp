@@ -35,8 +35,8 @@ namespace framework_tests
 {
 namespace
 {
-using narrow_trace = tracing::trace<std::string>;
-using wide_trace = tracing::trace<std::wstring>;
+using narrow_trace = tracing::queued_trace<std::string>;
+using wide_trace = tracing::queued_trace<std::wstring>;
 using narrow_scope = tracing::trace_scope<std::string>;
 
 constexpr int producer_count = 4;
@@ -179,9 +179,30 @@ struct decimal_placeholder
 	static constexpr char text[] = "{:d}";
 };
 
-// A requires-expression does not evaluate its operands, so the consteval format check runs only inside a template argument.
 template <class _Format, class _Text>
 concept accepts_text = requires { typename std::bool_constant<(static_cast<void>(_Format(_Text::text)), true)>; };
+
+class recording_trace : public tracing::trace<std::string>
+{
+public:
+	std::vector<std::string> processed;
+	std::thread::id processing_thread;
+	tracing::level least_important_accepted = tracing::level::debug;
+	mutable int asked = 0;
+
+protected:
+	void _process(event&& new_event) override
+	{
+		processing_thread = std::this_thread::get_id();
+		processed.emplace_back(std::move(new_event).data());
+	}
+
+	bool _accepts(tracing::level line_level) const override
+	{
+		++asked;
+		return line_level <= least_important_accepted;
+	}
+};
 
 struct threshold_case
 {
@@ -530,8 +551,9 @@ TEST_F(test_trace, scope_event_carries_time_from_scope_start_to_log_call)
 	const auto after_log = std::chrono::steady_clock::now();
 	auto written = trace.get_next_trace();
 	ASSERT_TRUE(written.has_value());
-	ASSERT_GE(written->duration().count(), (before_log - after_start).count());
-	ASSERT_LE(written->duration().count(), (after_log - before_start).count());
+	ASSERT_TRUE(written->duration().has_value());
+	ASSERT_GE(written->duration()->count(), (before_log - after_start).count());
+	ASSERT_LE(written->duration()->count(), (after_log - before_start).count());
 }
 
 TEST_F(test_trace, every_line_of_scope_is_measured_from_its_start)
@@ -550,10 +572,11 @@ TEST_F(test_trace, every_line_of_scope_is_measured_from_its_start)
 	auto second = trace.get_next_trace();
 	ASSERT_TRUE(first.has_value());
 	ASSERT_TRUE(second.has_value());
-	ASSERT_GE(second->duration().count(), (before_second - after_start).count());
+	ASSERT_TRUE(second->duration().has_value());
+	ASSERT_GE(second->duration()->count(), (before_second - after_start).count());
 }
 
-TEST_F(test_trace, line_written_by_log_has_zero_duration)
+TEST_F(test_trace, line_written_by_log_has_no_duration)
 {
 	narrow_trace trace;
 
@@ -561,10 +584,9 @@ TEST_F(test_trace, line_written_by_log_has_zero_duration)
 
 	auto written = trace.get_next_trace();
 	ASSERT_TRUE(written.has_value());
-	ASSERT_EQ(written->duration().count(), 0);
+	ASSERT_FALSE(written->duration().has_value());
 }
 
-#ifndef __APPLE__
 TEST_F(test_trace, scope_event_carries_call_site_of_its_own_line)
 {
 	narrow_trace trace;
@@ -581,7 +603,6 @@ TEST_F(test_trace, scope_event_carries_call_site_of_its_own_line)
 	ASSERT_EQ(first->source_location().line(), first_line);
 	ASSERT_EQ(second->source_location().line(), first_line + 1);
 }
-#endif
 
 TEST_F(test_trace, scope_is_subject_of_extension_method)
 {
@@ -692,10 +713,12 @@ TEST_F(test_trace, lazy_arguments_after_throwing_one_are_skipped)
 
 TEST_F(test_trace, trace_without_text_type_is_wide)
 {
-	const bool trace_is_wide = std::is_same_v<tracing::trace<>, wide_trace>;
+	const bool trace_is_wide = std::is_same_v<tracing::trace<>, tracing::trace<std::wstring>>;
+	const bool queued_trace_is_wide = std::is_same_v<tracing::queued_trace<>, wide_trace>;
 	const bool scope_is_wide = std::is_same_v<tracing::trace_scope<>, tracing::trace_scope<std::wstring>>;
 
 	ASSERT_TRUE(trace_is_wide);
+	ASSERT_TRUE(queued_trace_is_wide);
 	ASSERT_TRUE(scope_is_wide);
 }
 
@@ -745,22 +768,20 @@ TEST_F(test_trace, event_carries_level_thread_time_and_call_site)
 	narrow_trace trace;
 	const auto before = std::chrono::system_clock::now();
 
-	[[maybe_unused]] const auto call_line = std::source_location::current().line() + 1;
+	const auto call_line = std::source_location::current().line() + 1;
 	trace.log(tracing::level::notice, "located");
 
 	const auto after = std::chrono::system_clock::now();
-	[[maybe_unused]] const auto test_location = std::source_location::current();
+	const auto test_location = std::source_location::current();
 	auto written = trace.get_next_trace();
 	ASSERT_TRUE(written.has_value());
 	ASSERT_EQ(written->line_level(), tracing::level::notice);
 	ASSERT_EQ(written->thread_id(), std::this_thread::get_id());
 	ASSERT_LE(before, written->time());
 	ASSERT_LE(written->time(), after);
-#ifndef __APPLE__
 	ASSERT_STREQ(written->source_location().file_name(), test_location.file_name());
 	ASSERT_STREQ(written->source_location().function_name(), test_location.function_name());
 	ASSERT_EQ(written->source_location().line(), call_line);
-#endif
 }
 
 TEST_F(test_trace, event_data_of_temporary_is_returned_by_value)
@@ -836,6 +857,91 @@ TEST_F(test_trace, scope_log_rejects_unformattable_and_costly_arguments)
 	ASSERT_FALSE(scope_loggable<no_formatter&>);
 	ASSERT_FALSE(scope_loggable<returns_nothing>);
 	ASSERT_FALSE(scope_loggable<std::string>);
+}
+
+TEST_F(test_trace, derived_trace_gets_event_on_writing_thread)
+{
+	recording_trace trace;
+
+	trace.log(tracing::level::info, "line {}", 1);
+
+	ASSERT_EQ(trace.processed, std::vector<std::string>{ "line 1" });
+	ASSERT_EQ(trace.processing_thread, std::this_thread::get_id());
+}
+
+TEST_F(test_trace, derived_trace_decides_level_that_passes_threshold)
+{
+	recording_trace trace;
+	trace.least_important_accepted = tracing::level::warning;
+
+	ASSERT_TRUE(trace.enabled(tracing::level::error));
+	ASSERT_FALSE(trace.enabled(tracing::level::info));
+}
+
+TEST_F(test_trace, derived_trace_is_not_asked_for_level_below_threshold)
+{
+	recording_trace trace;
+	trace.set_level(tracing::level::warning);
+
+	trace.log(tracing::level::info, "line");
+
+	ASSERT_EQ(trace.asked, 0);
+	ASSERT_TRUE(trace.processed.empty());
+}
+
+TEST_F(test_trace, line_refused_by_derived_trace_is_not_formatted)
+{
+	int calls = 0;
+	recording_trace trace;
+	trace.least_important_accepted = tracing::level::emergency;
+
+	trace.log(tracing::level::error, "{}", [&calls]
+		{
+			return ++calls;
+		});
+
+	ASSERT_EQ(calls, 0);
+	ASSERT_TRUE(trace.processed.empty());
+}
+
+TEST_F(test_trace, log_through_null_pointer_calls_no_lazy_argument)
+{
+	int calls = 0;
+	narrow_trace* const target = nullptr;
+
+	tracing::log(target, tracing::level::error, "{}", [&calls]
+		{
+			return ++calls;
+		});
+
+	ASSERT_EQ(calls, 0);
+}
+
+TEST_F(test_trace, log_through_pointer_to_base_writes_line)
+{
+	narrow_trace queued;
+	tracing::trace<std::string>* const target = &queued;
+	const int value = 5;
+
+	tracing::log(target, tracing::level::info, "value {} and {}", value, 7);
+
+	auto written = queued.get_next_trace();
+	ASSERT_TRUE(written.has_value());
+	ASSERT_EQ(written->data(), "value 5 and 7");
+	ASSERT_EQ(written->line_level(), tracing::level::info);
+}
+
+TEST_F(test_trace, log_through_pointer_carries_call_site_of_caller)
+{
+	narrow_trace trace;
+
+	const auto expected_line = std::source_location::current().line() + 1;
+	tracing::log(&trace, tracing::level::info, "line");
+
+	auto written = trace.get_next_trace();
+	ASSERT_TRUE(written.has_value());
+	ASSERT_EQ(written->source_location().line(), expected_line);
+	ASSERT_EQ(std::string_view(written->source_location().file_name()), std::string_view(std::source_location::current().file_name()));
 }
 
 TEST_F(test_trace, consumer_receives_lines_from_several_producers)

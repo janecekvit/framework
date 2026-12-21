@@ -8,21 +8,44 @@
 #include "janecekvit/tracing/trace.h"
 
 #include <string>
+#include <utility>
 
 using namespace janecekvit;
 
 namespace
 {
+class console_trace : public tracing::trace<std::string>
+{
+public:
+	explicit console_trace(std::string channel)
+		: _channel(std::move(channel))
+	{
+	}
+
+protected:
+	void _process(event&& written) override
+	{
+		std::cout << "trace of " << _channel << ": " << written.data() << '\n';
+	}
+
+	bool _accepts(tracing::level line_level) const override
+	{
+		return line_level <= tracing::level::notice;
+	}
+
+private:
+	std::string _channel;
+};
+
 std::string build_report()
 {
 	std::cout << "building the report\n";
 	return "3 users, 1 error";
 }
-} // namespace
 
-void examples::run_trace()
+void read_lines_of_queued_trace()
 {
-	tracing::trace<std::string> tracer;
+	tracing::queued_trace<std::string> tracer;
 	tracer.set_level(tracing::level::info);
 
 	const int user_id = 42;
@@ -51,7 +74,30 @@ void examples::run_trace()
 		});
 
 	while (const auto event = tracer.get_next_trace())
-		std::cout << "severity " << static_cast<int>(tracing::to_syslog_severity(event->line_level())) << ": " << event->data() << '\n';
+		std::cout << "queued_trace: severity " << static_cast<int>(tracing::to_syslog_severity(event->line_level())) << ": " << event->data() << '\n';
+}
+
+void write_lines_into_own_trace()
+{
+	console_trace network_trace("network");
+	console_trace disk_trace("disk");
+
+	network_trace.log(tracing::level::notice, "Connected in {} ms", 12);
+	disk_trace.log(tracing::level::info, "Cache of {} files loaded", 340);
+	disk_trace.log(tracing::level::error, "Disk {} is full", 'C');
+
+	const int request_id = 7;
+	tracing::trace<std::string>* optional_trace = nullptr;
+	tracing::log(optional_trace, tracing::level::error, "Nobody listens to request {}", request_id);
+	optional_trace = &network_trace;
+	tracing::log(optional_trace, tracing::level::notice, "Somebody listens to request {}", request_id);
+}
+} // namespace
+
+void examples::run_trace()
+{
+	read_lines_of_queued_trace();
+	write_lines_into_own_trace();
 }
 
 #else

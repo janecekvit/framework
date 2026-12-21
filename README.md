@@ -42,7 +42,7 @@ include(FetchContent)
 FetchContent_Declare(
     framework
     GIT_REPOSITORY https://github.com/janecekvit/framework.git
-    GIT_TAG        v2.2.0 # pin a release tag or a commit
+    GIT_TAG        v2.3.0 # pin a release tag or a commit
 )
 FetchContent_MakeAvailable(framework)
 
@@ -59,7 +59,7 @@ cmake --install framework-build --prefix <prefix>
 ```
 
 ```cmake
-find_package(framework 2.2 REQUIRED)
+find_package(framework 2.3 REQUIRED)
 target_link_libraries(my_app PRIVATE framework::framework)
 ```
 
@@ -419,25 +419,30 @@ Example: [`examples/sync_thread_pool.cpp`](examples/sync_thread_pool.cpp)
 
 ### Tracing and Logging
 
-`janecekvit/tracing/trace.h` provides level-filtered tracing without macros. The written lines wait in a thread-safe queue for a consumer. `tracing::trace<>` takes wide text, `tracing::trace<std::string>` narrow text; text of the other width does not compile.
+`janecekvit/tracing/trace.h` provides level-filtered tracing without macros. `tracing::trace` filters and formats the lines and hands each to a function that a derived class implements; `tracing::queued_trace` is the one that keeps them in a thread-safe queue for a consumer. `trace<>` and `queued_trace<>` take wide text, `queued_trace<std::string>` narrow text; text of the other width does not compile.
 
 - **Levels** follow syslog, the most important first: `emergency` (0), `alert` (25), `critical` (50), `error` (75), `warning` (100), `notice` (125), `info` (150) and `debug` (200). After `set_level` a trace writes the given level and the more important ones; a new trace writes down to `debug`, `disable()` writes nothing. A custom level takes a value between or beyond them, such as `static_cast<tracing::level>(225)`. `to_syslog_severity` maps a level to syslog's 0 to 7, a custom one as the next less important named level.
 - **One line**: `trace.log(level, format, arguments...)` formats nothing when the level is off. The format string is checked at compile time.
 - **Lazy arguments**: A callable without parameters and without a formatter (a lambda, a `utility::lazy_action`, a function) is called only when the line is written, left to right. C++ evaluates the other arguments before the call, so `log` rejects a temporary that is not trivially copyable, such as a string returned by a function: wrap it in a lambda, or store it in a variable first. An expensive call with a cheap result (`int count_slow()`) still passes and still runs.
 - **Scopes**: `if (auto scope = trace.scope(level))` skips a whole block when the level is off. Each `scope.log` writes an event of its own and records the time since the scope started, so several lines of one scope time its steps. A scope can be copied, also into another thread, and must not outlive its trace. An `extensions::extension_method` adds a reusable step: `scope | describe_request(request)`.
-- **Events** carry the level, thread, source location, time, `duration()` (zero outside a scope) and the text. A `std::exception` thrown by a lazy argument or a formatter becomes the text of the line; a wide trace reads its `what()` as UTF-8.
-- **Consumers**: `get_next_trace`, `get_next_trace_wait` and `get_next_trace_wait_for` take the events in order. `get_next_trace_wait(stop_token)` returns an empty `std::optional` once a stop is requested and the queue is empty. A derived class can override `_process` to handle events synchronously.
-- **Queue limit**: The queue grows without a limit unless `set_queue_limit(n)` is set; a full queue then drops its oldest event, and `dropped_events()` counts them.
+- **Events** carry the level, thread, source location, time, `duration()` (empty outside a scope) and the text. A `std::exception` thrown by a lazy argument or a formatter becomes the text of the line; a wide trace reads its `what()` as UTF-8.
+- **Consumers** of a `queued_trace`: `get_next_trace`, `get_next_trace_wait` and `get_next_trace_wait_for` take the events in order. `get_next_trace_wait(stop_token)` returns an empty `std::optional` once a stop is requested and the queue is empty.
+- **A trace of your own** derives from `trace` and overrides `_process(event&&)`, which gets every event on the thread that wrote it, at once and without a queue. Several threads may be in it at the same time, so it guards what they share; an exception that it throws leaves `log`. Overriding `_accepts(level)` lets a host refuse a level that passes `set_level`, before the line is formatted.
+- **Optional trace**: `tracing::log(pointer, level, format, arguments...)` writes through a pointer to a trace and does nothing for a null one, so a component logs in one line into a trace it may not have.
+- **Queue limit**: The queue of a `queued_trace` grows without a limit unless `set_queue_limit(n)` is set; a full queue then drops its oldest event, and `dropped_events()` counts them.
 
 Example: [`examples/trace.cpp`](examples/trace.cpp)
 
 ## Migrating from 2.2
 
-Version 2.3 changes these behaviors:
+Version 2.3 changes these signatures and behaviors:
 
 | 2.2 | 2.3 |
 | --- | --- |
+| `tracing::trace::event::duration()` returns a duration, zero outside a scope | a `std::optional`, empty outside a scope: `duration().value_or(std::chrono::steady_clock::duration::zero())` gives the old value |
 | `tracing/trace.h` without `std::format` is empty and warns | it stops with an `#error` and `framework.h` leaves it out: test `JANECEKVIT_HAS_STD_FORMAT` before a direct include |
+| `tracing::trace` keeps a queue: `get_next_trace`, `size`, `flush`, `set_queue_limit` | `tracing::queued_trace`; `trace` is its base without a queue, and its `_process` is pure virtual |
+| `trace::enabled` and `trace::scope` are `noexcept` | not `noexcept`: they call `_accepts` |
 | assigning a `storage::resource_wrapper` to another keeps the exception callback of the target | takes the callback of the source, as a move does |
 | an exception built from a string literal whose arguments do not fit it reports the failure in `what()` | it does not compile |
 | a format in a `char` array that is no constant where the exception is built, with arguments: a local buffer, a literal that a constructor took as a deduced `_Fmt&&` | it does not compile: take `exception::located_format<char, std::type_identity_t<_Args>...>` in that constructor, or pass `std::string_view(format)` for the check at run time |
