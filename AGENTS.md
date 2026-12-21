@@ -71,7 +71,7 @@ STL style, not the C++ Core Guidelines naming examples.
 
 No explanatory comments in code or tests. A comment earns its place only with a fact the code cannot show: an invariant outside the type system, a known quirk, a non-obvious choice. At most two lines.
 
-- Public API gets XML doc comments (`///`), not Doxygen. Every public type has a one- or two-line `<summary>` and nothing more: no `<example>`, `<typeparam>` or `<exception>`. A function gets `<summary>`, `<param>`, `<returns>` only where the name and signature do not say it; a usage fact (a throw, a precedence trap, what a binding copies) goes on the member it concerns. Namespaces and aliases: a one-line `<summary>` or none.
+- Public API gets XML doc comments (`///`), not Doxygen. Every public type has a one- or two-line `<summary>` and nothing more: no `<example>`, `<typeparam>` or `<exception>`. A function gets `<summary>`, `<param>`, `<returns>` only where the name and signature do not say it. A member function gets one only for a contract that is more than its name (a throw, a precedence trap, what a binding copies); a fact that fits the `<summary>` of its class goes there instead. Namespaces and aliases: a one-line `<summary>` or none.
 - `<summary>` tags sit on their own lines, also for a one-line text. A doc comment sits directly above its declaration, never above an `#if`. No HTML entities (`&lt;`); write `<` as is.
 - Nothing on private helpers, trivial code, constructors, overrides, `#include` lines or test bodies.
 - Overloads that differ only by the access they are enabled for keep a marker on their access specifier (`public: // public setter`, `private: // private setter`), as in `utility/property.h`.
