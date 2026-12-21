@@ -20,6 +20,7 @@ Purpose:	header file contains set of thread-safe concurrent containers,
 #include "janecekvit/synchronization/signal.h"
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <deque>
 #include <functional>
@@ -288,9 +289,31 @@ public:
 		}
 	}
 
+	resource_owner_base(const resource_owner_base&) = default;
+
+	resource_owner_base(resource_owner_base&& other) noexcept
+		: resource_owner_base(std::as_const(other))
+	{
+	}
+
+	resource_owner_base& operator=(const resource_owner_base&) = default;
+
+	resource_owner_base& operator=(resource_owner_base&& other) noexcept
+	{
+		return *this = std::as_const(other);
+	}
+
 	constexpr resource_owner_base(_Type&& object)
 		: base_type()
 		, _resource(std::make_shared<_Type>(std::forward<_Type>(object)))
+	{
+	}
+
+	template <class... _Args>
+		requires std::constructible_from<_Type, _Args...>
+	constexpr explicit resource_owner_base(std::in_place_t, _Args&&... arguments)
+		: base_type()
+		, _resource(std::make_shared<_Type>(std::forward<_Args>(arguments)...))
 	{
 	}
 

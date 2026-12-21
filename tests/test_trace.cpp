@@ -1,6 +1,11 @@
 #include <gtest/gtest.h>
 #include "janecekvit/compatibility/compiler_support.h"
 
+#if defined(JANECEKVIT_TEST_INCLUDE_WITHOUT_STD_FORMAT)
+#undef JANECEKVIT_HAS_STD_FORMAT
+#include "janecekvit/tracing/trace.h"
+#endif
+
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 
 #include "janecekvit/extensions/extension_method.h"

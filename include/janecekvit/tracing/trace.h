@@ -496,5 +496,5 @@ private:
 } // namespace janecekvit::tracing
 
 #else
-#warning "Tracing module requires std::format support (macOS 13.3+, GCC 14+, MSVC 2022+)"
+#error "janecekvit/tracing/trace.h requires std::format (macOS 13.3+, GCC 13+, MSVC 2022+); check JANECEKVIT_HAS_STD_FORMAT before including it"
 #endif

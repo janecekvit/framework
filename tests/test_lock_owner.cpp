@@ -1505,6 +1505,27 @@ TEST_F(test_lock_owner, copy_of_owner_shares_mutex)
 	ASSERT_EQ(copy.get_mutex(), owner.get_mutex());
 }
 
+TEST_F(test_lock_owner, move_of_owner_leaves_source_sharing_mutex)
+{
+	debug_owner source;
+
+	const debug_owner target(std::move(source));
+
+	ASSERT_NE(source.get_mutex(), nullptr);
+	ASSERT_EQ(source.get_mutex(), target.get_mutex());
+}
+
+TEST_F(test_lock_owner, move_assignment_of_owner_leaves_source_sharing_mutex)
+{
+	debug_owner source;
+	debug_owner target;
+
+	target = std::move(source);
+
+	ASSERT_NE(source.get_mutex(), nullptr);
+	ASSERT_EQ(source.get_mutex(), target.get_mutex());
+}
+
 TEST_F(test_lock_owner, copy_of_owner_records_holder_of_original)
 {
 	debug_owner owner;

@@ -74,7 +74,15 @@ public:
 		catch (const std::exception& ex)
 		{
 			if constexpr (!is_default_exception_callback<_ExceptionCallback>)
-				_exception_callback(ex);
+			{
+				try
+				{
+					_exception_callback(ex);
+				}
+				catch (...)
+				{
+				}
+			}
 		}
 	}
 
@@ -136,21 +144,22 @@ public:
 	constexpr resource_wrapper& operator=(const resource_wrapper& other)
 		requires(std::is_copy_constructible_v<_Resource>)
 	{
-		_deleter = other._deleter;
-		_resource = other._resource;
-		return *this;
+		return *this = resource_wrapper(other);
 	}
 
 	constexpr resource_wrapper& operator=(const resource_wrapper&)
 		requires(!std::is_copy_constructible_v<_Resource>)
 	= delete;
 
-	constexpr resource_wrapper& operator=(resource_wrapper&& other) noexcept(std::is_nothrow_move_assignable_v<_ResourceDeleter>)
+	constexpr resource_wrapper& operator=(resource_wrapper&& other) noexcept((!std::is_move_assignable_v<_ExceptionCallback> || std::is_nothrow_move_assignable_v<_ExceptionCallback>) && std::is_nothrow_move_assignable_v<_ResourceDeleter>)
 	{
 		if (this == std::addressof(other))
 			return *this;
 
 		_deleter = std::move(other._deleter);
+		if constexpr (std::is_move_assignable_v<_ExceptionCallback>)
+			_exception_callback = std::move(other._exception_callback);
+
 		_resource = std::move(other._resource);
 		return *this;
 	}
@@ -280,9 +289,19 @@ protected:
 				catch (const std::exception& ex)
 				{
 					if constexpr (!is_default_exception_callback<std::remove_cvref_t<decltype(stored_callback)>>)
-						stored_callback(ex);
+					{
+						try
+						{
+							stored_callback(ex);
+						}
+						catch (...)
+						{
+						}
+					}
 					else
+					{
 						std::ignore = stored_callback;
+					}
 				}
 				catch (...)
 				{

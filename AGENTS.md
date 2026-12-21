@@ -159,6 +159,7 @@ out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1
 
 - Everything except the `framework` target and the install rules sits under `if(PROJECT_IS_TOP_LEVEL)`. A consumer using `add_subdirectory` or FetchContent gets no tests, no examples, no global flags and no install rules; `FRAMEWORK_INSTALL` defaults to `PROJECT_IS_TOP_LEVEL`.
 - A new public header goes into `FRAMEWORK_HEADERS` and into `include/janecekvit/framework.h`. `framework_tests` compiles every header of `FRAMEWORK_HEADERS` in its own translation unit (`header_check/` in the build tree), so a header that misses an include fails the build.
+- Without `JANECEKVIT_HAS_STD_FORMAT` the umbrella header leaves `tracing/trace.h` out, and a direct include of it stops with an `#error`.
 - `tests/package` is a minimal consumer. CI builds it against the installed package (`find_package(framework 2.0)`) and as a subproject (`-DFRAMEWORK_SOURCE_DIR=<checkout>`).
 
 ## Workflow

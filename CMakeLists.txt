@@ -165,7 +165,6 @@ if(PROJECT_IS_TOP_LEVEL)
             # Clang and Apple Clang warnings
             $<$<CXX_COMPILER_ID:Clang,AppleClang>:
                 -Wall -Wextra -Wpedantic -Werror         # Base warnings + errors
-                -Wno-error=\#warnings                    # trace.h warns where std::format is missing
                 -Wunused-lambda-capture                  # Unused lambda captures
                 -Wunused-const-variable                  # Unused const variables
                 -Wuninitialized                          # Uninitialized variables
@@ -263,7 +262,11 @@ if(PROJECT_IS_TOP_LEVEL)
             string(REGEX REPLACE "^include/" "" HEADER_INCLUDE_PATH ${HEADER})
             string(MAKE_C_IDENTIFIER ${HEADER_INCLUDE_PATH} HEADER_IDENTIFIER)
             set(HEADER_CHECK_SOURCE ${CMAKE_BINARY_DIR}/header_check/${HEADER_IDENTIFIER}.cpp)
-            file(CONFIGURE OUTPUT ${HEADER_CHECK_SOURCE} CONTENT "#include \"${HEADER_INCLUDE_PATH}\"\n")
+            if(HEADER_INCLUDE_PATH STREQUAL "janecekvit/tracing/trace.h")
+                file(CONFIGURE OUTPUT ${HEADER_CHECK_SOURCE} CONTENT "#include \"janecekvit/compatibility/compiler_support.h\"\n#if defined(JANECEKVIT_HAS_STD_FORMAT)\n#include \"${HEADER_INCLUDE_PATH}\"\n#endif\n")
+            else()
+                file(CONFIGURE OUTPUT ${HEADER_CHECK_SOURCE} CONTENT "#include \"${HEADER_INCLUDE_PATH}\"\n")
+            endif()
             list(APPEND HEADER_CHECK_SOURCES ${HEADER_CHECK_SOURCE})
         endforeach()
         source_group("Header checks" FILES ${HEADER_CHECK_SOURCES})
@@ -316,6 +319,17 @@ if(PROJECT_IS_TOP_LEVEL)
             COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target raw_pointer_make_required_is_deprecated --config $<CONFIG>)
         set_tests_properties(test_not_null_ptr.raw_pointer_make_required_is_deprecated PROPERTIES
             PASS_REGULAR_EXPRESSION "make_required\\(raw\\) deletes the pointer"
+            TIMEOUT 300
+            RESOURCE_LOCK build_tree)
+
+        add_library(include_without_std_format OBJECT EXCLUDE_FROM_ALL tests/test_trace.cpp)
+        target_link_libraries(include_without_std_format PRIVATE framework gtest)
+        target_compile_definitions(include_without_std_format PRIVATE JANECEKVIT_TEST_INCLUDE_WITHOUT_STD_FORMAT)
+
+        add_test(NAME test_trace.include_without_std_format_is_rejected
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target include_without_std_format --config $<CONFIG>)
+        set_tests_properties(test_trace.include_without_std_format_is_rejected PROPERTIES
+            PASS_REGULAR_EXPRESSION "trace.h requires std::format"
             TIMEOUT 300
             RESOURCE_LOCK build_tree)
 

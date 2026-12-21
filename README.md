@@ -17,6 +17,7 @@ Header-only C++ library of small building blocks: exceptions with formatted text
   - [Synchronization primitives](#synchronization-primitives): [Concurrent Data Structures](#concurrent-data-structures), [Mirrored Resource Owner](#mirrored-resource-owner), [Lock-owner Mechanisms](#lock-owner-mechanisms), [Signalization](#signalization), [Wait for Multiple Signals](#wait-for-multiple-signals)
   - [Multi-threaded Extensions](#multi-threaded-extensions): [Async](#async), [Sync Thread Pool](#sync-thread-pool)
   - [Tracing and Logging](#tracing-and-logging)
+- [Migrating from 2.2](#migrating-from-22)
 - [Migrating from 2.0](#migrating-from-20)
 - [Migrating from 1.x](#migrating-from-1x)
 - [License](#license)
@@ -27,7 +28,7 @@ C++20 or C++23. CI builds and tests the library with MSVC (Visual Studio 2026), 
 
 Two parts depend on the standard library, and a macro from `janecekvit/compatibility/compiler_support.h` tells whether they are there:
 
-- `JANECEKVIT_HAS_STD_FORMAT`: `std::format`, missing when the deployment target is macOS before 13.3. Without it `trace.h` is empty and warns, also when included through `framework.h`, and an exception takes only text that is already formatted.
+- `JANECEKVIT_HAS_STD_FORMAT`: `std::format`, missing when the deployment target is macOS before 13.3. Without it `framework.h` leaves tracing out, a direct include of `tracing/trace.h` stops with an error, and an exception takes only text that is already formatted.
 - `JANECEKVIT_HAS_JTHREAD`: `std::jthread` and `std::stop_token`. Without it there is no `sync_thread_pool` and no function that takes a pool or a `std::stop_token`.
 
 ## Installation
@@ -265,7 +266,7 @@ Example: [`examples/parameter_pack.cpp`](examples/parameter_pack.cpp)
 
 #### Resource Wrapper
 
-`janecekvit/storage/resource_wrapper.h` releases a resource with a custom deleter when the last copy of the wrapper goes out of scope. An optional callback gets the exception of a deleter that throws. As with `std::unique_ptr`, the deleter never runs for a resource equal to `nullptr`, such as the result of a failed `fopen`. `reset()` releases the resource at once and leaves a value-initialized one. A move takes the deleter and the callback along with the resource.
+`janecekvit/storage/resource_wrapper.h` releases a resource with a custom deleter when the last copy of the wrapper goes out of scope. An optional callback gets the exception of a deleter that throws. As with `std::unique_ptr`, the deleter never runs for a resource equal to `nullptr`, such as the result of a failed `fopen`. `reset()` releases the resource at once and leaves a value-initialized one. A move or an assignment of a wrapper takes the deleter and the callback along with the resource. The callback may be left out even when its type is a `std::function`, and an exception that it throws is swallowed.
 
 Example: [`examples/resource_wrapper.cpp`](examples/resource_wrapper.cpp)
 
@@ -277,7 +278,8 @@ Example: [`examples/resource_wrapper.cpp`](examples/resource_wrapper.cpp)
 
 - **Reading** gives const references and const iterators only; on maps use `at()` or `find()` instead of `operator[]`.
 - **Holder lifetime**: A reference, pointer or iterator from a holder is valid only while the holder lives. `const auto& values = owner.concurrent().get();` outlives the lock; Clang reports it as `-Wdangling`, other compilers stay silent. Keep the holder in a variable, or copy the value.
-- **Shallow copy**: A copy of an owner shares the resource and its mutex, like a copy of a `std::shared_ptr`, and `set()` is seen by every copy. Assigning one owner to another is not synchronized: do not assign to an owner while one of its holders lives.
+- **Construction**: An owner takes a resource to move in, or `std::in_place` and the arguments to build it from: `concurrent::vector<int> numbers(std::in_place, 3, 7);`. The second also holds a resource that cannot be moved.
+- **Shallow copy**: A copy of an owner shares the resource and its mutex, like a copy of a `std::shared_ptr`, and `set()` is seen by every copy. A move is such a copy as well: the source keeps the resource. Assigning one owner to another is not synchronized: do not assign to an owner while one of its holders lives.
 - **Who holds the lock**: See lock tracking in [Lock-owner Mechanisms](#lock-owner-mechanisms).
 
 Example: [`examples/concurrent.cpp`](examples/concurrent.cpp)
@@ -307,7 +309,7 @@ Example: [`examples/mirrored.cpp`](examples/mirrored.cpp)
 | `_release` | never |
 | `_runtime` | between `lock_tracking_runtime::enable_tracking()` and `disable_tracking()`, for the whole process; a lock taken while it is off stays untracked |
 
-- **Reading it**: `get_exclusive_lock_details()` and `get_concurrent_lock_details()` tell who holds the lock now. Copies of an owner share the mutex and tell the same. The `_release` types do not have them.
+- **Reading it**: `get_exclusive_lock_details()` and `get_concurrent_lock_details()` tell who holds the lock now. Copies of an owner share the mutex and tell the same, and a moved owner is such a copy. The `_release` types do not have them.
 - **Without a suffix**: The name means `_runtime` with `SYNCHRONIZATION_RUNTIME_TRACKING`, otherwise `_release` with `NDEBUG` or `SYNCHRONIZATION_NO_TRACKING`, otherwise `_debug`. Build everything that is linked together with the same setting, or use the names with a suffix; MSVC refuses to link a mix (`LNK2038` for `janecekvit_lock_tracking`).
 - **Logging**: `set_logging_callback` gets every tracked lock. The callback runs on the locking thread under the lock it reports, so it must not lock the same owner. Locks that it takes on other owners are not reported, so it may write into a `concurrent::` container or a `tracing::trace`. `set_logging_callback` and `clear_logging_callback` wait for a running callback to return; a lock acquired meanwhile is not reported.
 
@@ -428,6 +430,15 @@ Example: [`examples/sync_thread_pool.cpp`](examples/sync_thread_pool.cpp)
 - **Queue limit**: The queue grows without a limit unless `set_queue_limit(n)` is set; a full queue then drops its oldest event, and `dropped_events()` counts them.
 
 Example: [`examples/trace.cpp`](examples/trace.cpp)
+
+## Migrating from 2.2
+
+Version 2.3 changes these behaviors:
+
+| 2.2 | 2.3 |
+| --- | --- |
+| `tracing/trace.h` without `std::format` is empty and warns | it stops with an `#error` and `framework.h` leaves it out: test `JANECEKVIT_HAS_STD_FORMAT` before a direct include |
+| assigning a `storage::resource_wrapper` to another keeps the exception callback of the target | takes the callback of the source, as a move does |
 
 ## Migrating from 2.0
 

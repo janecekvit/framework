@@ -235,13 +235,18 @@ template <constraints::string_type _String, class _Container>
 	requires constraints::is_container_v<_Container>
 _String to_string(const _Container& container)
 {
-	if (container.begin() == container.end())
+	auto item = container.begin();
+	if (item == container.end())
 		return {};
 
-	return std::accumulate(std::next(container.begin()), container.end(), _String(*container.begin()), [](const auto& joined, const auto& item)
-		{
-			return joined + _String{ ',', ' ' } + item;
-		});
+	_String joined(*item);
+	while (++item != container.end())
+	{
+		joined += _String{ ',', ' ' };
+		joined += *item;
+	}
+
+	return joined;
 }
 
 /// <summary>

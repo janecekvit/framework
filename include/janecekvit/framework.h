@@ -18,7 +18,6 @@
 #include "janecekvit/synchronization/wait_for_multiple_signals.h"
 #include "janecekvit/thread/async.h"
 #include "janecekvit/thread/sync_thread_pool.h"
-#include "janecekvit/tracing/trace.h"
 #include "janecekvit/utility/container.h"
 #include "janecekvit/utility/conversions.h"
 #include "janecekvit/utility/finally.h"
@@ -26,3 +25,7 @@
 #include "janecekvit/utility/lazy.h"
 #include "janecekvit/utility/property.h"
 #include "janecekvit/utility/tuple.h"
+
+#if defined(JANECEKVIT_HAS_STD_FORMAT)
+#include "janecekvit/tracing/trace.h"
+#endif
