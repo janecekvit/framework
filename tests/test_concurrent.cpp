@@ -227,6 +227,50 @@ TEST_F(test_concurrent, concurrent_subscript_reads_element)
 	ASSERT_EQ(owner.concurrent()[1], 2);
 }
 
+TEST_F(test_concurrent, concurrent_subscript_reads_element_of_proxy_container)
+{
+	const concurrent::vector<bool> owner(std::vector<bool>{ false, true });
+
+	ASSERT_TRUE(owner.concurrent()[1]);
+}
+
+TEST_F(test_concurrent, exclusive_subscript_changes_element_of_proxy_container)
+{
+	concurrent::vector<bool> owner(std::vector<bool>{ false, false });
+
+	{
+		auto scope = owner.exclusive();
+		scope[1] = true;
+	}
+
+	ASSERT_EQ(owner.concurrent().get(), (std::vector<bool>{ false, true }));
+}
+
+TEST_F(test_concurrent, subscript_of_constant_exclusive_holder_reads_element_of_proxy_container)
+{
+	concurrent::vector<bool> owner(std::vector<bool>{ false, true });
+	const auto scope = owner.exclusive();
+
+	ASSERT_TRUE(scope[1]);
+}
+
+TEST_F(test_concurrent, subscript_of_constant_exclusive_holder_reaches_map_value)
+{
+	concurrent::map<int, std::string> owner;
+	owner.exclusive()->emplace(1, "one");
+	const auto scope = owner.exclusive();
+
+	ASSERT_EQ(scope[1], "one");
+}
+
+TEST_F(test_concurrent, subscript_of_exclusive_holder_follows_its_constness)
+{
+	using writer_type = decltype(std::declval<numbers_owner&>().exclusive());
+
+	static_assert(std::is_same_v<decltype(std::declval<writer_type&>()[0]), int&>);
+	static_assert(std::is_same_v<decltype(std::declval<const writer_type&>()[0]), const int&>);
+}
+
 TEST_F(test_concurrent, concurrent_iteration_visits_elements)
 {
 	numbers_owner owner(std::vector<int>{ 1, 2, 3 });
