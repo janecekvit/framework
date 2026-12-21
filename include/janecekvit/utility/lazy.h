@@ -25,18 +25,12 @@ public:
 	{
 	}
 
-	/// <summary>
-	/// Calls the callable with the stored arguments.
-	/// </summary>
 	[[nodiscard]] constexpr decltype(auto) operator()()
 		requires std::is_invocable_v<_F&, std::add_lvalue_reference_t<_Args>...>
 	{
 		return std::apply(_evaluator, _arguments);
 	}
 
-	/// <summary>
-	/// Calls the callable with the stored arguments.
-	/// </summary>
 	[[nodiscard]] constexpr decltype(auto) operator()() const
 		requires std::is_invocable_v<const _F&, std::add_lvalue_reference_t<const _Args>...>
 	{
@@ -48,9 +42,6 @@ private:
 	std::tuple<_Args...> _arguments;
 };
 
-/// <summary>
-/// Deduces the stored types like make_lazy: rvalue arguments by value, lvalue arguments by reference.
-/// </summary>
 template <class _F, class... _Args>
 lazy_action(_F&&, _Args&&...) -> lazy_action<std::decay_t<_F>, _Args...>;
 

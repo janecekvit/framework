@@ -170,9 +170,6 @@ public:
 	{
 	}
 
-	/// <summary>
-	/// Applies the extension to the subject.
-	/// </summary>
 	template <class _Subject>
 		requires std::invocable<const _Callable&, _Subject>
 	constexpr decltype(auto) operator()(_Subject&& subject) const noexcept(std::is_nothrow_invocable_v<const _Callable&, _Subject>)
@@ -180,10 +177,6 @@ public:
 		return std::invoke(_callable, std::forward<_Subject>(subject));
 	}
 
-	/// <summary>
-	/// Applies the extension to the subject. A hidden friend, so it works on any subject type, std and third-party
-	/// types included, without a using directive; a subject the callable does not accept removes it from overload resolution.
-	/// </summary>
 	template <class _Subject>
 		requires(!is_extension_method_v<std::remove_cvref_t<_Subject>>) && std::invocable<const _Callable&, _Subject>
 	friend constexpr decltype(auto) operator|(_Subject&& subject, const extension_method& extension) noexcept(std::is_nothrow_invocable_v<const _Callable&, _Subject>)
@@ -191,9 +184,6 @@ public:
 		return std::invoke(extension._callable, std::forward<_Subject>(subject));
 	}
 
-	/// <summary>
-	/// Composes two extensions: subject | (first | second) is (subject | first) | second.
-	/// </summary>
 	template <class _Other>
 	[[nodiscard]] friend constexpr auto operator|(extension_method first, extension_method<_Other> second)
 	{
@@ -202,9 +192,6 @@ public:
 		};
 	}
 
-	/// <summary>
-	/// Negates a predicate extension.
-	/// </summary>
 	[[nodiscard]] friend constexpr auto operator!(extension_method predicate)
 	{
 		return extension_method<details::negated_predicate<extension_method>>{ details::negated_predicate<extension_method>{ std::move(predicate) } };

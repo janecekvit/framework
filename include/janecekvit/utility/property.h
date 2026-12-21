@@ -356,9 +356,6 @@ private: // private setter
 	}
 
 public: // public setter
-	/// <summary>
-	/// Writes the value read from other through the setter of this property; the accessors of both stay as they are.
-	/// </summary>
 	accessor_property& operator=(const accessor_property& other)
 		requires public_access_v<_SetterAccess>
 	{
@@ -453,9 +450,6 @@ private: // private getter
 	}
 
 public: // public getter
-	/// <summary>
-	/// Reaches a member of the value the getter returns; a raw pointer is followed to its pointee.
-	/// </summary>
 	[[nodiscard]] auto operator->() const
 		requires public_access_v<_GetterAccess>
 	{

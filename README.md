@@ -104,8 +104,8 @@ out/build/cpp23-debug/bin/framework_examples async
 throw exception::exception("Cannot open {}, error {}", path, code);
 ```
 
-- **Format**: The text is a `std::format` string only when arguments follow it; without arguments it is kept as written, braces included. A format that fails does not throw: `what()` reports the failure and keeps the format.
-- **Place of the throw**: The source location and the thread come with the text, in `exception::located_format`, to which a text converts at the place of the call. A derived exception keeps the place of its caller when it inherits the constructors (`using exception::exception;`) or takes a `located_format` and passes it on; one that takes the text as `const char*` reports its own constructor. `exception(location, thread, format, arguments...)` sets both by hand.
+- **Format**: The text is a `std::format` string only when arguments follow it; without arguments it is kept as written, braces included. A string literal is checked against its arguments at compile time, as `std::format` checks it. Other text (a `std::string`, a `const char*`) is checked when the exception is built, and a format that fails then does not throw: `what()` reports the failure and keeps the format.
+- **Place of the throw**: The source location comes with the text, in `exception::located_format`, to which a text converts at the place of the call; the thread is the one that builds the exception. A derived exception keeps the place of its caller when it inherits the constructors (`using exception::exception;`) or takes a `located_format` and passes it on: `located_format<char, std::type_identity_t<_Args>...>` keeps the check of a literal, `located_format<char>` leaves every format to the check at run time. One that takes the text as `const char*` reports its own constructor. `exception(location, thread, format, arguments...)` sets both by hand and checks its format at run time.
 - **Tuples**: A `std::tuple` after the format is one argument. It is formatted as a tuple where the standard library can do it (C++23) and does not compile elsewhere; to fill several placeholders, pass the elements.
 - **Wide text**: `wide_exception` (`wide_exception.h`, included by `exception.h`) takes a wide format. It derives from `exception`, so one `catch` handles both: `what()` gives the text as UTF-8, whatever the locale, and `wide_error()` gives the same place and thread followed by the text as it was thrown.
 
@@ -439,6 +439,9 @@ Version 2.3 changes these behaviors:
 | --- | --- |
 | `tracing/trace.h` without `std::format` is empty and warns | it stops with an `#error` and `framework.h` leaves it out: test `JANECEKVIT_HAS_STD_FORMAT` before a direct include |
 | assigning a `storage::resource_wrapper` to another keeps the exception callback of the target | takes the callback of the source, as a move does |
+| an exception built from a string literal whose arguments do not fit it reports the failure in `what()` | it does not compile |
+| a format in a `char` array that is no constant where the exception is built, with arguments: a local buffer, a literal that a constructor took as a deduced `_Fmt&&` | it does not compile: take `exception::located_format<char, std::type_identity_t<_Args>...>` in that constructor, or pass `std::string_view(format)` for the check at run time |
+| `exception::located_format` has a member `thread_id` and takes the thread as its third argument | it carries the text and the location; the thread is the one that builds the exception |
 
 ## Migrating from 2.0
 

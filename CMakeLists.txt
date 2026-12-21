@@ -322,6 +322,18 @@ if(PROJECT_IS_TOP_LEVEL)
             TIMEOUT 300
             RESOURCE_LOCK build_tree)
 
+        add_library(literal_format_is_checked OBJECT EXCLUDE_FROM_ALL tests/test_exception.cpp)
+        target_link_libraries(literal_format_is_checked PRIVATE framework gtest)
+        target_compile_definitions(literal_format_is_checked PRIVATE JANECEKVIT_TEST_LITERAL_FORMAT_IS_CHECKED)
+
+        add_test(NAME test_exception.literal_format_that_misses_argument_is_rejected
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target literal_format_is_checked --config $<CONFIG>)
+        set_tests_properties(test_exception.literal_format_that_misses_argument_is_rejected PROPERTIES
+            PASS_REGULAR_EXPRESSION "located_format[^\n]*is not a constant expression"
+            SKIP_REGULAR_EXPRESSION "an exception checks no format without std::format"
+            TIMEOUT 300
+            RESOURCE_LOCK build_tree)
+
         add_library(include_without_std_format OBJECT EXCLUDE_FROM_ALL tests/test_trace.cpp)
         target_link_libraries(include_without_std_format PRIVATE framework gtest)
         target_compile_definitions(include_without_std_format PRIVATE JANECEKVIT_TEST_INCLUDE_WITHOUT_STD_FORMAT)

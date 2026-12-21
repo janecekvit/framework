@@ -116,7 +116,6 @@ private:
 		}
 		catch (...)
 		{
-			// A throwing callback must not break the lock that is being acquired.
 		}
 		running = false;
 	}
@@ -762,9 +761,6 @@ public:
 		return concurrent_lock_holder<_Type, _Policy>(const_cast<lock_owner_base<_Type, _Policy>&>(*this));
 	}
 
-	/// <summary>
-	/// The reference lives as long as this owner; copy the shared_ptr to keep the mutex beyond it.
-	/// </summary>
 	[[nodiscard]] const std::shared_ptr<_Type>& get_mutex() const noexcept
 	{
 		return _mutex;

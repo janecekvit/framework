@@ -314,7 +314,6 @@ private:
 		std::atomic<std::uint64_t> signal_version{ 0 };
 		std::atomic<std::uint64_t> auto_reset_version{ 0 };
 		std::atomic<std::uint64_t> manual_reset_version{ 0 };
-		// Guarded by state_mutex.
 		std::uint64_t waiters = 0;
 	};
 
