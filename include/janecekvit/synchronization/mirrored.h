@@ -122,7 +122,7 @@ class read_indicator
 {
 public:
 	read_indicator()
-		: _stripe_count(std::bit_ceil(std::max(std::thread::hardware_concurrency(), 1u)))
+		: _stripe_count(std::bit_ceil((std::max)(std::thread::hardware_concurrency(), 1u)))
 		, _stripes(std::make_unique<read_indicator_stripe[]>(2 * _stripe_count))
 	{
 	}

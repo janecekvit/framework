@@ -387,8 +387,8 @@ inline constexpr bool is_counting_semaphore_v = is_counting_semaphore<_Semaphore
 /// <summary>
 /// Any std::counting_semaphore with the default _LeastMaxValue, otherwise the one with exactly that largest value.
 /// </summary>
-template <class _Semaphore, std::ptrdiff_t _LeastMaxValue = std::numeric_limits<std::ptrdiff_t>::max()>
-concept semaphore_type = is_counting_semaphore_v<_Semaphore> && (_LeastMaxValue == std::numeric_limits<std::ptrdiff_t>::max() || std::is_same_v<std::counting_semaphore<_LeastMaxValue>, _Semaphore>);
+template <class _Semaphore, std::ptrdiff_t _LeastMaxValue = (std::numeric_limits<std::ptrdiff_t>::max)()>
+concept semaphore_type = is_counting_semaphore_v<_Semaphore> && (_LeastMaxValue == (std::numeric_limits<std::ptrdiff_t>::max)() || std::is_same_v<std::counting_semaphore<_LeastMaxValue>, _Semaphore>);
 
 template <class _Semaphore>
 concept binary_semaphore_type = std::is_same_v<std::binary_semaphore, _Semaphore>;

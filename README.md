@@ -31,6 +31,8 @@ Two parts depend on the standard library, and a macro from `janecekvit/compatibi
 - `JANECEKVIT_HAS_STD_FORMAT`: `std::format`, missing when the deployment target is macOS before 13.3. Without it `framework.h` leaves tracing out, a direct include of `tracing/trace.h` stops with an error, and an exception takes only text that is already formatted.
 - `JANECEKVIT_HAS_JTHREAD`: `std::jthread` and `std::stop_token`. Without it there is no `sync_thread_pool` and no function that takes a pool or a `std::stop_token`.
 
+On Windows the headers compile after `<windows.h>` and `<tchar.h>`, with or without `NOMINMAX`.
+
 ## Installation
 
 Link the CMake target `framework::framework`; it carries the include path, the C++20 requirement and the thread library. Include one component, for example `#include "janecekvit/synchronization/concurrent.h"`, or everything with `#include "janecekvit/framework.h"`.
