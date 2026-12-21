@@ -75,6 +75,70 @@ struct counted
 	~counted() = default;
 };
 
+struct counted_callback
+{
+	int* copies = nullptr;
+
+	counted_callback() = default;
+
+	explicit counted_callback(int& copy_counter)
+		: copies(&copy_counter)
+	{
+	}
+
+	counted_callback(const counted_callback& other)
+		: copies(other.copies)
+	{
+		++*copies;
+	}
+
+	counted_callback(counted_callback&&) noexcept = default;
+	counted_callback& operator=(const counted_callback&) = default;
+	counted_callback& operator=(counted_callback&&) noexcept = default;
+	~counted_callback() = default;
+
+	void operator()(const std::exception&) const
+	{
+	}
+};
+
+struct callback_with_throwing_move
+{
+	callback_with_throwing_move() = default;
+	callback_with_throwing_move(const callback_with_throwing_move&) = default;
+
+	callback_with_throwing_move(callback_with_throwing_move&&) noexcept(false)
+	{
+	}
+
+	callback_with_throwing_move& operator=(const callback_with_throwing_move&) = default;
+	callback_with_throwing_move& operator=(callback_with_throwing_move&&) = default;
+	~callback_with_throwing_move() = default;
+
+	void operator()(const std::exception&) const
+	{
+	}
+};
+
+struct deleter_with_throwing_move_assignment
+{
+	deleter_with_throwing_move_assignment() = default;
+	deleter_with_throwing_move_assignment(const deleter_with_throwing_move_assignment&) = default;
+	deleter_with_throwing_move_assignment(deleter_with_throwing_move_assignment&&) noexcept = default;
+	deleter_with_throwing_move_assignment& operator=(const deleter_with_throwing_move_assignment&) = default;
+
+	deleter_with_throwing_move_assignment& operator=(deleter_with_throwing_move_assignment&&) noexcept(false)
+	{
+		return *this;
+	}
+
+	~deleter_with_throwing_move_assignment() = default;
+
+	void operator()(int*&) const
+	{
+	}
+};
+
 template <class _Resource>
 void leave(_Resource&)
 {
@@ -471,6 +535,27 @@ TEST_F(test_resource_wrapper, moved_wrapper_takes_resource_without_releasing_it)
 	}
 
 	ASSERT_EQ(calls, 1);
+}
+
+TEST_F(test_resource_wrapper, move_of_wrapper_moves_its_exception_callback)
+{
+	int number = 5;
+	int copies = 0;
+	storage::resource_wrapper<int*, pointer_deleter, counted_callback> source(&number, leave<int*>, counted_callback(copies));
+	const int copies_before_move = copies;
+
+	const auto target = std::move(source);
+
+	ASSERT_EQ(copies, copies_before_move);
+}
+
+TEST_F(test_resource_wrapper, move_of_wrapper_may_throw_only_when_move_of_deleter_or_callback_may)
+{
+	static_assert(std::is_nothrow_move_constructible_v<pointer_wrapper>);
+	static_assert(std::is_nothrow_move_constructible_v<reporting_wrapper>);
+	static_assert(!std::is_nothrow_move_constructible_v<storage::resource_wrapper<int*, pointer_deleter, callback_with_throwing_move>>);
+	static_assert(std::is_nothrow_move_assignable_v<pointer_wrapper>);
+	static_assert(!std::is_nothrow_move_assignable_v<storage::resource_wrapper<int*, deleter_with_throwing_move_assignment>>);
 }
 
 TEST_F(test_resource_wrapper, move_assignment_releases_previous_resource_and_takes_new_one)

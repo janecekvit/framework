@@ -249,7 +249,7 @@ if (const auto* limit = context.find<timeout>())
 - **The key is the exact type**, so give every meaning its own: `struct timeout { int seconds; };`, not an `int`. A bare lambda is found only by its own type, and an alias of `std::function` is shared by everything with that signature. Name an event with `struct order_created : std::function<void(order&)> { using function::function; };`; `emplace<order_created>(...)` constructs one value from all its arguments. Without a constructor that takes them all, only the first argument becomes the named type and the others are stored on their own.
 - **Missing types**: An operation over all values finds nothing when no `T` is stored, for a mistaken type as well; `contains<T>()` tells. `first<T>()`, `get<T>(position)`, `call_first<T>()` and `call<T>(position)` need a value and throw `bad_access`.
 - **Removal**: `erase_if<T>(predicate)` removes single values and returns their number, `clear<T>()` removes all of a type. A contribution can carry a version or a module id to select by.
-- **Changes** invalidate references, pointers and spans of the type that changes. A callback must not add to the container or remove from it.
+- **Changes** invalidate references, pointers and spans of the type that changes. A `set` or an `erase_if` that throws leaves the values as they were. A callback must not add to the container or remove from it.
 - **Threads**: The container is not synchronized; share it as `synchronization::concurrent::resource_owner<storage::type_map>`. Callbacks called through a holder run under its lock and must not ask the owner for another one.
 - **Values** have to be copyable. Those of one type lie next to each other in a `std::vector`. A `bool` does not compile, because a `std::vector<bool>` has no references to give: wrap it, as in `struct dark_mode { bool enabled; };`.
 - **Construction**: A `std::tuple` or a `std::initializer_list` is stored as its elements; `emplace<std::tuple<int, int>>(1, 2)` keeps a tuple whole. Several values convert implicitly (`type_map values = { 1, 2.5 };`), a single one does not: write `type_map(5)`.
@@ -265,7 +265,7 @@ Example: [`examples/parameter_pack.cpp`](examples/parameter_pack.cpp)
 
 #### Resource Wrapper
 
-`janecekvit/storage/resource_wrapper.h` releases a resource with a custom deleter when the last copy of the wrapper goes out of scope. An optional callback gets the exception of a deleter that throws. As with `std::unique_ptr`, the deleter never runs for a resource equal to `nullptr`, such as the result of a failed `fopen`. `reset()` releases the resource at once and leaves a value-initialized one.
+`janecekvit/storage/resource_wrapper.h` releases a resource with a custom deleter when the last copy of the wrapper goes out of scope. An optional callback gets the exception of a deleter that throws. As with `std::unique_ptr`, the deleter never runs for a resource equal to `nullptr`, such as the result of a failed `fopen`. `reset()` releases the resource at once and leaves a value-initialized one. A move takes the deleter and the callback along with the resource.
 
 Example: [`examples/resource_wrapper.cpp`](examples/resource_wrapper.cpp)
 

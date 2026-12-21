@@ -307,6 +307,30 @@ TEST_F(test_lock_owner, move_assignment_releases_lock_of_assigned_concurrent_hol
 	ASSERT_FALSE(is_free(*second.get_mutex()));
 }
 
+TEST_F(test_lock_owner, exclusive_holder_assigned_to_itself_is_forgotten_when_unlocked)
+{
+	debug_owner owner;
+	auto lock = owner.exclusive();
+	auto& same_lock = lock;
+
+	lock = std::move(same_lock);
+	lock.unlock();
+
+	ASSERT_FALSE(owner.get_exclusive_lock_details().has_value());
+}
+
+TEST_F(test_lock_owner, concurrent_holder_assigned_to_itself_is_forgotten_when_unlocked)
+{
+	debug_owner owner;
+	auto lock = owner.concurrent();
+	auto& same_lock = lock;
+
+	lock = std::move(same_lock);
+	lock.unlock();
+
+	ASSERT_TRUE(owner.get_concurrent_lock_details().empty());
+}
+
 TEST_F(test_lock_owner, lock_of_owned_exclusive_holder_reports_resource_deadlock)
 {
 	debug_owner owner;

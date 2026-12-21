@@ -482,9 +482,10 @@ public:
 
 	constexpr exclusive_lock_holder& operator=(exclusive_lock_holder&& other) noexcept
 	{
-		if (this != &other)
-			this->_drop_tracking();
+		if (this == std::addressof(other))
+			return *this;
 
+		this->_drop_tracking();
 		_owner = other._owner;
 		_lock = std::move(other._lock);
 		_tracking_enabled = other._tracking_enabled;
@@ -545,9 +546,10 @@ public:
 
 	constexpr concurrent_lock_holder& operator=(concurrent_lock_holder&& other) noexcept
 	{
-		if (this != &other)
-			this->_drop_tracking();
+		if (this == std::addressof(other))
+			return *this;
 
+		this->_drop_tracking();
 		_owner = other._owner;
 		_lock = std::move(other._lock);
 		_tracking_enabled = other._tracking_enabled;
