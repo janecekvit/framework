@@ -5,6 +5,7 @@
 #include "janecekvit/utility/conversions.h"
 
 #include <exception>
+#include <memory>
 #include <source_location>
 #include <string>
 #include <string_view>
@@ -50,12 +51,28 @@ public:
 	}
 #endif
 
+	wide_exception(const wide_exception&) = default;
+
+	wide_exception(wide_exception&& other) noexcept
+		: wide_exception(std::as_const(other))
+	{
+	}
+
+	wide_exception& operator=(const wide_exception&) = default;
+
+	wide_exception& operator=(wide_exception&& other) noexcept
+	{
+		return *this = std::as_const(other);
+	}
+
+	~wide_exception() override = default;
+
 	/// <summary>
 	/// The text of what() in wide characters: the same location and thread, then the text as it was thrown.
 	/// </summary>
 	[[nodiscard]] const std::wstring& wide_error() const noexcept
 	{
-		return _wide_error;
+		return *_wide_error;
 	}
 
 private:
@@ -83,12 +100,11 @@ private:
 
 	void _inner_processing(const std::wstring& message)
 	{
-		_wide_error = utility::conversions::to_wstring(_error);
-		_wide_error += message;
-		_error += utility::conversions::to_string(message);
+		_wide_error = std::make_shared<const std::wstring>(utility::conversions::to_wstring(*_error) + message);
+		_error = std::make_shared<const std::string>(*_error + utility::conversions::to_string(message));
 	}
 
-	std::wstring _wide_error;
+	std::shared_ptr<const std::wstring> _wide_error;
 };
 
 } // namespace janecekvit::exception

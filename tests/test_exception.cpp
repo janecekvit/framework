@@ -346,6 +346,47 @@ TEST_F(test_exception, wide_text_is_utf8_in_what)
 	ASSERT_STREQ(thrown.what(), expected.c_str());
 }
 
+TEST_F(test_exception, copy_and_move_of_exception_cannot_throw)
+{
+	static_assert(std::is_nothrow_copy_constructible_v<exception::exception>);
+	static_assert(std::is_nothrow_move_constructible_v<exception::exception>);
+	static_assert(std::is_nothrow_copy_assignable_v<exception::exception>);
+	static_assert(std::is_nothrow_move_assignable_v<exception::exception>);
+	static_assert(std::is_nothrow_copy_constructible_v<exception::wide_exception>);
+	static_assert(std::is_nothrow_move_constructible_v<exception::wide_exception>);
+	static_assert(std::is_nothrow_copy_assignable_v<exception::wide_exception>);
+	static_assert(std::is_nothrow_move_assignable_v<exception::wide_exception>);
+}
+
+TEST_F(test_exception, moved_exception_keeps_its_text)
+{
+	exception::wide_exception source(L"failed");
+	const std::string expected = source.error();
+	const std::wstring expected_wide = source.wide_error();
+
+	const auto target = std::move(source);
+
+	ASSERT_EQ(target.error(), expected);
+	ASSERT_EQ(target.wide_error(), expected_wide);
+	ASSERT_EQ(source.error(), expected);
+	ASSERT_EQ(source.wide_error(), expected_wide);
+}
+
+TEST_F(test_exception, move_assigned_exception_keeps_its_text)
+{
+	exception::wide_exception source(L"failed");
+	exception::wide_exception target(L"other");
+	const std::string expected = source.error();
+	const std::wstring expected_wide = source.wide_error();
+
+	target = std::move(source);
+
+	ASSERT_EQ(target.error(), expected);
+	ASSERT_EQ(target.wide_error(), expected_wide);
+	ASSERT_EQ(source.error(), expected);
+	ASSERT_EQ(source.wide_error(), expected_wide);
+}
+
 TEST_F(test_exception, exception_takes_narrow_format_only)
 {
 	const bool takes_narrow_format = std::is_constructible_v<exception::exception, const char*>;
