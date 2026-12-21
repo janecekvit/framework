@@ -372,6 +372,39 @@ if(PROJECT_IS_TOP_LEVEL)
             TIMEOUT 300
             RESOURCE_LOCK build_tree)
 
+        add_library(task_of_reference_is_rejected OBJECT EXCLUDE_FROM_ALL tests/test_async.cpp)
+        target_link_libraries(task_of_reference_is_rejected PRIVATE framework gtest)
+        target_compile_definitions(task_of_reference_is_rejected PRIVATE JANECEKVIT_TEST_TASK_OF_REFERENCE_IS_REJECTED)
+
+        add_test(NAME test_async.task_of_reference_is_rejected
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target task_of_reference_is_rejected --config $<CONFIG>)
+        set_tests_properties(test_async.task_of_reference_is_rejected PROPERTIES
+            PASS_REGULAR_EXPRESSION "task gives no reference"
+            TIMEOUT 300
+            RESOURCE_LOCK build_tree)
+
+        add_library(completion_source_of_reference_is_rejected OBJECT EXCLUDE_FROM_ALL tests/test_async.cpp)
+        target_link_libraries(completion_source_of_reference_is_rejected PRIVATE framework gtest)
+        target_compile_definitions(completion_source_of_reference_is_rejected PRIVATE JANECEKVIT_TEST_COMPLETION_SOURCE_OF_REFERENCE_IS_REJECTED)
+
+        add_test(NAME test_async.completion_source_of_reference_is_rejected
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target completion_source_of_reference_is_rejected --config $<CONFIG>)
+        set_tests_properties(test_async.completion_source_of_reference_is_rejected PROPERTIES
+            PASS_REGULAR_EXPRESSION "completion_source takes no reference"
+            TIMEOUT 300
+            RESOURCE_LOCK build_tree)
+
+        add_library(assignment_needs_move_that_cannot_throw OBJECT EXCLUDE_FROM_ALL tests/test_resource_wrapper.cpp)
+        target_link_libraries(assignment_needs_move_that_cannot_throw PRIVATE framework gtest)
+        target_compile_definitions(assignment_needs_move_that_cannot_throw PRIVATE JANECEKVIT_TEST_ASSIGNMENT_NEEDS_MOVE_THAT_CANNOT_THROW)
+
+        add_test(NAME test_resource_wrapper.assignment_of_callback_moved_only_by_throwing_constructor_is_rejected
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target assignment_needs_move_that_cannot_throw --config $<CONFIG>)
+        set_tests_properties(test_resource_wrapper.assignment_of_callback_moved_only_by_throwing_constructor_is_rejected PROPERTIES
+            PASS_REGULAR_EXPRESSION "resource_wrapper assigns a deleter or a callback without an assignment only when its move cannot throw"
+            TIMEOUT 300
+            RESOURCE_LOCK build_tree)
+
         if(MSVC)
             add_library(lock_tracking_default OBJECT EXCLUDE_FROM_ALL tests/test_lock_owner.cpp)
             target_link_libraries(lock_tracking_default PRIVATE framework gtest)

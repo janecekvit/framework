@@ -57,6 +57,9 @@ const text_case malformed_utf8_cases[] = {
 	{ L"p\ufffd\ufffdli\ufffd",	"p\xF8\xEDli\x9A"  },
 };
 
+template <class _Container>
+concept joined_to_string = requires(const _Container& container) { utility::conversions::to_string<std::string>(container); };
+
 class test_conversions : public ::testing::Test
 {
 };
@@ -116,6 +119,13 @@ TEST_F(test_conversions, container_to_string)
 	ASSERT_EQ("a, b, c", utility::conversions::to_string<std::string>(std::vector<std::string>{ "a", "b", "c" }));
 	ASSERT_EQ("a", utility::conversions::to_string<std::string>(std::list<std::string>{ "a" }));
 	ASSERT_EQ("", utility::conversions::to_string<std::string>(std::vector<std::string>{}));
+}
+
+TEST_F(test_conversions, container_to_string_takes_only_items_that_build_string)
+{
+	static_assert(joined_to_string<std::vector<std::string>>);
+	static_assert(joined_to_string<std::vector<const char*>>);
+	static_assert(!joined_to_string<std::vector<int>>);
 }
 
 TEST_F(test_conversions, unconvertible_wide_string_returns_empty)

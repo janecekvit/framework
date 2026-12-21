@@ -171,12 +171,14 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release `
           -DCMAKE_PREFIX_PATH="$installPrefix"
         cmake --build build-package-installed --config Release
+        ctest --test-dir build-package-installed --build-config Release --output-on-failure --no-tests=error
 
         cmake -S tests/package -B build-package-subproject `
           -G "${{ matrix.cmake_generator }}" `
           -DCMAKE_BUILD_TYPE=Release `
           -DFRAMEWORK_SOURCE_DIR="${{ github.workspace }}"
         cmake --build build-package-subproject --config Release
+        ctest --test-dir build-package-subproject --build-config Release --output-on-failure --no-tests=error
 
     - name: Upload test results
       if: always()

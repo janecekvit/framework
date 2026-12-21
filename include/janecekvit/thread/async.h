@@ -163,6 +163,8 @@ private:
 template <typename _T>
 class [[nodiscard]] task
 {
+	static_assert(!std::is_reference_v<_T>, "task gives no reference: return a pointer or std::reference_wrapper");
+
 	class awaiter : public std::suspend_always
 	{
 	public:
@@ -600,6 +602,8 @@ private:
 template <typename _T>
 class completion_source
 {
+	static_assert(!std::is_reference_v<_T>, "completion_source takes no reference: pass a pointer or std::reference_wrapper");
+
 	struct shared_result
 	{
 		~shared_result()
@@ -619,10 +623,11 @@ public:
 	/// </summary>
 	[[nodiscard]] spawned_task<_T> get_task() const
 	{
-		if (_shared->task_given.exchange(true))
+		auto& shared = _get_shared();
+		if (shared.task_given.exchange(true))
 			throw std::future_error(std::future_errc::future_already_retrieved);
 
-		return spawned_task<_T>{ _shared->state };
+		return spawned_task<_T>{ shared.state };
 	}
 
 	/// <summary>
@@ -631,19 +636,21 @@ public:
 	/// </summary>
 	/// <returns>False when the task already has a result, which stays.</returns>
 	template <typename... _Value>
-		requires std::constructible_from<details::when_all_value<_T>, _Value...>
+		requires std::constructible_from<details::when_all_value<_T>, _Value...> && std::move_constructible<details::when_all_value<_T>>
 	bool set_value(_Value&&... value)
 	{
-		if (_shared->finished.exchange(true))
+		auto& shared = _get_shared();
+		details::when_all_value<_T> built(std::forward<_Value>(value)...);
+		if (shared.finished.exchange(true))
 			return false;
 
 		try
 		{
-			details::spawn_promise<_T>{ _shared->state }.set_value(std::forward<_Value>(value)...);
+			details::spawn_promise<_T>{ shared.state }.set_value(std::move(built));
 		}
 		catch (...)
 		{
-			_shared->finished = false;
+			shared.finished = false;
 			throw;
 		}
 
@@ -656,14 +663,23 @@ public:
 	/// <returns>False when the task already has a result, which stays.</returns>
 	bool set_exception(std::exception_ptr error)
 	{
-		if (_shared->finished.exchange(true))
+		auto& shared = _get_shared();
+		if (shared.finished.exchange(true))
 			return false;
 
-		details::spawn_promise<_T>{ _shared->state }.set_exception(std::move(error));
+		details::spawn_promise<_T>{ shared.state }.set_exception(std::move(error));
 		return true;
 	}
 
 private:
+	[[nodiscard]] shared_result& _get_shared() const
+	{
+		if (!_shared)
+			throw std::future_error(std::future_errc::no_state);
+
+		return *_shared;
+	}
+
 	std::shared_ptr<shared_result> _shared = std::make_shared<shared_result>();
 };
 

@@ -37,7 +37,7 @@ template <class _Container, class _Key>
 template <class _Container, class _Key, class _Position>
 [[nodiscard]] constexpr decltype(auto) found_value(const _Position& position)
 {
-	if constexpr (constraints::is_foundable_v<_Container, _Key> && constraints::is_pair_v<std::iter_value_t<_Position>>)
+	if constexpr (constraints::is_foundable_v<_Container, _Key> && constraints::is_pair_v<std::iter_value_t<_Position>> && requires { typename std::remove_cvref_t<_Container>::mapped_type; })
 		return (position->second);
 	else
 		return *position;
@@ -50,7 +50,7 @@ template <class _Container, class _Key, class _Position>
 /// </summary>
 /// <returns>The result of callback, or a value-initialized result when key is not found.</returns>
 template <class _Container, class _Key, class _Func>
-constexpr decltype(auto) execute_on_container(
+constexpr auto execute_on_container(
 	_Container& container,
 	const _Key& key,
 	_Func&& callback)
@@ -60,7 +60,7 @@ constexpr decltype(auto) execute_on_container(
 		return callback(details::found_value<_Container, _Key>(position));
 
 	if constexpr (!std::is_void_v<decltype(callback(details::found_value<_Container, _Key>(position)))>)
-		return decltype(callback(details::found_value<_Container, _Key>(position))){};
+		return std::remove_cvref_t<decltype(callback(details::found_value<_Container, _Key>(position)))>{};
 }
 
 /// <summary>

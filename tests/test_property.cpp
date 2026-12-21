@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <gtest/gtest.h>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -483,6 +484,24 @@ TEST_F(test_property, accessor_property_converts_to_bool_of_value_from_getter)
 	ASSERT_TRUE(static_cast<bool>(value));
 }
 
+TEST_F(test_property, accessor_property_converts_to_bool_of_value_that_converts_only_explicitly)
+{
+	std::optional<int> stored;
+	const utility::accessor_property<std::optional<int>> value([&stored]()
+		{
+			return stored;
+		},
+		[](const std::optional<int>&)
+		{
+		});
+
+	const bool before = static_cast<bool>(value);
+	stored = 3;
+
+	ASSERT_FALSE(before);
+	ASSERT_TRUE(static_cast<bool>(value));
+}
+
 TEST_F(test_property, arrow_of_accessor_property_reaches_member_of_value_from_getter)
 {
 	const std::string stored = "text";
@@ -527,6 +546,22 @@ TEST_F(test_property, property_converts_to_bool_of_its_value)
 
 	ASSERT_TRUE(static_cast<bool>(non_zero));
 	ASSERT_FALSE(static_cast<bool>(zero));
+}
+
+TEST_F(test_property, property_converts_to_bool_of_value_that_converts_only_explicitly)
+{
+	const utility::property<std::shared_ptr<int>> filled(std::make_shared<int>(5));
+	const utility::property<std::shared_ptr<int>> empty;
+
+	ASSERT_TRUE(static_cast<bool>(filled));
+	ASSERT_FALSE(static_cast<bool>(empty));
+}
+
+TEST_F(test_property, property_is_built_only_from_what_builds_its_value)
+{
+	static_assert(std::is_constructible_v<utility::property<int>, int>);
+	static_assert(std::is_constructible_v<utility::property<std::string>, const char*>);
+	static_assert(!std::is_constructible_v<utility::property<int>, std::string>);
 }
 
 TEST_F(test_property, mutable_reference_writes_into_stored_value)

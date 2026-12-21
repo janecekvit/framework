@@ -14,6 +14,7 @@
 #include <type_traits>
 #include <typeindex>
 #include <typeinfo>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -31,6 +32,22 @@ using describe = std::function<std::string(int)>;
 
 template <class _Container, class _Value>
 concept emplaceable = requires(_Container container, _Value value) { container.emplace(std::forward<_Value>(value)); };
+
+template <class _Callable>
+concept called_first = requires(const container_type& container) { container.template call_first<_Callable>(); };
+
+template <class _Callable>
+concept called_at_position = requires(const container_type& container) { container.template call<_Callable>(0); };
+
+template <class _Callable>
+concept called_with_others = requires(const container_type& container) { container.template call_all<_Callable>(); };
+
+struct callable_only_while_mutable
+{
+	void operator()()
+	{
+	}
+};
 
 struct custom_value
 {
@@ -640,6 +657,39 @@ TEST_F(test_type_map, call_all_returns_results_in_order_of_insertion)
 	const auto container = make_callables();
 
 	ASSERT_EQ(container.call_all<describe>(7), (std::list<std::string>{ "first 7", "second 7" }));
+}
+
+TEST_F(test_type_map, call_all_returns_copies_of_what_callables_refer_to)
+{
+	using refer = std::function<const std::string&()>;
+	const std::string first = "first";
+	const std::string second = "second";
+	container_type container;
+	container.emplace(refer([&first]() -> const std::string&
+		{
+			return first;
+		}));
+	container.emplace(refer([&second]() -> const std::string&
+		{
+			return second;
+		}));
+
+	ASSERT_EQ(container.call_all<refer>(), (std::list<std::string>{ "first", "second" }));
+}
+
+TEST_F(test_type_map, call_takes_only_callable_that_is_called_while_constant)
+{
+	static_assert(called_first<std::function<void()>>);
+	static_assert(called_at_position<std::function<void()>>);
+	static_assert(called_with_others<std::function<void()>>);
+	static_assert(!called_first<callable_only_while_mutable>);
+	static_assert(!called_at_position<callable_only_while_mutable>);
+	static_assert(!called_with_others<callable_only_while_mutable>);
+}
+
+TEST_F(test_type_map, default_constructor_may_throw_when_constructor_of_its_map_may)
+{
+	static_assert(std::is_nothrow_default_constructible_v<container_type> == std::is_nothrow_default_constructible_v<std::unordered_map<std::type_index, int>>);
 }
 
 TEST_F(test_type_map, call_all_does_not_move_arguments)

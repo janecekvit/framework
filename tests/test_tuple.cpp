@@ -36,6 +36,16 @@ TEST_F(test_tuple, generate_takes_more_elements_than_char_counts)
 	ASSERT_EQ(std::get<127>(generated), std::size_t{ 127 });
 }
 
+TEST_F(test_tuple, generate_of_no_element_gives_empty_tuple)
+{
+	const auto generated = utility::tuple::generate<0>([](std::size_t index)
+		{
+			return index;
+		});
+
+	ASSERT_EQ(std::tuple_size_v<decltype(generated)>, std::size_t{ 0 });
+}
+
 TEST_F(test_tuple, print_writes_each_element_followed_by_delimiter)
 {
 	auto stream = utility::tuple::print(std::make_tuple(1, 2, 3, "1", "10"), std::string(", "));

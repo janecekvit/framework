@@ -17,6 +17,7 @@ Header-only C++ library of small building blocks: exceptions with formatted text
   - [Synchronization primitives](#synchronization-primitives): [Concurrent Data Structures](#concurrent-data-structures), [Mirrored Resource Owner](#mirrored-resource-owner), [Lock-owner Mechanisms](#lock-owner-mechanisms), [Signalization](#signalization), [Wait for Multiple Signals](#wait-for-multiple-signals)
   - [Multi-threaded Extensions](#multi-threaded-extensions): [Async](#async), [Sync Thread Pool](#sync-thread-pool)
   - [Tracing and Logging](#tracing-and-logging)
+- [Migrating from 2.3](#migrating-from-23)
 - [Migrating from 2.2](#migrating-from-22)
 - [Migrating from 2.0](#migrating-from-20)
 - [Migrating from 1.x](#migrating-from-1x)
@@ -166,7 +167,7 @@ std::unique_ptr<derived> typed = memory::recast<base, derived>(std::move(item));
 
 #### Helpers
 
-- **`janecekvit/utility/container.h`**: `utility::execute_on_container` finds a key and calls a callback with its value; for a missing key it returns a value-initialized result. `utility::try_execute_on_container` tells a missing key apart: it returns a `std::optional`, or `bool` for a callback that returns nothing.
+- **`janecekvit/utility/container.h`**: `utility::execute_on_container` finds a key and calls a callback with its value: the mapped value of a container that has a `mapped_type`, the whole element of any other. It returns the result by value, a copy of what a returned reference refers to, and a value-initialized one for a missing key. `utility::try_execute_on_container` tells a missing key apart: it returns a `std::optional`, or `bool` for a callback that returns nothing.
 - **`janecekvit/utility/tuple.h`**: `utility::tuple::generate`, `utility::tuple::print` and `operator <<` for `std::tuple`.
 - **`janecekvit/utility/hash.h`**: `utility::hash_combine` combines the hashes of several values.
 - **`janecekvit/utility/conversions.h`**: `utility::conversions::to_string` and `to_wstring` convert between wide text and UTF-8, whatever the locale, and join containers; text that is not valid becomes U+FFFD. `to_locale_string` and `to_locale_wstring` use the current C locale and return an empty string for text it cannot convert.
@@ -179,7 +180,7 @@ std::wstring wide = utility::conversions::to_wstring(utf8_text);
 
 #### Finally
 
-`janecekvit/utility/finally.h` calls a function when the scope ends. The optional second callback gets a `std::exception` that the first one throws.
+`janecekvit/utility/finally.h` calls a function when the scope ends. The optional second callback gets a `std::exception` that the first one throws; an exception that the second one throws is swallowed.
 
 ```cpp
 const auto cleanup = utility::make_finally(
@@ -268,7 +269,7 @@ Example: [`examples/parameter_pack.cpp`](examples/parameter_pack.cpp)
 
 #### Resource Wrapper
 
-`janecekvit/storage/resource_wrapper.h` releases a resource with a custom deleter when the last copy of the wrapper goes out of scope. An optional callback gets the exception of a deleter that throws. As with `std::unique_ptr`, the deleter never runs for a resource equal to `nullptr`, such as the result of a failed `fopen`. `reset()` releases the resource at once and leaves a value-initialized one. A move or an assignment of a wrapper takes the deleter and the callback along with the resource. The callback may be left out even when its type is a `std::function`, and an exception that it throws is swallowed.
+`janecekvit/storage/resource_wrapper.h` releases a resource with a custom deleter when the last copy of the wrapper goes out of scope. An optional callback gets the exception of a deleter that throws. As with `std::unique_ptr`, the deleter never runs for a resource equal to `nullptr`, such as the result of a failed `fopen`. `reset()` leaves a value-initialized resource in the wrapper and releases the old one at once, unless a copy of the wrapper still holds it. A move or an assignment of a wrapper takes the deleter and the callback along with the resource, also those without an assignment of their own, such as a lambda that captures; their move then has to be `noexcept`. A wrapper that cannot be created, because its allocation fails, releases the resource it was given. A constant wrapper iterates over constant elements. The callback may be left out even when its type is a `std::function`, and an exception that it throws is swallowed.
 
 Example: [`examples/resource_wrapper.cpp`](examples/resource_wrapper.cpp)
 
@@ -391,7 +392,8 @@ How it behaves:
 - **`run` takes the function and its arguments**, or a lambda. In `run(compute(1))` the calling thread would compute first and pass only the result. The arguments are copied before `run` returns; `std::ref(value)` passes a reference. A task that the function returns, as a lambda that is a coroutine does, runs as part of the call, and `run` gives its result.
 - **Exceptions** are rethrown at the `co_await`, including the `std::system_error` of a thread that `run` could not start.
 - **A discarded `spawned_task` or `std::future`** leaves the work running and loses its exception.
-- **`completion_source<T>`** gives its task with `get_task()` and finishes it with `set_value(...)` or `set_exception(error)`. The source and its copies give the task once; a second `get_task()` throws `std::future_error`. Copies finish the same task, so a `std::function` can hold one. The first result wins, whichever copy and thread it comes from; a later call returns `false` and changes nothing. When the last copy is destroyed without a result, the `co_await` throws `operation_canceled`. Move the source into the callback for that: a copy kept by the awaiting coroutine would never be destroyed.
+- **`completion_source<T>`** gives its task with `get_task()` and finishes it with `set_value(...)` or `set_exception(error)`. The source and its copies give the task once; a second `get_task()` throws `std::future_error`. Copies finish the same task, so a `std::function` can hold one. The first result wins, whichever copy and thread it comes from; a later call returns `false` and changes nothing. When the last copy is destroyed without a result, the `co_await` throws `operation_canceled`. Move the source into the callback for that: a copy kept by the awaiting coroutine would never be destroyed. A source that was moved from has no task: its `get_task()`, `set_value(...)` and `set_exception(error)` throw `std::future_error`.
+- **No reference as a result**: `task<T&>` and `completion_source<T&>` do not compile. Return a pointer or a `std::reference_wrapper<T>`.
 - **`when_all`** takes `task` and `spawned_task`, as arguments or in a `std::vector`, and gives the results in that order, `std::monostate` for a `task<>` among the arguments. The first exception in that order is rethrown once everything has finished.
 - **The thread after `co_await`** is the one that finished the awaited work, or the same one when the work had finished before. To move a coroutine for certain, write `co_await pool.schedule()`.
 - **`run` without a pool** calls `std::async` every time. That starts a new thread, which costs more than a pool; MSVC takes a thread of the Windows thread pool instead. The program waits for these threads when it ends; where they have to finish sooner, use a pool, whose destructor waits for them. In a DLL on Windows that wait never ends while a function still runs, because Windows stops the threads before it destroys the objects of the DLL; there, use a pool or wait for the work before the process exits.
@@ -434,6 +436,17 @@ Example: [`examples/sync_thread_pool.cpp`](examples/sync_thread_pool.cpp)
 - **Queue limit**: The queue of a `queued_trace` grows without a limit unless `set_queue_limit(n)` is set; a full queue then drops its oldest event, and `dropped_events()` counts them.
 
 Example: [`examples/trace.cpp`](examples/trace.cpp)
+
+## Migrating from 2.3
+
+Version 2.4 changes these signatures and behaviors:
+
+| 2.3 | 2.4 |
+| --- | --- |
+| `utility::execute_on_container` over a `std::set` of pairs passes `.second` of the element | the whole element; only a container with a `mapped_type` passes the mapped value |
+| a constant `storage::resource_wrapper` iterates over writable elements | over constant ones |
+| `std::is_constructible_v<utility::property<int>, std::string>` is true and the constructor then does not compile | it is false |
+| `storage::type_map()` and the constructor of `storage::resource_wrapper<...>::deleter_missing_exception` are `noexcept` | `type_map()` only where the default constructor of `std::unordered_map` is, the other not: both may allocate |
 
 ## Migrating from 2.2
 

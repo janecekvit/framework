@@ -41,7 +41,7 @@ public:
 		: public std::exception
 	{
 	public:
-		deleter_missing_exception(const std::type_info& type_info) noexcept
+		deleter_missing_exception(const std::type_info& type_info)
 		{
 			using namespace std::string_literals;
 			_text = "resource_wrapper: Deleter with specified type cannot be found: "s + type_info.name();
@@ -151,15 +151,13 @@ public:
 		requires(!std::is_copy_constructible_v<_Resource>)
 	= delete;
 
-	constexpr resource_wrapper& operator=(resource_wrapper&& other) noexcept((!std::is_move_assignable_v<_ExceptionCallback> || std::is_nothrow_move_assignable_v<_ExceptionCallback>) && std::is_nothrow_move_assignable_v<_ResourceDeleter>)
+	constexpr resource_wrapper& operator=(resource_wrapper&& other) noexcept((!std::is_move_assignable_v<_ExceptionCallback> || std::is_nothrow_move_assignable_v<_ExceptionCallback>) && (!std::is_move_assignable_v<_ResourceDeleter> || std::is_nothrow_move_assignable_v<_ResourceDeleter>))
 	{
 		if (this == std::addressof(other))
 			return *this;
 
-		_deleter = std::move(other._deleter);
-		if constexpr (std::is_move_assignable_v<_ExceptionCallback>)
-			_exception_callback = std::move(other._exception_callback);
-
+		_take_member(_deleter, other._deleter);
+		_take_member(_exception_callback, other._exception_callback);
 		_resource = std::move(other._resource);
 		return *this;
 	}
@@ -209,22 +207,34 @@ public:
 		return std::move(*_resource);
 	}
 
-	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_convertible_v<_Quantified, bool>, int> = 0>
+	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_convertible_v<_Quantified, bool> || constraints::is_explicitly_convertible_v<_Quantified&, bool>, int> = 0>
 	[[nodiscard]] constexpr explicit operator bool() const noexcept
 	{
 		return static_cast<bool>(*_resource);
 	}
 
 	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) begin() const noexcept
+	[[nodiscard]] constexpr decltype(auto) begin() noexcept
 	{
 		return _resource->begin();
 	}
 
 	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) end() const noexcept
+	[[nodiscard]] constexpr decltype(auto) begin() const noexcept
+	{
+		return std::as_const(*_resource).begin();
+	}
+
+	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
+	[[nodiscard]] constexpr decltype(auto) end() noexcept
 	{
 		return _resource->end();
+	}
+
+	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
+	[[nodiscard]] constexpr decltype(auto) end() const noexcept
+	{
+		return std::as_const(*_resource).end();
 	}
 
 	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
@@ -278,34 +288,58 @@ protected:
 	template <typename _FwdType>
 	[[nodiscard]] constexpr std::shared_ptr<_Resource> _create_resource(_FwdType&& resource, _ResourceDeleter&& deleter, _ExceptionCallback&& exception_callback)
 	{
-		return std::shared_ptr<_Resource>(
-			new _Resource(std::forward<_FwdType>(resource)), [stored_deleter = std::move(deleter), stored_callback = std::forward<_ExceptionCallback>(exception_callback)](_Resource* resource_pointer)
+		auto release = [stored_deleter = std::move(deleter), stored_callback = std::forward<_ExceptionCallback>(exception_callback)](_Resource& released) noexcept
+		{
+			try
 			{
-				try
+				if (_is_deleter_set(stored_deleter) && !_is_null(released))
+					stored_deleter(released);
+			}
+			catch (const std::exception& ex)
+			{
+				if constexpr (!is_default_exception_callback<std::remove_cvref_t<decltype(stored_callback)>>)
 				{
-					if (_is_deleter_set(stored_deleter) && !_is_null(*resource_pointer))
-						stored_deleter(*resource_pointer);
-				}
-				catch (const std::exception& ex)
-				{
-					if constexpr (!is_default_exception_callback<std::remove_cvref_t<decltype(stored_callback)>>)
+					try
 					{
-						try
-						{
-							stored_callback(ex);
-						}
-						catch (...)
-						{
-						}
+						stored_callback(ex);
 					}
-					else
+					catch (...)
 					{
-						std::ignore = stored_callback;
 					}
 				}
-				catch (...)
+				else
 				{
+					std::ignore = stored_callback;
 				}
+			}
+			catch (...)
+			{
+			}
+		};
+
+		_Resource* created = nullptr;
+		try
+		{
+			created = new _Resource(std::forward<_FwdType>(resource));
+		}
+		catch (...)
+		{
+			if constexpr (std::is_const_v<std::remove_reference_t<_FwdType>>)
+			{
+				_Resource copied(resource);
+				release(copied);
+			}
+			else
+			{
+				release(resource);
+			}
+
+			throw;
+		}
+
+		return std::shared_ptr<_Resource>(created, [release = std::move(release)](_Resource* resource_pointer)
+			{
+				release(*resource_pointer);
 				delete resource_pointer;
 			});
 	}
@@ -349,6 +383,22 @@ protected:
 	std::shared_ptr<_Resource> _resource{};
 	_ResourceDeleter _deleter{};
 	_ExceptionCallback _exception_callback{};
+
+private:
+	template <class _Member>
+	static constexpr void _take_member(_Member& target, _Member& source) noexcept(!std::is_move_assignable_v<_Member> || std::is_nothrow_move_assignable_v<_Member>)
+	{
+		if constexpr (std::is_move_assignable_v<_Member>)
+		{
+			target = std::move(source);
+		}
+		else
+		{
+			static_assert(std::is_nothrow_move_constructible_v<_Member>, "resource_wrapper assigns a deleter or a callback without an assignment only when its move cannot throw");
+			std::destroy_at(std::addressof(target));
+			std::construct_at(std::addressof(target), std::move(source));
+		}
+	}
 };
 
 } // namespace janecekvit::storage
