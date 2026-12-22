@@ -539,6 +539,20 @@ TEST_F(test_not_null_ptr, function_pointers_are_compared)
 	ASSERT_FALSE(one == two);
 }
 
+TEST_F(test_not_null_ptr, pointer_to_volatile_is_owned)
+{
+	int deleted = 0;
+	int value = 5;
+	{
+		const memory::not_null_ptr<volatile int*> pointer(&value, [&deleted](volatile int*)
+			{
+				++deleted;
+			});
+	}
+
+	ASSERT_EQ(deleted, 1);
+}
+
 #if defined(JANECEKVIT_TEST_RAW_POINTER_MAKE_REQUIRED_IS_DEPRECATED)
 TEST_F(test_not_null_ptr, raw_pointer_make_required_is_deprecated)
 {

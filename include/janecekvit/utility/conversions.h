@@ -1,6 +1,7 @@
 #pragma once
 #include "janecekvit/constraints/constraints.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cwchar>
 #include <iterator>
@@ -152,15 +153,10 @@ inline std::wstring to_wstring(std::string_view text)
 	return result;
 }
 
-/// <summary>
-/// Converts a wide string to a multibyte string in the current C locale.
-/// </summary>
-/// <returns>The converted string, or an empty string when a character cannot be converted.</returns>
-inline std::string to_locale_string(const std::wstring& text)
+namespace details
 {
-	if (text.empty())
-		return {};
-
+inline std::string narrow_segment(const std::wstring& text)
+{
 #ifdef _WIN32
 	std::mbstate_t state{};
 	const wchar_t* source = text.data();
@@ -190,15 +186,8 @@ inline std::string to_locale_string(const std::wstring& text)
 #endif
 }
 
-/// <summary>
-/// Converts a multibyte string in the current C locale to a wide string.
-/// </summary>
-/// <returns>The converted string, or an empty string when the input is not a valid multibyte sequence.</returns>
-inline std::wstring to_locale_wstring(const std::string& text)
+inline std::wstring widen_segment(const std::string& text)
 {
-	if (text.empty())
-		return {};
-
 #ifdef _WIN32
 	std::mbstate_t state{};
 	const char* source = text.data();
@@ -226,6 +215,46 @@ inline std::wstring to_locale_wstring(const std::string& text)
 	std::mbsrtowcs(buffer.data(), &source, length, &state);
 	return std::wstring(buffer.data(), length);
 #endif
+}
+
+template <class _Result, class _Text, class _Convert>
+_Result convert_segments(const _Text& text, _Convert convert)
+{
+	_Result result;
+	for (std::size_t begin = 0; begin <= text.size(); ++begin)
+	{
+		const std::size_t end = (std::min)(text.find(typename _Text::value_type{}, begin), text.size());
+		const _Result segment = convert(text.substr(begin, end - begin));
+		if (segment.empty() && end != begin)
+			return {};
+
+		result += segment;
+		if (end != text.size())
+			result += typename _Result::value_type{};
+
+		begin = end;
+	}
+
+	return result;
+}
+} // namespace details
+
+/// <summary>
+/// Converts a wide string to a multibyte string in the current C locale.
+/// </summary>
+/// <returns>The converted string, or an empty string when a character cannot be converted.</returns>
+inline std::string to_locale_string(const std::wstring& text)
+{
+	return details::convert_segments<std::string>(text, details::narrow_segment);
+}
+
+/// <summary>
+/// Converts a multibyte string in the current C locale to a wide string.
+/// </summary>
+/// <returns>The converted string, or an empty string when the input is not a valid multibyte sequence.</returns>
+inline std::wstring to_locale_wstring(const std::string& text)
+{
+	return details::convert_segments<std::wstring>(text, details::widen_segment);
 }
 
 /// <summary>
@@ -256,10 +285,10 @@ _String to_string(const _Container& container)
 /// Joins the items of the concurrent container with ", " under its shared lock.
 /// </summary>
 template <constraints::string_type _String, class _Container>
-	requires constraints::is_concurrent_container_v<_Container>
+	requires constraints::is_concurrent_container_v<_Container> && requires(const _Container& items) { conversions::to_string<_String>(items.concurrent().get()); }
 _String to_string(const _Container& container)
 {
-	return to_string<_String>(container.concurrent().get());
+	return conversions::to_string<_String>(container.concurrent().get());
 }
 
 } // namespace janecekvit::utility::conversions

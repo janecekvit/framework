@@ -256,21 +256,21 @@ public:
 		return get();
 	}
 
-	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
+	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<const _Quantified&>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) begin() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
 		return _resource->begin();
 	}
 
-	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
+	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<const _Quantified&>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) end() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
 		return _resource->end();
 	}
 
-	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
+	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<const _Quantified&>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) size() const
 	{
 		this->_check_ownership();
@@ -340,6 +340,7 @@ public:
 	}
 
 	constexpr explicit resource_owner_base(_Type&& object)
+		requires std::move_constructible<_Type>
 		: base_type()
 		, _resource(std::make_shared<_Type>(std::forward<_Type>(object)))
 	{

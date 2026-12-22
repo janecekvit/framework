@@ -31,6 +31,9 @@ struct pack_command
 	storage::parameter_pack arguments;
 };
 
+template <class... _Types>
+concept gives_pack = requires(const storage::parameter_pack& pack) { pack.get_pack<_Types...>(); };
+
 class test_parameter_pack : public ::testing::Test
 {
 };
@@ -156,6 +159,12 @@ TEST_F(test_parameter_pack, empty_pack_gives_empty_tuple)
 
 	ASSERT_EQ(empty.get_pack<>(), std::tuple<>());
 	ASSERT_THROW(std::ignore = filled.get_pack<>(), std::invalid_argument);
+}
+
+TEST_F(test_parameter_pack, get_pack_gives_no_references)
+{
+	static_assert(gives_pack<int, std::string>);
+	static_assert(!gives_pack<int, const std::string&>);
 }
 
 #if defined(JANECEKVIT_TEST_MOVE_ONLY_PACK_VALUE_IS_REJECTED)

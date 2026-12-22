@@ -43,7 +43,7 @@ class [[nodiscard]] not_null_ptr
 	template <constraints::pointer_type>
 	friend class not_null_ptr;
 
-	using deleter_type = std::conditional_t<std::is_pointer_v<_Type>, std::shared_ptr<const void>, std::monostate>;
+	using deleter_type = std::conditional_t<std::is_pointer_v<_Type>, std::shared_ptr<const volatile void>, std::monostate>;
 
 public:
 	not_null_ptr() = delete;
@@ -74,7 +74,7 @@ public:
 	}
 
 	template <typename _Fwd, typename _Deleter>
-		requires std::is_pointer_v<std::decay_t<_Fwd>> && std::convertible_to<_Fwd, _Type> && std::invocable<_Deleter&, _Type&>
+		requires std::is_pointer_v<std::decay_t<_Fwd>> && std::convertible_to<_Fwd, _Type> && std::is_convertible_v<_Type, const volatile void*> && std::invocable<_Deleter&, _Type&>
 	constexpr explicit not_null_ptr(_Fwd&& ptr, _Deleter deleter)
 		: _pointer(std::forward<_Fwd>(ptr))
 	{

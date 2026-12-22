@@ -92,7 +92,8 @@ private:
 
 	static constexpr bool _compares_with_nullptr = requires(const _Resource& resource) { { resource == nullptr } -> std::convertible_to<bool>; };
 	static constexpr bool _compares_with_null_literal = requires(const _Resource& resource, const null_literal& null) { { resource == null } -> std::convertible_to<bool>; };
-	static constexpr bool _is_nullable = _compares_with_nullptr && (!std::ranges::range<_Resource> || _compares_with_null_literal);
+	static constexpr bool _is_built_from_text = std::ranges::range<_Resource> || std::constructible_from<_Resource, const char*> || std::constructible_from<_Resource, const wchar_t*>;
+	static constexpr bool _is_nullable = _compares_with_nullptr && (std::is_pointer_v<_Resource> || _compares_with_null_literal || !_is_built_from_text);
 
 public:
 	using accessor = typename std::function<void(_Resource&)>;
@@ -263,7 +264,7 @@ public:
 		return _resource->begin();
 	}
 
-	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
+	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_container_v<const _Quantified&>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) begin() const noexcept(noexcept(std::declval<const _Quantified&>().begin()))
 	{
 		return std::as_const(*_resource).begin();
@@ -275,7 +276,7 @@ public:
 		return _resource->end();
 	}
 
-	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
+	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_container_v<const _Quantified&>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) end() const noexcept(noexcept(std::declval<const _Quantified&>().end()))
 	{
 		return std::as_const(*_resource).end();

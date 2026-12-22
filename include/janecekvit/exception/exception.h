@@ -80,7 +80,7 @@ public:
 	}
 
 	template <janecekvit::constraints::format_string_view _Fmt, class... _Args>
-	exception(std::source_location&& location, std::thread::id&& thread, _Fmt&& format, _Args&&... arguments)
+	exception(std::source_location location, std::thread::id thread, _Fmt&& format, _Args&&... arguments)
 		: std::exception()
 		, _location(std::move(location))
 		, _thread(std::move(thread))

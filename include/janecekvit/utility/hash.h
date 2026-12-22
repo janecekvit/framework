@@ -24,7 +24,7 @@ template <class _T, class... _Args>
 	constexpr std::size_t golden_ratio = static_cast<std::size_t>(0x9e3779b97f4a7c15ULL >> (64 - std::numeric_limits<std::size_t>::digits));
 	constexpr std::size_t shift_left = 6;
 	constexpr std::size_t shift_right = 2;
-	std::size_t seed = hash_combine(args...);
+	std::size_t seed = utility::hash_combine(args...);
 	seed ^= std::hash<_T>{}(value) + golden_ratio + (seed << shift_left) + (seed >> shift_right);
 	return seed;
 }

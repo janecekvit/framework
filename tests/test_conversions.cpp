@@ -60,6 +60,9 @@ const text_case malformed_utf8_cases[] = {
 template <class _Container>
 concept joined_to_string = requires(const _Container& container) { utility::conversions::to_string<std::string>(container); };
 
+template <class _Container>
+concept joins = requires(const _Container& container) { utility::conversions::to_string<std::string>(container); };
+
 class test_conversions : public ::testing::Test
 {
 };
@@ -151,6 +154,21 @@ TEST_F(test_conversions, concurrent_container_to_string)
 	container.exclusive()->emplace_back("b");
 
 	ASSERT_EQ("a, b", utility::conversions::to_string<std::string>(container));
+}
+
+TEST_F(test_conversions, locale_conversion_keeps_embedded_zeros)
+{
+	const std::string narrow("\0ab\0\0cd\0", 8);
+	const std::wstring wide(L"\0ab\0\0cd\0", 8);
+
+	ASSERT_EQ(utility::conversions::to_locale_string(wide), narrow);
+	ASSERT_EQ(utility::conversions::to_locale_wstring(narrow), wide);
+}
+
+TEST_F(test_conversions, concurrent_container_of_other_items_is_not_joined)
+{
+	static_assert(joins<synchronization::concurrent::vector<std::string>>);
+	static_assert(!joins<synchronization::concurrent::vector<int>>);
 }
 
 } // namespace

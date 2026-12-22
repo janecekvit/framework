@@ -498,6 +498,13 @@ TEST_F(test_sync_thread_pool, tasks_that_cannot_be_stored_or_called_are_rejected
 	static_assert(accepts_task<lvalue_only_task>);
 }
 
+TEST_F(test_sync_thread_pool, packaged_task_with_result_but_without_task_is_rejected)
+{
+	sync_thread_pool pool(1);
+
+	ASSERT_THROW(pool.add_task(std::packaged_task<int()>{}), std::future_error);
+}
+
 } // namespace
 } // namespace framework_tests
 

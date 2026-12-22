@@ -52,6 +52,9 @@ public:
 	};
 
 private:
+	template <class _Result>
+	static constexpr bool _is_collectable = std::is_void_v<_Result> || std::is_constructible_v<std::remove_cvref_t<_Result>, _Result>;
+
 	template <class _Func, class... _Args>
 	static constexpr bool _is_repeatable = std::is_invocable_v<const _Func&, std::remove_reference_t<_Args>&...> || ((std::is_lvalue_reference_v<_Args> || std::is_copy_constructible_v<std::remove_cvref_t<_Args>>) && ...);
 
@@ -260,7 +263,7 @@ public:
 	}
 
 	template <class _Func, class... _Args>
-		requires std::is_invocable_v<const _Func&, _Args...> && _is_repeatable<_Func, _Args...>
+		requires std::is_invocable_v<const _Func&, _Args...> && _is_repeatable<_Func, _Args...> && _is_collectable<std::invoke_result_t<const _Func&, _Args...>>
 	decltype(auto) call_all(_Args&&... args) const
 	{
 		using result_type = std::invoke_result_t<const _Func&, _Args...>;

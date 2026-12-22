@@ -404,5 +404,17 @@ TEST_F(test_exception, wide_exception_takes_wide_format_only)
 	ASSERT_TRUE(takes_wide_format);
 	ASSERT_FALSE(takes_narrow_format);
 }
+
+TEST_F(test_exception, place_and_thread_set_by_hand_may_be_variables)
+{
+	const auto location = std::source_location::current();
+	const auto thread = std::this_thread::get_id();
+
+	const exception::exception error(location, thread, "text");
+
+	ASSERT_EQ(error.source_location().line(), location.line());
+	ASSERT_EQ(error.thread_id(), thread);
+}
+
 } // namespace
 } // namespace framework_tests

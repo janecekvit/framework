@@ -258,6 +258,23 @@ struct mutable_flag
 	}
 };
 
+struct without_default
+{
+	explicit without_default(int)
+	{
+	}
+};
+
+struct pinned
+{
+	pinned() = default;
+	~pinned() = default;
+	pinned(const pinned&) = delete;
+	pinned(pinned&&) = delete;
+	pinned& operator=(const pinned&) = delete;
+	pinned& operator=(pinned&&) = delete;
+};
+
 class test_property : public ::testing::Test
 {
 };
@@ -940,6 +957,16 @@ TEST_F(test_property, arrow_reaches_member_of_constant_resource)
 	const utility::property<const std::string> name(std::string("abc"));
 
 	ASSERT_EQ(name->size(), std::size_t{ 3 });
+}
+
+TEST_F(test_property, operations_follow_resource)
+{
+	static_assert(!std::is_default_constructible_v<utility::property<without_default>>);
+	static_assert(std::is_default_constructible_v<utility::property<const int>>);
+	static_assert(!std::is_move_constructible_v<utility::property<pinned>>);
+	static_assert(!std::is_move_assignable_v<utility::property<pinned>>);
+	static_assert(!std::is_assignable_v<utility::property<std::unique_ptr<int>>&, std::unique_ptr<int>&>);
+	static_assert(std::is_assignable_v<utility::property<std::unique_ptr<int>>&, std::unique_ptr<int>>);
 }
 
 } // namespace

@@ -3,6 +3,7 @@
 
 #include <concepts>
 #include <exception>
+#include <functional>
 #include <type_traits>
 #include <utility>
 
@@ -39,7 +40,7 @@ public:
 	{
 		try
 		{
-			_callback();
+			static_cast<void>(std::invoke(_callback));
 		}
 		catch (const std::exception& error)
 		{
@@ -47,7 +48,7 @@ public:
 			{
 				try
 				{
-					_exception_callback(error);
+					static_cast<void>(std::invoke(_exception_callback, error));
 				}
 				catch (...)
 				{

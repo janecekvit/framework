@@ -1106,6 +1106,7 @@ TEST_F(test_type_map, call_all_rejects_arguments_it_cannot_repeat)
 	static_assert(!calls_all<sink, std::unique_ptr<int>>);
 	static_assert(calls_all<reader, std::unique_ptr<int>>);
 	static_assert(calls_all<std::function<void(std::string)>, std::string>);
+	static_assert(!calls_all<std::function<std::unique_ptr<int>&()>>);
 }
 
 #if defined(JANECEKVIT_TEST_BOOL_VALUE_IS_REJECTED)

@@ -257,7 +257,8 @@ public:
 		_condition.notify_one();
 	}
 
-	void add_task(std::packaged_task<void()>&& fn)
+	template <class _R>
+	void add_task(std::packaged_task<_R()>&& fn)
 	{
 		if (!fn.valid())
 			throw std::future_error(std::future_errc::no_state);

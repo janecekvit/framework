@@ -366,7 +366,7 @@ concept format_output = std::is_same_v<_String, std::string> || std::is_same_v<_
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 /// <summary>
-/// True when std::formatter<_Type, _Char> is enabled, cv and reference of _Type ignored; what std::formattable tells from C++23.
+/// True when std::formatter<_Type, _Char> is enabled, cv and reference of _Type ignored; for a _Type without them what std::formattable tells from C++23.
 /// </summary>
 template <class _Type, class _Char>
 concept has_formatter = std::default_initializable<std::formatter<std::remove_cvref_t<_Type>, _Char>>;

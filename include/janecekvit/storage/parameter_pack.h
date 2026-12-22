@@ -47,6 +47,7 @@ public:
 	/// Returns copies of the packed values; throws std::invalid_argument when their count or a type does not match _Args.
 	/// </summary>
 	template <class... _Args>
+		requires(!std::is_reference_v<_Args> && ...)
 	[[nodiscard]] JANECEKVIT_CONSTEXPR_CPP23 std::tuple<_Args...> get_pack() const
 	{
 		if (_arguments.size() != sizeof...(_Args))

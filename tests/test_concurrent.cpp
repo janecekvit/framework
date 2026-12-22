@@ -11,6 +11,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <queue>
 #include <set>
@@ -859,6 +860,13 @@ TEST_F(test_concurrent, value_read_by_index_may_outlive_holder)
 
 	ASSERT_EQ(from_concurrent, 4);
 	ASSERT_EQ(from_exclusive, 6);
+}
+
+TEST_F(test_concurrent, owner_takes_only_resource_that_can_be_moved)
+{
+	static_assert(!std::is_constructible_v<concurrent::resource_owner<std::mutex>, std::mutex>);
+	static_assert(std::is_constructible_v<concurrent::resource_owner<std::mutex>, std::in_place_t>);
+	static_assert(std::is_constructible_v<concurrent::resource_owner<std::string>, std::string>);
 }
 
 } // namespace

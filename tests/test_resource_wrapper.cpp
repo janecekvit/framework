@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <new>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -270,6 +271,38 @@ public:
 
 private:
 	int _value = 0;
+};
+
+struct file_name
+{
+	file_name(const char* characters)
+		: text(characters)
+	{
+	}
+
+	bool operator==(const file_name&) const = default;
+
+	std::string text;
+};
+
+struct mutable_range
+{
+	int* begin()
+	{
+		return &value;
+	}
+
+	int* end()
+	{
+		return &value + 1;
+	}
+
+	std::size_t size()
+	{
+		return 1;
+	}
+
+	int value = 0;
 };
 
 class test_resource_wrapper : public ::testing::Test
@@ -1054,6 +1087,38 @@ TEST_F(test_resource_wrapper, deleter_is_not_called_for_null_handle_type)
 	}
 
 	ASSERT_EQ(calls, 0);
+}
+
+TEST_F(test_resource_wrapper, type_built_from_characters_is_not_compared_with_nullptr)
+{
+	int calls = 0;
+	{
+		const storage::resource_wrapper<file_name> wrapper(file_name("name"), [&calls](file_name&)
+			{
+				++calls;
+			});
+	}
+
+	ASSERT_EQ(calls, 1);
+}
+
+TEST_F(test_resource_wrapper, deleter_is_not_called_for_null_smart_pointer_to_characters)
+{
+	int calls = 0;
+	{
+		const storage::resource_wrapper<std::shared_ptr<const char>> wrapper(std::shared_ptr<const char>(), [&calls](std::shared_ptr<const char>&)
+			{
+				++calls;
+			});
+	}
+
+	ASSERT_EQ(calls, 0);
+}
+
+TEST_F(test_resource_wrapper, constant_wrapper_is_range_only_when_constant_resource_is)
+{
+	static_assert(std::ranges::range<const storage::resource_wrapper<std::vector<int>>>);
+	static_assert(!std::ranges::range<const storage::resource_wrapper<mutable_range>>);
 }
 
 #if defined(JANECEKVIT_TEST_ASSIGNMENT_NEEDS_MOVE_THAT_CANNOT_THROW)

@@ -45,7 +45,7 @@ template <class _Container, class _Key, class _Position>
 }
 
 template <class _Container, class _Key>
-using found_value_t = decltype(found_value<_Container, _Key>(std::declval<decltype(find_in_container(std::declval<_Container&>(), std::declval<const _Key&>()))>()));
+using found_value_t = decltype(details::found_value<_Container, _Key>(std::declval<decltype(details::find_in_container(std::declval<_Container&>(), std::declval<const _Key&>()))>()));
 
 template <class _Func, class _Container, class _Key>
 concept found_value_callback = std::invocable<_Func, found_value_t<_Container, _Key>> && (std::is_void_v<std::invoke_result_t<_Func, found_value_t<_Container, _Key>>> || std::constructible_from<std::remove_cvref_t<std::invoke_result_t<_Func, found_value_t<_Container, _Key>>>, std::invoke_result_t<_Func, found_value_t<_Container, _Key>>>);

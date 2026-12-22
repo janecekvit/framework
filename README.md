@@ -266,13 +266,13 @@ Example: [`examples/type_map.cpp`](examples/type_map.cpp)
 
 #### Parameter Pack
 
-`janecekvit/storage/parameter_pack.h` packs any number of arguments into one object, for example for a virtual function whose overrides take different arguments, and gives them back by type. `get_pack<Types...>()` throws `std::invalid_argument` when the number or a type of the arguments does not match. Arrays and pointers behave as in `type_map`.
+`janecekvit/storage/parameter_pack.h` packs any number of arguments into one object, for example for a virtual function whose overrides take different arguments, and gives them back by type, as copies. `get_pack<Types...>()` takes no reference types and throws `std::invalid_argument` when the number or a type of the arguments does not match. Arrays and pointers behave as in `type_map`.
 
 Example: [`examples/parameter_pack.cpp`](examples/parameter_pack.cpp)
 
 #### Resource Wrapper
 
-`janecekvit/storage/resource_wrapper.h` releases a resource with a custom deleter when the last copy of the wrapper goes out of scope. An optional callback gets the exception of a deleter that throws. As with `std::unique_ptr`, the deleter never runs for a resource equal to `nullptr`, such as the result of a failed `fopen`. `reset()` leaves a value-initialized resource in the wrapper and releases the old one at once, unless a copy of the wrapper still holds it. A move or an assignment of a wrapper takes the deleter and the callback along with the resource, also those without an assignment of their own, such as a lambda that captures; their move then has to be `noexcept`. A wrapper that cannot be created, because an allocation or the copy of the deleter or the callback fails, releases the resource it was given. A wrapper that was moved from holds no resource: it converts to `false`, and until something is assigned to it only its conversion to `bool`, assignment and destruction may be used. A constant wrapper iterates over constant elements. The callback may be left out even when its type is a `std::function`, and an exception that it throws is swallowed.
+`janecekvit/storage/resource_wrapper.h` releases a resource with a custom deleter when the last copy of the wrapper goes out of scope. An optional callback gets the exception of a deleter that throws. As with `std::unique_ptr`, the deleter never runs for a resource equal to `nullptr`, such as the result of a failed `fopen`. `reset()` leaves a value-initialized resource in the wrapper and releases the old one at once, unless a copy of the wrapper still holds it. A move or an assignment of a wrapper takes the deleter and the callback along with the resource, also those without an assignment of their own, such as a lambda that captures; their move then has to be `noexcept`. A wrapper that cannot be created, because an allocation or the copy of the deleter or the callback fails, releases the resource it was given. A wrapper that was moved from holds no resource: it converts to `false`, and until another wrapper is assigned to it only its conversion to `bool`, assignment and destruction may be used. A constant wrapper iterates over constant elements. The callback may be left out even when its type is a `std::function`, and an exception that it throws is swallowed.
 
 Example: [`examples/resource_wrapper.cpp`](examples/resource_wrapper.cpp)
 
@@ -399,6 +399,7 @@ How it behaves:
 - **A discarded `spawned_task` or `std::future`** leaves the work running and loses its exception.
 - **`completion_source<T>`** gives its task with `get_task()` and finishes it with `set_value(...)` or `set_exception(error)`. The source and its copies give the task once; a second `get_task()` throws `std::future_error`. Copies finish the same task, so a `std::function` can hold one. The first result wins, whichever copy and thread it comes from; a later call returns `false`, changes nothing and leaves its arguments as they were. The value is built inside `set_value`, and a call from another thread waits for it; the constructor of the value must not call the same source. When the last copy is destroyed without a result, the `co_await` throws `operation_canceled`. Move the source into the callback for that: a copy kept by the awaiting coroutine would never be destroyed. A source that was moved from has no task: its `get_task()`, `set_value(...)` and `set_exception(error)` throw `std::future_error`.
 - **No reference as a result**: `task<T&>` and `completion_source<T&>` do not compile. Return a pointer or a `std::reference_wrapper<T>`.
+- **No over-aligned result**: The compilers allocate the frame of a coroutine without regard to an alignment above `__STDCPP_DEFAULT_NEW_ALIGNMENT__`. Keep such a value and other over-aligned locals behind a `std::unique_ptr`.
 - **`when_all`** takes `task` and `spawned_task`, as arguments or in a `std::vector`, and gives the results in that order, `std::monostate` for a `task<>` among the arguments. The first exception in that order is rethrown once everything has finished.
 - **The thread after `co_await`** is the one that finished the awaited work, or the same one when the work had finished before. To move a coroutine for certain, write `co_await pool.schedule()`.
 - **`run` without a pool** calls `std::async` every time. That starts a new thread, which costs more than a pool; MSVC takes a thread of the Windows thread pool instead. The program waits for these threads when it ends; where they have to finish sooner, use a pool, whose destructor waits for them. In a DLL on Windows that wait never ends while a function still runs, because Windows stops the threads before it destroys the objects of the DLL; there, use a pool or wait for the work before the process exits.
@@ -450,18 +451,22 @@ Version 2.5 changes these signatures and behaviors:
 | --- | --- |
 | a value converts to a `utility::property<T>` also by an explicit constructor of `T` | only where it converts to `T`; otherwise write `property = T(value)` |
 | `first \| second` of two extensions returns a reference that may point into the temporary result of `first` | it returns a copy; a type that cannot be copied does not compile. Let `first` return a pointer to keep the reference |
-| `storage::resource_wrapper` compares every resource that it can with `nullptr` | not a range such as `std::string`, which would be built from `nullptr` |
+| `storage::resource_wrapper` compares every resource that it can with `nullptr` | not a range or a type built from characters, such as `std::string`, which would be built from `nullptr` |
 | `operator bool`, `begin()`, `end()` and `size()` of `storage::resource_wrapper` are `noexcept` | only where the resource has them `noexcept`; a wrapper that was moved from converts to `false` |
 | `lock()` of a holder whose tracking cannot allocate throws and keeps the lock | it throws and releases the lock |
 | `set_logging_callback` and `clear_logging_callback` called from the callback deadlock | they take effect once the callback returns |
 | a holder waits with a `std::stop_token` on any condition variable | on `std::condition_variable_any` only; the other one did not compile |
 | files that include `mirrored.h` or `framework.h` link with a mix of `NDEBUG` settings | MSVC refuses to link them, also when none uses `mirrored` |
+| `storage::parameter_pack::get_pack<const T&>()` returns a dangling reference | it does not compile; ask for a `T` |
+| `to_locale_string` and `to_locale_wstring` stop at an embedded zero | they convert the whole text |
+| `sync_thread_pool::add_task` drops an empty `std::packaged_task<int()>` | it throws `std::future_error`, as for `void()` |
+| `utility::property<T>` of a `T` without a default constructor, or of one that cannot be moved, seems to have the missing operation | the type traits tell the truth |
 | `memory::not_null_ptr<std::unique_ptr<T>>` seems to convert to `std::unique_ptr<T>` | it does not |
 | `thread::async::start` and `sync_wait` of a `task<const T>` give a `const T` | a `T` |
 | the protected `_owner` of a lock holder | `_records`, the state that the copies of an owner share |
 | the CMake option `ENABLE_CPPCHECK` | removed, it never ran |
 
-Constraints of `finally`, `signal`, `wait_for_multiple_signals`, `sync_thread_pool`, `container.h`, `recast`, `concurrent` and `not_null_ptr` now test what the function does with its arguments. They refuse calls that did not compile before, and accept a callable that can be called only as an lvalue.
+Constraints of `async::run`, `type_map::call_all`, `conversions::to_string`, `finally`, `signal`, `wait_for_multiple_signals`, `sync_thread_pool`, `container.h`, `recast`, `concurrent` and `not_null_ptr` now test what the function does with its arguments. They refuse calls that did not compile before, and accept a callable that can be called only as an lvalue.
 
 ## Migrating from 2.3
 

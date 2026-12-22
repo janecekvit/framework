@@ -1,4 +1,5 @@
 #include "janecekvit/utility/finally.h"
+#include "janecekvit/utility/lazy.h"
 
 #include <exception>
 #include <gtest/gtest.h>
@@ -174,6 +175,20 @@ TEST_F(test_finally, callback_needs_only_call_through_lvalue)
 	static_assert(!can_make_finally<rvalue_only_callback>);
 	static_assert(can_make_finally<lvalue_only_callback, lvalue_only_callback>);
 	static_assert(!can_make_finally<lvalue_only_callback, rvalue_only_callback>);
+}
+
+TEST_F(test_finally, callback_with_result_that_must_be_used_is_called)
+{
+	int closed = 0;
+	const auto close = [&closed](int value)
+	{
+		return closed = value;
+	};
+	{
+		const auto cleanup = utility::make_finally(utility::make_lazy(close, 5));
+	}
+
+	ASSERT_EQ(closed, 5);
 }
 
 } // namespace
