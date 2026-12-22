@@ -1,4 +1,5 @@
 #pragma once
+#include "janecekvit/compatibility/compiler_support.h"
 
 #include <concepts>
 #include <memory>

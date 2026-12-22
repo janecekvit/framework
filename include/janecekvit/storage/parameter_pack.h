@@ -25,9 +25,6 @@ namespace janecekvit::storage
 /// </summary>
 class parameter_pack
 {
-	template <class _Arg>
-	static constexpr bool _is_storable = !constraints::mutable_array<_Arg> && std::disjunction_v<std::is_base_of<parameter_pack, std::decay_t<_Arg>>, std::is_copy_constructible<std::decay_t<_Arg>>>;
-
 public:
 	using parameters = std::list<std::any>;
 
@@ -40,7 +37,7 @@ public:
 	parameter_pack& operator=(parameter_pack&&) = default;
 
 	template <class... _Args>
-		requires(_is_storable<_Args> && ...)
+		requires(!constraints::mutable_array<_Args> && ...)
 	constexpr parameter_pack(_Args&&... args)
 	{
 		_insert(std::forward<_Args>(args)...);
@@ -98,6 +95,7 @@ protected:
 			}
 			else
 			{
+				static_assert(std::is_copy_constructible_v<value_type>, "parameter_pack stores only values that can be copied");
 				_arguments.emplace_back(std::make_any<value_type>(std::forward<decltype(value)>(value)));
 			}
 		};

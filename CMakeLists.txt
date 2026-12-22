@@ -371,6 +371,17 @@ if(PROJECT_IS_TOP_LEVEL)
             TIMEOUT 300
             RESOURCE_LOCK build_tree)
 
+        add_library(move_only_pack_value_is_rejected OBJECT EXCLUDE_FROM_ALL tests/test_parameter_pack.cpp)
+        target_link_libraries(move_only_pack_value_is_rejected PRIVATE framework gtest)
+        target_compile_definitions(move_only_pack_value_is_rejected PRIVATE JANECEKVIT_TEST_MOVE_ONLY_PACK_VALUE_IS_REJECTED)
+
+        add_test(NAME test_parameter_pack.move_only_value_is_rejected
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target move_only_pack_value_is_rejected --config $<CONFIG>)
+        set_tests_properties(test_parameter_pack.move_only_value_is_rejected PROPERTIES
+            PASS_REGULAR_EXPRESSION "parameter_pack stores only values that can be copied"
+            TIMEOUT 300
+            RESOURCE_LOCK build_tree)
+
         add_library(task_of_reference_is_rejected OBJECT EXCLUDE_FROM_ALL tests/test_async.cpp)
         target_link_libraries(task_of_reference_is_rejected PRIVATE framework gtest)
         target_compile_definitions(task_of_reference_is_rejected PRIVATE JANECEKVIT_TEST_TASK_OF_REFERENCE_IS_REJECTED)

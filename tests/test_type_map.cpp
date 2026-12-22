@@ -194,6 +194,16 @@ container_type make_callables()
 template <class _Func, class... _Args>
 concept calls_all = requires(const storage::type_map& container, _Args&&... args) { container.template call_all<_Func>(std::forward<_Args>(args)...); };
 
+struct map_service
+{
+	explicit map_service(container_type initial)
+		: values(std::move(initial))
+	{
+	}
+
+	container_type values;
+};
+
 class test_type_map : public ::testing::Test
 {
 };
@@ -1069,11 +1079,23 @@ TEST_F(test_type_map, const_rvalue_is_copied)
 	ASSERT_EQ(source.size<int>(), size_t{ 2 });
 }
 
-TEST_F(test_type_map, constructor_rejects_values_that_cannot_be_copied)
+TEST_F(test_type_map, class_built_from_container_can_be_copied)
 {
-	static_assert(!std::is_constructible_v<container_type, std::unique_ptr<int>>);
-	static_assert(!std::is_constructible_v<container_type, int, std::tuple<std::unique_ptr<int>>>);
-	static_assert(std::is_constructible_v<container_type, std::shared_ptr<int>>);
+	const map_service service(container_type(1, 2));
+
+	const map_service copy = service;
+
+	ASSERT_EQ(copy.values.size<int>(), size_t{ 2 });
+}
+
+TEST_F(test_type_map, tuple_of_references_is_stored_as_its_values)
+{
+	const int number = 5;
+
+	const container_type container(std::forward_as_tuple("one"s, number));
+
+	ASSERT_EQ(container.first<std::string>(), "one");
+	ASSERT_EQ(container.first<int>(), 5);
 }
 
 TEST_F(test_type_map, call_all_rejects_arguments_it_cannot_repeat)
@@ -1097,8 +1119,7 @@ TEST_F(test_type_map, bool_value_is_rejected)
 #if defined(JANECEKVIT_TEST_MOVE_ONLY_VALUE_IS_REJECTED)
 TEST_F(test_type_map, move_only_value_is_rejected)
 {
-	container_type container;
-	container.emplace(std::make_unique<int>(5));
+	const container_type container(std::make_unique<int>(5));
 	ASSERT_EQ(container.size(), size_t{ 1 });
 }
 #endif

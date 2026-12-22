@@ -26,7 +26,7 @@ Header-only C++ library of small building blocks: exceptions with formatted text
 
 ## Requirements
 
-C++20 or C++23. CI builds and tests the library with MSVC (Visual Studio 2026), GCC 14, Clang 18 and Apple Clang. An older language version stops with one `#error`. RTTI has to be on (no `-fno-rtti`, no `/GR-`), because lock tracking, `type_map`, `resource_wrapper`, `recast` and tracing use `typeid` or `dynamic_cast`.
+C++20 or C++23. CI builds and tests the library with MSVC (Visual Studio 2026), GCC 14, Clang 18 and Apple Clang. An older language version is reported by an `#error`. RTTI has to be on (no `-fno-rtti`, no `/GR-`), because lock tracking, `type_map`, `resource_wrapper`, `recast` and tracing use `typeid` or `dynamic_cast`.
 
 Two parts depend on the standard library, and a macro from `janecekvit/compatibility/compiler_support.h` tells whether they are there:
 
@@ -121,7 +121,7 @@ Example: [`examples/exception.cpp`](examples/exception.cpp)
 `janecekvit/extensions/extension_method.h` brings C#-style extension methods to any type, including standard and third-party types: `subject | extension` calls `extension(subject)`.
 
 - **`extension_method`** wraps a callable that takes the subject. **`extension_method_with_arguments`** wraps one that takes further arguments as well; `extension(arguments...)` binds them and returns an `extension_method`.
-- **Composition**: `first | second` is a new extension that applies `first`, then `second`. When `first` gives a temporary and `second` a reference, the composition returns a copy, because the reference could point into the temporary. A pointer or a view given by `first` keeps the reference.
+- **Composition**: `first | second` is a new extension that applies `first`, then `second`. When `first` gives a temporary and `second` a reference, the composition returns a copy, because the reference could point into the temporary. A pointer or a borrowed range given by `first`, such as a `std::span`, keeps the reference.
 - **Predicates**: `!extension`, `first && second` and `first || second` are new extensions, so a combined predicate has a name and can be passed to algorithms without a lambda. `&&` and `||` short-circuit when the predicate is applied.
 - **Function objects**: Every extension can be called as `extension(subject)`, so it works as a predicate or a projection in `std::ranges`.
 - **Compile-time checks**: A subject that the extension does not accept gives "no match for operator|" instead of an error inside the lambda. Application is `constexpr` and propagates `noexcept`; a stateless extension is an empty object.
@@ -296,7 +296,7 @@ Example: [`examples/concurrent.cpp`](examples/concurrent.cpp)
 
 - **`read(callable)`** calls the callable with the instance that readers see and returns its result by value. Return a copy of the data: a `std::string_view`, a `std::span`, an iterator or a pointer into the instance is invalid once `read` has returned, because a writer changes the instance in place. Reads scale with the number of threads. A long read delays every writer.
 - **`update(callable)`** applies the change to one instance, switches the readers over to it, waits for the running reads to leave the other one and applies the change there too. The callable runs twice, so it must be deterministic: no random numbers, clocks, generated ids or moving out of captured state. A throw from the first run publishes nothing, a throw from the second keeps the change; both instances end equal either way.
-- **Deadlock**: `update()` from inside `read()` or `update()` of the same owner deadlocks, and so does a read that waits for something only the waiting writer can provide. Without `NDEBUG` the nested `update()` throws `std::logic_error` instead. Build everything that is linked together and uses `mirrored` with the same `NDEBUG` setting, also when no owner is shared: the linker keeps one of the two variants. MSVC refuses to link a mix (`LNK2038` for `janecekvit_mirrored_checks`).
+- **Deadlock**: `update()` from inside `read()` or `update()` of the same owner deadlocks, and so does a read that waits for something only the waiting writer can provide. Without `NDEBUG` the nested `update()` throws `std::logic_error` instead. Build everything that is linked together and includes `mirrored.h` with the same `NDEBUG` setting, also when no owner is shared: the linker keeps one of the two variants. MSVC refuses to link a mix (`LNK2038` for `janecekvit_mirrored_checks`).
 - **When not to use it**: for a change that cannot run twice, for writes that run back to back, or for a `T` that must not exist twice in memory. Use `concurrent::resource_owner` or a `std::mutex` there.
 
 `T` must be copy-constructible and copy-assignable. A reader that needs a snapshot beyond one call can keep a `std::shared_ptr<const X>` inside `T` and copy it out.
@@ -455,7 +455,7 @@ Version 2.5 changes these signatures and behaviors:
 | `lock()` of a holder whose tracking cannot allocate throws and keeps the lock | it throws and releases the lock |
 | `set_logging_callback` and `clear_logging_callback` called from the callback deadlock | they take effect once the callback returns |
 | a holder waits with a `std::stop_token` on any condition variable | on `std::condition_variable_any` only; the other one did not compile |
-| `storage::type_map` and `storage::parameter_pack` seem constructible from values that cannot be copied | `std::is_constructible_v` is false; `emplace` still names the reason |
+| files that include `mirrored.h` or `framework.h` link with a mix of `NDEBUG` settings | MSVC refuses to link them, also when none uses `mirrored` |
 | `memory::not_null_ptr<std::unique_ptr<T>>` seems to convert to `std::unique_ptr<T>` | it does not |
 | `thread::async::start` and `sync_wait` of a `task<const T>` give a `const T` | a `T` |
 | the protected `_owner` of a lock holder | `_records`, the state that the copies of an owner share |

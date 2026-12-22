@@ -251,6 +251,14 @@ private:
 	int* _copies_left;
 };
 
+struct comparable_text : public std::string
+{
+	bool operator==(const char* text) const
+	{
+		return compare(text) == 0;
+	}
+};
+
 class nullable_handle
 {
 public:
@@ -1020,6 +1028,19 @@ TEST_F(test_resource_wrapper, text_resource_is_not_compared_with_nullptr)
 	}
 
 	ASSERT_EQ(released, (std::vector<std::string>{ "text", "view" }));
+}
+
+TEST_F(test_resource_wrapper, text_compared_with_characters_is_not_compared_with_nullptr)
+{
+	int calls = 0;
+	{
+		const storage::resource_wrapper<comparable_text> wrapper(comparable_text(), [&calls](comparable_text&)
+			{
+				++calls;
+			});
+	}
+
+	ASSERT_EQ(calls, 1);
 }
 
 TEST_F(test_resource_wrapper, deleter_is_not_called_for_null_handle_type)

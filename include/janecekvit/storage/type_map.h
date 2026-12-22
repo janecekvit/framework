@@ -52,9 +52,6 @@ public:
 	};
 
 private:
-	template <class _Arg>
-	static constexpr bool _is_storable = !constraints::mutable_array<_Arg> && std::is_copy_constructible_v<std::decay_t<_Arg>>;
-
 	template <class _Func, class... _Args>
 	static constexpr bool _is_repeatable = std::is_invocable_v<const _Func&, std::remove_reference_t<_Args>&...> || ((std::is_lvalue_reference_v<_Args> || std::is_copy_constructible_v<std::remove_cvref_t<_Args>>) && ...);
 
@@ -72,7 +69,7 @@ public:
 	type_map& operator=(type_map&&) noexcept = default;
 
 	template <class... _Args>
-		requires(!(sizeof...(_Args) == 1 && (std::same_as<std::remove_cvref_t<_Args>, type_map> && ...))) && (_is_storable<_Args> && ...)
+		requires(!(sizeof...(_Args) == 1 && (std::same_as<std::remove_cvref_t<_Args>, type_map> && ...))) && (!constraints::mutable_array<_Args> && ...)
 	explicit(sizeof...(_Args) == 1) type_map(_Args&&... args)
 	{
 		_insert(std::forward<_Args>(args)...);
