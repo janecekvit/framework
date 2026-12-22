@@ -423,6 +423,26 @@ if(PROJECT_IS_TOP_LEVEL)
                 PASS_REGULAR_EXPRESSION "mismatch detected for 'janecekvit_lock_tracking'"
                 TIMEOUT 300
                 RESOURCE_LOCK build_tree)
+
+            add_library(mirrored_checks_enabled OBJECT EXCLUDE_FROM_ALL tests/test_mirrored.cpp)
+            target_link_libraries(mirrored_checks_enabled PRIVATE framework gtest)
+            target_compile_options(mirrored_checks_enabled PRIVATE /UNDEBUG)
+
+            add_library(mirrored_checks_disabled OBJECT EXCLUDE_FROM_ALL tests/test_mirrored.cpp)
+            target_link_libraries(mirrored_checks_disabled PRIVATE framework gtest)
+            target_compile_definitions(mirrored_checks_disabled PRIVATE NDEBUG)
+
+            add_executable(mirrored_checks_mismatch EXCLUDE_FROM_ALL
+                $<TARGET_OBJECTS:mirrored_checks_enabled>
+                $<TARGET_OBJECTS:mirrored_checks_disabled>)
+            target_link_libraries(mirrored_checks_mismatch PRIVATE gtest gtest_main)
+
+            add_test(NAME test_mirrored.mixed_checks_are_rejected_by_linker
+                COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target mirrored_checks_mismatch --config $<CONFIG>)
+            set_tests_properties(test_mirrored.mixed_checks_are_rejected_by_linker PROPERTIES
+                PASS_REGULAR_EXPRESSION "mismatch detected for 'janecekvit_mirrored_checks'"
+                TIMEOUT 300
+                RESOURCE_LOCK build_tree)
         endif()
         unset(CMAKE_FOLDER)
 
