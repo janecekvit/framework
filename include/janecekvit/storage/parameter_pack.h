@@ -26,7 +26,7 @@ namespace janecekvit::storage
 class parameter_pack
 {
 	template <class _Arg>
-	static constexpr bool _is_storable = !constraints::mutable_array<_Arg> && (std::derived_from<std::decay_t<_Arg>, parameter_pack> || std::is_copy_constructible_v<std::decay_t<_Arg>>);
+	static constexpr bool _is_storable = !constraints::mutable_array<_Arg> && std::disjunction_v<std::is_base_of<parameter_pack, std::decay_t<_Arg>>, std::is_copy_constructible<std::decay_t<_Arg>>>;
 
 public:
 	using parameters = std::list<std::any>;
