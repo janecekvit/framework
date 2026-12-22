@@ -377,5 +377,25 @@ TEST_F(test_extension_method, composition_keeps_reference_that_does_not_depend_o
 	ASSERT_EQ(person.name, "new");
 }
 
+TEST_F(test_extension_method, composition_refuses_subject_its_first_extension_does_not_accept)
+{
+	static_assert(applicable_to<int, decltype(twice | is_even)>);
+	static_assert(!applicable_to<std::string, decltype(twice | is_even)>);
+}
+
+TEST_F(test_extension_method, composition_transforms_elements_of_range)
+{
+	const std::vector<rectangle> shapes{
+		{ 2, 3 },
+		{ 1, 3 }
+	};
+	std::vector<bool> even_areas;
+
+	for (const bool even : shapes | std::views::transform(area | is_even))
+		even_areas.emplace_back(even);
+
+	ASSERT_EQ(even_areas, (std::vector<bool>{ true, false }));
+}
+
 } // namespace
 } // namespace framework_tests

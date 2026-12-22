@@ -52,11 +52,11 @@ class composed_extension
 	template <class _Subject>
 	using second_result = std::invoke_result_t<const _Second&, first_result<_Subject>>;
 
-	template <class _Subject>
-	static constexpr bool _may_dangle = !std::is_reference_v<first_result<_Subject>> && !std::is_pointer_v<first_result<_Subject>> && !std::ranges::borrowed_range<first_result<_Subject>>;
+	template <class _FirstResult>
+	static constexpr bool _may_dangle = !std::is_reference_v<_FirstResult> && !std::is_pointer_v<_FirstResult> && !std::ranges::borrowed_range<_FirstResult>;
 
 	template <class _Subject>
-	using result_type = std::conditional_t<_may_dangle<_Subject>, std::remove_cvref_t<second_result<_Subject>>, second_result<_Subject>>;
+	using result_type = std::conditional_t<_may_dangle<first_result<_Subject>>, std::remove_cvref_t<second_result<_Subject>>, second_result<_Subject>>;
 
 public:
 	constexpr composed_extension(_First first, _Second second) noexcept(std::is_nothrow_move_constructible_v<_First> && std::is_nothrow_move_constructible_v<_Second>)
