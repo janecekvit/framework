@@ -22,6 +22,17 @@
 
 using namespace janecekvit::thread;
 
+namespace consumer
+{
+struct result
+{
+	int value = 0;
+};
+
+template <class _T>
+void start(_T&&);
+} // namespace consumer
+
 namespace framework_tests
 {
 namespace
@@ -352,6 +363,9 @@ public:
 private:
 	int* _moves = nullptr;
 };
+
+template <class _Function>
+concept runs = requires(_Function function) { async::run(function); };
 
 class test_async : public ::testing::Test
 {
@@ -1586,6 +1600,33 @@ TEST_F(test_async, run_with_pool_dropped_by_clear_does_not_call_function)
 }
 
 #endif // defined(JANECEKVIT_HAS_JTHREAD)
+
+TEST_F(test_async, sync_wait_takes_task_of_constant_result)
+{
+	const auto answer = []() -> async::task<const int>
+	{
+		co_return 42;
+	};
+
+	ASSERT_EQ(async::sync_wait(answer()), 42);
+}
+
+TEST_F(test_async, function_with_result_that_cannot_be_copied_is_rejected)
+{
+	static_assert(runs<int& (*)()>);
+	static_assert(runs<std::unique_ptr<int> (*)()>);
+	static_assert(!runs<std::unique_ptr<int>& (*)()>);
+}
+
+TEST_F(test_async, function_of_same_name_beside_result_type_is_not_called)
+{
+	const auto give = []() -> async::task<consumer::result>
+	{
+		co_return consumer::result{ 5 };
+	};
+
+	ASSERT_EQ(async::sync_wait(give()).value, 5);
+}
 
 #if defined(JANECEKVIT_TEST_TASK_OF_REFERENCE_IS_REJECTED)
 TEST_F(test_async, task_of_reference_is_rejected)

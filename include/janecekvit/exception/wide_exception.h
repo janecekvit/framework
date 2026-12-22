@@ -36,7 +36,7 @@ public:
 	}
 
 	template <janecekvit::constraints::format_wstring_view _Fmt, class... _Args>
-	wide_exception(std::source_location&& location, std::thread::id&& thread, _Fmt&& format, _Args&&... arguments)
+	wide_exception(std::source_location location, std::thread::id thread, _Fmt&& format, _Args&&... arguments)
 		: exception(std::move(location), std::move(thread))
 	{
 		_inner_processing(_format(std::wstring_view(format), arguments...));

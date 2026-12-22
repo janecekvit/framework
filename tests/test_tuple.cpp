@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <gtest/gtest.h>
+#include <memory>
 #include <string>
 #include <tuple>
 
@@ -50,6 +51,16 @@ TEST_F(test_tuple, print_writes_each_element_followed_by_delimiter)
 {
 	auto stream = utility::tuple::print(std::make_tuple(1, 2, 3, "1", "10"), std::string(", "));
 	ASSERT_EQ(stream.str(), std::string("1, 2, 3, 1, 10, "));
+}
+
+TEST_F(test_tuple, generate_calls_generator_in_order_without_copying_it)
+{
+	const auto numbers = utility::tuple::generate<3>([next = std::make_unique<int>(5)](std::size_t) mutable
+		{
+			return (*next)++;
+		});
+
+	ASSERT_EQ(numbers, std::make_tuple(5, 6, 7));
 }
 
 } // namespace

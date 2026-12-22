@@ -385,7 +385,7 @@ task<std::vector<when_all_slot<task_result_t<_Task>>>> when_all_slots(std::vecto
 	std::vector<task<>> children;
 	children.reserve(awaited.size());
 	for (std::size_t i = 0; i < awaited.size(); ++i)
-		children.emplace_back(when_all_child(std::move(awaited[i]), slots[i], counter));
+		children.emplace_back(details::when_all_child(std::move(awaited[i]), slots[i], counter));
 
 	for (auto& child : children)
 		start_when_all_child(child);
@@ -524,8 +524,11 @@ struct call_result<_Task>
 template <typename _F, typename... _Args>
 using call_result_t = typename call_result<std::decay_t<std::invoke_result_t<_F, _Args...>>>::type;
 
+template <typename _F, typename... _Args>
+concept runnable = std::invocable<_F, _Args...> && (std::is_void_v<std::invoke_result_t<_F, _Args...>> || std::constructible_from<std::decay_t<std::invoke_result_t<_F, _Args...>>, std::invoke_result_t<_F, _Args...>>);
+
 template <typename _Scheduler, typename _F, typename... _Args>
-	requires std::invocable<_F, _Args...>
+	requires runnable<_F, _Args...>
 task<call_result_t<_F, _Args...>> call_on(_Scheduler& scheduler, _F function, _Args... arguments)
 {
 	co_await scheduler.schedule();
@@ -693,9 +696,9 @@ private:
 /// </summary>
 /// <returns>The future of the result; its destructor does not wait for the task.</returns>
 template <details::lazy_or_running_task _Task>
-[[nodiscard]] std::future<details::task_result_t<_Task>> start(_Task awaited)
+[[nodiscard]] std::future<std::remove_cv_t<details::task_result_t<_Task>>> start(_Task awaited)
 {
-	std::promise<details::task_result_t<_Task>> result;
+	std::promise<std::remove_cv_t<details::task_result_t<_Task>>> result;
 	auto future = result.get_future();
 	details::complete_promise(std::move(awaited), std::move(result));
 	return future;
@@ -706,9 +709,9 @@ template <details::lazy_or_running_task _Task>
 /// </summary>
 /// <returns>The result of the task; an exception that left the task is rethrown.</returns>
 template <details::lazy_or_running_task _Task>
-details::task_result_t<_Task> sync_wait(_Task awaited)
+std::remove_cv_t<details::task_result_t<_Task>> sync_wait(_Task awaited)
 {
-	return start(std::move(awaited)).get();
+	return async::start(std::move(awaited)).get();
 }
 
 /// <summary>
@@ -786,17 +789,17 @@ template <details::lazy_or_running_task _Task>
 /// </summary>
 /// <returns>The running call; its co_await also rethrows std::system_error when no thread could be started.</returns>
 template <typename _F, typename... _Args>
-	requires std::invocable<_F, _Args...>
+	requires details::runnable<_F, _Args...>
 [[nodiscard]] spawned_task<details::call_result_t<_F, _Args...>> run(_F function, _Args... arguments)
 {
-	return spawn(details::call_on(details::async_threads::shared(), std::move(function), std::move(arguments)...));
+	return async::spawn(details::call_on(details::async_threads::shared(), std::move(function), std::move(arguments)...));
 }
 
 #if defined(JANECEKVIT_HAS_JTHREAD)
 
 namespace details
 {
-template <std::invocable _F>
+template <runnable _F>
 [[nodiscard]] auto call_unless_stopped(_F function, std::stop_token token)
 {
 	return [function = std::move(function), token = std::move(token)]() mutable
@@ -813,10 +816,10 @@ template <std::invocable _F>
 /// Starts to call function at once on a thread started through std::async.
 /// </summary>
 /// <returns>The running call; its co_await throws operation_canceled when the token was asked to stop before the call.</returns>
-template <std::invocable _F>
+template <details::runnable _F>
 [[nodiscard]] spawned_task<details::call_result_t<_F>> run(_F function, std::stop_token token)
 {
-	return run(details::call_unless_stopped(std::move(function), std::move(token)));
+	return async::run(details::call_unless_stopped(std::move(function), std::move(token)));
 }
 
 /// <summary>
@@ -824,20 +827,20 @@ template <std::invocable _F>
 /// </summary>
 /// <returns>The queued or running call; its co_await throws operation_canceled when clear() dropped it from the queue.</returns>
 template <typename _F, typename... _Args>
-	requires std::invocable<_F, _Args...>
+	requires details::runnable<_F, _Args...>
 [[nodiscard]] spawned_task<details::call_result_t<_F, _Args...>> run(sync_thread_pool& pool, _F function, _Args... arguments)
 {
-	return spawn(details::call_on(pool, std::move(function), std::move(arguments)...));
+	return async::spawn(details::call_on(pool, std::move(function), std::move(arguments)...));
 }
 
 /// <summary>
 /// Queues function at once for a thread of the pool.
 /// </summary>
 /// <returns>The queued or running call; its co_await throws operation_canceled when the token was asked to stop before the call or clear() dropped it from the queue.</returns>
-template <std::invocable _F>
+template <details::runnable _F>
 [[nodiscard]] spawned_task<details::call_result_t<_F>> run(sync_thread_pool& pool, _F function, std::stop_token token)
 {
-	return run(pool, details::call_unless_stopped(std::move(function), std::move(token)));
+	return async::run(pool, details::call_unless_stopped(std::move(function), std::move(token)));
 }
 
 #endif

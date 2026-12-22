@@ -4,6 +4,7 @@
 #include <sstream>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 namespace janecekvit::utility::tuple
@@ -11,9 +12,9 @@ namespace janecekvit::utility::tuple
 namespace details
 {
 template <typename _F, std::size_t... _Indexes>
-constexpr auto generate([[maybe_unused]] _F generator, std::index_sequence<_Indexes...>)
+constexpr auto generate([[maybe_unused]] _F& generator, std::index_sequence<_Indexes...>)
 {
-	return std::make_tuple(generator(_Indexes)...);
+	return std::tuple<std::unwrap_ref_decay_t<decltype(generator(_Indexes))>...>{ generator(_Indexes)... };
 }
 
 } // namespace details

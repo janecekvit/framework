@@ -250,6 +250,31 @@ struct throwing_move
 	~throwing_move() = default;
 };
 
+struct mutable_flag
+{
+	operator bool()
+	{
+		return true;
+	}
+};
+
+struct without_default
+{
+	explicit without_default(int)
+	{
+	}
+};
+
+struct pinned
+{
+	pinned() = default;
+	~pinned() = default;
+	pinned(const pinned&) = delete;
+	pinned(pinned&&) = delete;
+	pinned& operator=(const pinned&) = delete;
+	pinned& operator=(pinned&&) = delete;
+};
+
 class test_property : public ::testing::Test
 {
 };
@@ -908,6 +933,41 @@ TEST_F(test_property, owner_reaches_pointee_through_arrow_of_private_pointer_acc
 	const guarded_pointer_accessor_owner owner("text");
 
 	ASSERT_EQ(owner.length(), std::size_t{ 4 });
+}
+
+TEST_F(test_property, explicit_conversion_of_resource_stays_explicit)
+{
+	using numbers = utility::property<std::vector<int>>;
+
+	static_assert(!std::is_convertible_v<int, numbers>);
+	static_assert(!std::is_assignable_v<numbers&, int>);
+	static_assert(std::is_constructible_v<numbers, int>);
+	static_assert(std::is_convertible_v<std::vector<int>, numbers>);
+	static_assert(!std::is_assignable_v<utility::property<std::unique_ptr<int>>&, int*>);
+}
+
+TEST_F(test_property, conversion_to_bool_needs_constant_resource)
+{
+	static_assert(!std::is_constructible_v<bool, const utility::property<mutable_flag>&>);
+	static_assert(std::is_constructible_v<bool, const utility::property<std::optional<int>>&>);
+}
+
+TEST_F(test_property, arrow_reaches_member_of_constant_resource)
+{
+	const utility::property<const std::string> name(std::string("abc"));
+
+	ASSERT_EQ(name->size(), std::size_t{ 3 });
+}
+
+TEST_F(test_property, operations_follow_resource)
+{
+	static_assert(!std::is_default_constructible_v<utility::property<without_default>>);
+	static_assert(std::is_default_constructible_v<utility::property<const int>>);
+	static_assert(!std::is_move_constructible_v<utility::property<pinned>>);
+	static_assert(!std::is_move_assignable_v<utility::property<pinned>>);
+	static_assert(!std::is_copy_assignable_v<utility::property<std::unique_ptr<int>>>);
+	static_assert(!std::is_assignable_v<utility::property<std::unique_ptr<int>>&, std::unique_ptr<int>&>);
+	static_assert(std::is_assignable_v<utility::property<std::unique_ptr<int>>&, std::unique_ptr<int>>);
 }
 
 } // namespace

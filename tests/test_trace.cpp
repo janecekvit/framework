@@ -17,6 +17,7 @@
 #include <chrono>
 #include <format>
 #include <future>
+#include <memory>
 #include <optional>
 #include <source_location>
 #include <stdexcept>
@@ -1109,6 +1110,38 @@ TEST_F(test_trace, wait_with_stop_token_returns_queued_event)
 	ASSERT_EQ(event->data(), "queued");
 }
 #endif
+
+TEST_F(test_trace, longest_timeout_waits_for_line)
+{
+	narrow_trace trace;
+	auto waiting = std::async(std::launch::async, [&trace]()
+		{
+			return trace.get_next_trace_wait_for(std::chrono::hours::max());
+		});
+	const auto status_before_line = waiting.wait_for(50ms);
+
+	trace.log(tracing::level::info, "late");
+
+	ASSERT_EQ(status_before_line, std::future_status::timeout);
+	ASSERT_TRUE(waiting.get().has_value());
+}
+
+TEST_F(test_trace, queue_may_be_destroyed_as_soon_as_last_event_is_taken)
+{
+	for (int round = 0; round < 5000; round++)
+	{
+		auto trace = std::make_unique<tracing::queued_trace<>>();
+		auto writer = std::async(std::launch::async, [written = trace.get()]()
+			{
+				written->log(tracing::level::info, L"last");
+			});
+
+		while (!trace->get_next_trace())
+			std::this_thread::yield();
+		trace.reset();
+		writer.get();
+	}
+}
 
 } // namespace
 } // namespace framework_tests

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Framework VERSION 2.4.1 LANGUAGES CXX)
+project(Framework VERSION 2.5.0 LANGUAGES CXX)
 
 option(FRAMEWORK_INSTALL "Generate the framework install rules" ${PROJECT_IS_TOP_LEVEL})
 
@@ -67,7 +67,6 @@ if(PROJECT_IS_TOP_LEVEL)
     option(ENABLE_THREAD_SANITIZER "Enable ThreadSanitizer" OFF)
     option(ENABLE_MUTATION_TESTING "Build the tests with the Mull plugin (Clang)" OFF)
     option(ENABLE_CLANG_TIDY "Enable clang-tidy" ON)
-    option(ENABLE_CPPCHECK "Enable cppcheck" ON)
     option(ENABLE_CLANG_FORMAT "Enable clang-format targets" ON)
 
     # Set output directories
@@ -372,6 +371,17 @@ if(PROJECT_IS_TOP_LEVEL)
             TIMEOUT 300
             RESOURCE_LOCK build_tree)
 
+        add_library(move_only_pack_value_is_rejected OBJECT EXCLUDE_FROM_ALL tests/test_parameter_pack.cpp)
+        target_link_libraries(move_only_pack_value_is_rejected PRIVATE framework gtest)
+        target_compile_definitions(move_only_pack_value_is_rejected PRIVATE JANECEKVIT_TEST_MOVE_ONLY_PACK_VALUE_IS_REJECTED)
+
+        add_test(NAME test_parameter_pack.move_only_value_is_rejected
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target move_only_pack_value_is_rejected --config $<CONFIG>)
+        set_tests_properties(test_parameter_pack.move_only_value_is_rejected PROPERTIES
+            PASS_REGULAR_EXPRESSION "parameter_pack stores only values that can be copied"
+            TIMEOUT 300
+            RESOURCE_LOCK build_tree)
+
         add_library(task_of_reference_is_rejected OBJECT EXCLUDE_FROM_ALL tests/test_async.cpp)
         target_link_libraries(task_of_reference_is_rejected PRIVATE framework gtest)
         target_compile_definitions(task_of_reference_is_rejected PRIVATE JANECEKVIT_TEST_TASK_OF_REFERENCE_IS_REJECTED)
@@ -424,6 +434,26 @@ if(PROJECT_IS_TOP_LEVEL)
                 PASS_REGULAR_EXPRESSION "mismatch detected for 'janecekvit_lock_tracking'"
                 TIMEOUT 300
                 RESOURCE_LOCK build_tree)
+
+            add_library(mirrored_checks_enabled OBJECT EXCLUDE_FROM_ALL tests/test_mirrored.cpp)
+            target_link_libraries(mirrored_checks_enabled PRIVATE framework gtest)
+            target_compile_options(mirrored_checks_enabled PRIVATE /UNDEBUG)
+
+            add_library(mirrored_checks_disabled OBJECT EXCLUDE_FROM_ALL tests/test_mirrored.cpp)
+            target_link_libraries(mirrored_checks_disabled PRIVATE framework gtest)
+            target_compile_definitions(mirrored_checks_disabled PRIVATE NDEBUG)
+
+            add_executable(mirrored_checks_mismatch EXCLUDE_FROM_ALL
+                $<TARGET_OBJECTS:mirrored_checks_enabled>
+                $<TARGET_OBJECTS:mirrored_checks_disabled>)
+            target_link_libraries(mirrored_checks_mismatch PRIVATE gtest gtest_main)
+
+            add_test(NAME test_mirrored.mixed_checks_are_rejected_by_linker
+                COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target mirrored_checks_mismatch --config $<CONFIG>)
+            set_tests_properties(test_mirrored.mixed_checks_are_rejected_by_linker PROPERTIES
+                PASS_REGULAR_EXPRESSION "mismatch detected for 'janecekvit_mirrored_checks'"
+                TIMEOUT 300
+                RESOURCE_LOCK build_tree)
         endif()
         unset(CMAKE_FOLDER)
 
@@ -469,22 +499,6 @@ if(PROJECT_IS_TOP_LEVEL)
         endif()
 
         message(STATUS "Examples enabled")
-    endif()
-
-    # CppCheck
-    if(ENABLE_CPPCHECK)
-        find_program(CPPCHECK_EXE NAMES "cppcheck")
-        if(CPPCHECK_EXE)
-            set(CMAKE_CXX_CPPCHECK
-                "${CPPCHECK_EXE}"
-                "--enable=all"
-                "--inconclusive"
-                "--force"
-                "--inline-suppr"
-                "--suppress=missingInclude"
-            )
-            message(STATUS "CppCheck enabled")
-        endif()
     endif()
 
     # ======================

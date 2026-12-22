@@ -11,6 +11,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <queue>
 #include <set>
@@ -91,6 +92,19 @@ struct resource_failing_to_move
 	resource_failing_to_move& operator=(resource_failing_to_move&&) = default;
 	~resource_failing_to_move() = default;
 };
+
+struct doubled_index
+{
+	using value_type = int;
+
+	int operator[](int index) const
+	{
+		return index * 2;
+	}
+};
+
+template <class _Resource, class _Value>
+concept can_set = requires(const typename concurrent::resource_owner<_Resource>::exclusive_holder_type& holder, _Value&& value) { holder.set(std::forward<_Value>(value)); };
 
 class test_concurrent : public ::testing::Test
 {
@@ -812,6 +826,48 @@ TEST_F(test_concurrent, holder_reference_outliving_lock_is_reported)
 	ASSERT_TRUE(unlocked.empty());
 }
 #endif
+
+TEST_F(test_concurrent, holder_outlives_copy_of_owner_it_came_from)
+{
+	concurrent::resource_owner_debug<std::string> owner(std::string("value"));
+	auto copy = std::make_unique<concurrent::resource_owner_debug<std::string>>(owner);
+	auto holder = copy->exclusive();
+	copy.reset();
+
+	holder.get() += " changed";
+	const auto held = owner.get_exclusive_lock_details().has_value();
+	holder.unlock();
+
+	ASSERT_TRUE(held);
+	ASSERT_FALSE(owner.get_exclusive_lock_details().has_value());
+	ASSERT_EQ(owner.concurrent().get(), "value changed");
+}
+
+TEST_F(test_concurrent, set_needs_constructor_and_assignment)
+{
+	static_assert(!can_set<const int, int>);
+	static_assert(can_set<std::string, const char*>);
+	static_assert(can_set<std::unique_ptr<int>, std::unique_ptr<int>>);
+	static_assert(!can_set<std::unique_ptr<int>, std::unique_ptr<int>&>);
+}
+
+TEST_F(test_concurrent, value_read_by_index_may_outlive_holder)
+{
+	concurrent::resource_owner<doubled_index> owner;
+
+	const auto& from_concurrent = owner.concurrent()[2];
+	const auto& from_exclusive = owner.exclusive()[3];
+
+	ASSERT_EQ(from_concurrent, 4);
+	ASSERT_EQ(from_exclusive, 6);
+}
+
+TEST_F(test_concurrent, owner_takes_only_resource_that_can_be_moved)
+{
+	static_assert(!std::is_constructible_v<concurrent::resource_owner<std::mutex>, std::mutex>);
+	static_assert(std::is_constructible_v<concurrent::resource_owner<std::mutex>, std::in_place_t>);
+	static_assert(std::is_constructible_v<concurrent::resource_owner<std::string>, std::string>);
+}
 
 } // namespace
 } // namespace framework_tests

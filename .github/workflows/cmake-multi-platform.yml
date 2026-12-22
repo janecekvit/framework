@@ -164,19 +164,21 @@ jobs:
         $PSNativeCommandUseErrorActionPreference = $true
         $installPrefix = Join-Path "${{ runner.temp }}" "framework-install"
 
+        $consumerArgs = @(
+          "-G", "${{ matrix.cmake_generator }}",
+          "-DCMAKE_BUILD_TYPE=Release"
+        )
+        if ("${{ matrix.osx_deployment_target }}" -ne "") {
+          $consumerArgs += "-DCMAKE_OSX_DEPLOYMENT_TARGET=${{ matrix.osx_deployment_target }}"
+        }
+
         cmake --install build --config Release --prefix $installPrefix
 
-        cmake -S tests/package -B build-package-installed `
-          -G "${{ matrix.cmake_generator }}" `
-          -DCMAKE_BUILD_TYPE=Release `
-          -DCMAKE_PREFIX_PATH="$installPrefix"
+        cmake -S tests/package -B build-package-installed @consumerArgs "-DCMAKE_PREFIX_PATH=$installPrefix"
         cmake --build build-package-installed --config Release
         ctest --test-dir build-package-installed --build-config Release --output-on-failure --no-tests=error
 
-        cmake -S tests/package -B build-package-subproject `
-          -G "${{ matrix.cmake_generator }}" `
-          -DCMAKE_BUILD_TYPE=Release `
-          -DFRAMEWORK_SOURCE_DIR="${{ github.workspace }}"
+        cmake -S tests/package -B build-package-subproject @consumerArgs "-DFRAMEWORK_SOURCE_DIR=${{ github.workspace }}"
         cmake --build build-package-subproject --config Release
         ctest --test-dir build-package-subproject --build-config Release --output-on-failure --no-tests=error
 

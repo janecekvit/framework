@@ -14,6 +14,7 @@ Purpose:	header file contains algorithms implemented over stl containers
 #include "janecekvit/constraints/constraints.h"
 
 #include <algorithm>
+#include <concepts>
 #include <functional>
 #include <iterator>
 #include <optional>
@@ -42,6 +43,12 @@ template <class _Container, class _Key, class _Position>
 	else
 		return *position;
 }
+
+template <class _Container, class _Key>
+using found_value_t = decltype(details::found_value<_Container, _Key>(std::declval<decltype(details::find_in_container(std::declval<_Container&>(), std::declval<const _Key&>()))>()));
+
+template <class _Func, class _Container, class _Key>
+concept found_value_callback = std::invocable<_Func, found_value_t<_Container, _Key>> && (std::is_void_v<std::invoke_result_t<_Func, found_value_t<_Container, _Key>>> || std::constructible_from<std::remove_cvref_t<std::invoke_result_t<_Func, found_value_t<_Container, _Key>>>, std::invoke_result_t<_Func, found_value_t<_Container, _Key>>>);
 } // namespace details
 
 /// <summary>
@@ -70,13 +77,13 @@ constexpr auto execute_on_container(
 /// An optional with the result of callback, empty when key is not found; for a callback that returns void, whether key was found.
 /// </returns>
 template <std::ranges::range _Container, class _Key, class _Func>
-	requires std::invocable<_Func, decltype(details::found_value<_Container, _Key>(std::declval<_Container&>().end()))>
+	requires constraints::searchable_container<_Container, _Key> && details::found_value_callback<_Func, _Container, _Key>
 [[nodiscard]] constexpr auto try_execute_on_container(
 	_Container& container,
 	const _Key& key,
 	_Func&& callback)
 {
-	using result_type = std::invoke_result_t<_Func, decltype(details::found_value<_Container, _Key>(container.end()))>;
+	using result_type = std::invoke_result_t<_Func, details::found_value_t<_Container, _Key>>;
 	const auto position = details::find_in_container(container, key);
 
 	if constexpr (std::is_void_v<result_type>)

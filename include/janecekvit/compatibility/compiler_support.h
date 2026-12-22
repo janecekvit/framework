@@ -10,6 +10,10 @@ Purpose:	header for compiler support
 @mailto:  <mailto:janecekvit@outlook.com>
 */
 
+#if defined(_MSVC_LANG) ? (_MSVC_LANG < 202002L) : (__cplusplus < 202002L)
+#error "janecekvit/framework requires C++20"
+#endif
+
 #include <memory>
 #include <version>
 

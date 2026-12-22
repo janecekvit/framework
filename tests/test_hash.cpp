@@ -6,6 +6,26 @@
 
 using namespace janecekvit;
 
+namespace consumer
+{
+struct key
+{
+	int value = 0;
+};
+
+template <class _T, class... _Args>
+std::size_t hash_combine(const _T&, const _Args&...);
+} // namespace consumer
+
+template <>
+struct std::hash<consumer::key>
+{
+	std::size_t operator()(const consumer::key& hashed) const noexcept
+	{
+		return std::hash<int>{}(hashed.value);
+	}
+};
+
 namespace framework_tests
 {
 namespace
@@ -70,6 +90,11 @@ TEST_F(test_hash, arguments_mix_with_golden_ratio_as_wide_as_size_t)
 	const std::size_t expected = sizeof(std::size_t) == 8 ? static_cast<std::size_t>(0x9e3779b97f4a7f15ULL) : std::size_t{ 0x9e377cb1 };
 
 	ASSERT_EQ(utility::hash_combine(fixed_hash{ 1 }, fixed_hash{ 12 }), expected);
+}
+
+TEST_F(test_hash, function_of_same_name_beside_argument_type_is_not_called)
+{
+	ASSERT_EQ(utility::hash_combine(1, consumer::key{ 2 }, 3), utility::hash_combine(1, 2, 3));
 }
 
 } // namespace

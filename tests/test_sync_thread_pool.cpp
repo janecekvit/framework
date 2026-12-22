@@ -120,6 +120,57 @@ private:
 	bool _released = false;
 };
 
+struct rvalue_only_task
+{
+	void operator()() &&
+	{
+	}
+};
+
+struct lvalue_only_task
+{
+	void operator()() &
+	{
+	}
+};
+
+template <class _Task>
+concept accepts_task = requires(sync_thread_pool& pool, _Task&& task) {
+	pool.add_task(std::forward<_Task>(task));
+	pool.add_waitable_task(std::forward<_Task>(task));
+};
+
+struct task_using_pool
+{
+	task_using_pool(sync_thread_pool& used_pool, int& made_copies)
+		: pool(used_pool)
+		, copies(made_copies)
+	{
+	}
+
+	task_using_pool(const task_using_pool& other)
+		: pool(other.pool)
+		, copies(other.copies)
+	{
+		if (++copies == 2)
+			throw std::runtime_error("copy");
+	}
+
+	task_using_pool& operator=(const task_using_pool&) = delete;
+
+	~task_using_pool()
+	{
+		std::ignore = pool.size();
+	}
+
+	void operator()() const
+	{
+	}
+
+	sync_thread_pool& pool;
+	int& copies;
+};
+
 class test_sync_thread_pool : public ::testing::Test
 {
 };
@@ -437,6 +488,78 @@ TEST_F(test_sync_thread_pool, exception_from_copy_of_task_leaves_add_waitable_ta
 TEST_F(test_sync_thread_pool, add_workers_may_throw)
 {
 	static_assert(!noexcept(std::declval<exposed_pool&>()._add_workers(worker_count)));
+}
+
+TEST_F(test_sync_thread_pool, task_running_at_destruction_may_wait_for_task_it_queues)
+{
+	for (int round = 0; round < 10; round++)
+	{
+		auto pool = std::make_unique<sync_thread_pool>(2);
+		std::promise<std::shared_future<void>> destruction;
+		std::promise<void> started;
+		auto follow_up_finished = pool->add_waitable_task([&owner = *pool, &started, destroyed = destruction.get_future().share()]()
+			{
+				started.set_value();
+				std::ignore = destroyed.get().wait_for(50ms);
+				return finishes_in_time(owner.add_waitable_task([]()
+					{
+					}));
+			});
+		ASSERT_TRUE(finishes_in_time(started.get_future()));
+
+		std::promise<void> destroyed;
+		destruction.set_value(destroyed.get_future().share());
+		pool.reset();
+		destroyed.set_value();
+
+		ASSERT_TRUE(follow_up_finished.get());
+	}
+}
+
+TEST_F(test_sync_thread_pool, tasks_that_cannot_be_stored_or_called_are_rejected)
+{
+	const auto move_only = [owned = std::unique_ptr<int>()]()
+	{
+	};
+	using move_only_task = std::remove_const_t<decltype(move_only)>;
+
+	static_assert(accepts_task<move_only_task>);
+	static_assert(!accepts_task<move_only_task&>);
+	static_assert(!accepts_task<rvalue_only_task>);
+	static_assert(accepts_task<lvalue_only_task>);
+}
+
+TEST_F(test_sync_thread_pool, packaged_task_with_result_but_without_task_is_rejected)
+{
+	sync_thread_pool pool(1);
+
+	ASSERT_THROW(pool.add_task(std::packaged_task<int()>{}), std::future_error);
+}
+
+TEST_F(test_sync_thread_pool, packaged_task_that_has_already_run_does_not_end_worker)
+{
+	sync_thread_pool pool(1);
+	std::packaged_task<void()> finished_task([]()
+		{
+		});
+	finished_task();
+
+	pool.add_task(std::move(finished_task));
+	auto next_task = pool.add_waitable_task([]()
+		{
+			return 5;
+		});
+
+	ASSERT_EQ(next_task.get(), 5);
+}
+
+TEST_F(test_sync_thread_pool, task_that_cannot_be_queued_is_destroyed_outside_lock_of_pool)
+{
+	sync_thread_pool pool(1);
+	int copies = 0;
+	const task_using_pool task(pool, copies);
+
+	ASSERT_THROW(pool.add_task(task), std::runtime_error);
 }
 
 } // namespace

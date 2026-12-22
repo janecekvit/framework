@@ -47,13 +47,21 @@ public:
 	/// Returns copies of the packed values; throws std::invalid_argument when their count or a type does not match _Args.
 	/// </summary>
 	template <class... _Args>
+		requires(!std::is_reference_v<_Args> && ...)
 	[[nodiscard]] JANECEKVIT_CONSTEXPR_CPP23 std::tuple<_Args...> get_pack() const
 	{
 		if (_arguments.size() != sizeof...(_Args))
 			throw std::invalid_argument("Bad number of input arguments!");
 
-		auto position = _arguments.begin();
-		return _deserialize<_Args...>(position);
+		if constexpr (sizeof...(_Args) == 0)
+		{
+			return {};
+		}
+		else
+		{
+			auto position = _arguments.begin();
+			return _deserialize<_Args...>(position);
+		}
 	}
 
 	[[nodiscard]] size_t size() const noexcept
@@ -88,6 +96,7 @@ protected:
 			}
 			else
 			{
+				static_assert(std::is_copy_constructible_v<value_type>, "parameter_pack stores only values that can be copied");
 				_arguments.emplace_back(std::make_any<value_type>(std::forward<decltype(value)>(value)));
 			}
 		};

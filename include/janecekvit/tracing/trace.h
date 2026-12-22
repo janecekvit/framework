@@ -168,10 +168,10 @@ _Data format_line(std::basic_string_view<typename _Data::value_type> format, _Ar
 
 	try
 	{
-		std::tuple<decltype(resolve<char_type>(args))...> values{ resolve<char_type>(args)... };
+		std::tuple<decltype(details::resolve<char_type>(args))...> values{ details::resolve<char_type>(args)... };
 		return std::apply([format](auto&... value)
 			{
-				return vformat_line<_Data>(format, value...);
+				return details::vformat_line<_Data>(format, value...);
 			},
 			values);
 	}
@@ -469,14 +469,11 @@ protected:
 			return;
 		}
 
-		{
-			auto&& scope = _traceQueue.exclusive();
-			for (; scope->size() >= limit; _dropped_events++)
-				scope->pop_front();
+		auto&& scope = _traceQueue.exclusive();
+		for (; scope->size() >= limit; _dropped_events++)
+			scope->pop_front();
 
-			scope->emplace_back(std::move(new_event));
-		}
-
+		scope->emplace_back(std::move(new_event));
 		_event.notify_one();
 	}
 

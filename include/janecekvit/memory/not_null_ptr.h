@@ -43,7 +43,7 @@ class [[nodiscard]] not_null_ptr
 	template <constraints::pointer_type>
 	friend class not_null_ptr;
 
-	using deleter_type = std::conditional_t<std::is_pointer_v<_Type>, std::shared_ptr<const void>, std::monostate>;
+	using deleter_type = std::conditional_t<std::is_pointer_v<_Type>, std::shared_ptr<const volatile void>, std::monostate>;
 
 public:
 	not_null_ptr() = delete;
@@ -74,7 +74,7 @@ public:
 	}
 
 	template <typename _Fwd, typename _Deleter>
-		requires std::is_pointer_v<std::decay_t<_Fwd>> && std::convertible_to<_Fwd, _Type>
+		requires std::is_pointer_v<std::decay_t<_Fwd>> && std::convertible_to<_Fwd, _Type> && std::is_convertible_v<_Type, const volatile void*> && std::invocable<_Deleter&, _Type&>
 	constexpr explicit not_null_ptr(_Fwd&& ptr, _Deleter deleter)
 		: _pointer(std::forward<_Fwd>(ptr))
 	{
@@ -156,7 +156,8 @@ public:
 		return *_pointer;
 	}
 
-	constexpr operator _Type() const noexcept(noexcept(std::declval<_Type>()))
+	constexpr operator _Type() const noexcept(std::is_nothrow_copy_constructible_v<_Type>)
+		requires std::copy_constructible<_Type>
 	{
 		return _pointer;
 	}
@@ -168,10 +169,14 @@ public:
 
 	constexpr bool operator==(const not_null_ptr& other) const noexcept
 	{
-		return std::to_address(_pointer) == std::to_address(other._pointer);
+		if constexpr (std::is_pointer_v<_Type>)
+			return _pointer == other._pointer;
+		else
+			return std::to_address(_pointer) == std::to_address(other._pointer);
 	}
 
 	constexpr auto operator<=>(const not_null_ptr& other) const noexcept
+		requires(!std::is_function_v<std::remove_pointer_t<_Type>>)
 	{
 		return std::compare_three_way{}(std::to_address(_pointer), std::to_address(other._pointer));
 	}
@@ -233,7 +238,7 @@ inline constexpr not_null_ptr<_PointerType> make_not_null_ptr(_Args&&... args)
 }
 
 template <typename _Pointee, typename... _Args>
-	requires(std::constructible_from<_Pointee, _Args...> && !constraints::is_shared_ptr_v<_Pointee> && !constraints::is_unique_ptr_v<_Pointee>)
+	requires(std::constructible_from<_Pointee, _Args...> && std::is_object_v<_Pointee> && !std::is_array_v<_Pointee> && !constraints::is_shared_ptr_v<_Pointee> && !constraints::is_unique_ptr_v<_Pointee>)
 inline constexpr not_null_ptr<std::add_pointer_t<_Pointee>> make_not_null_ptr(_Args&&... args)
 {
 	return not_null_ptr<std::add_pointer_t<_Pointee>>(new _Pointee(std::forward<_Args>(args)...), owning);

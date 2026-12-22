@@ -78,6 +78,9 @@ concept resettable_through_get = requires(_Wrapper wrapper) {
 	wrapper.get().reset();
 };
 
+template <class _Pointee, class... _Args>
+concept can_make_not_null = requires(_Args&&... args) { memory::make_not_null_ptr<_Pointee>(std::forward<_Args>(args)...); };
+
 class test_not_null_ptr : public ::testing::Test
 {
 };
@@ -497,6 +500,57 @@ TEST_F(test_not_null_ptr, make_required_with_deleter_gives_pointer_to_deleter)
 	}
 
 	ASSERT_EQ(deleted, std::vector<int*>{ &value });
+}
+
+TEST_F(test_not_null_ptr, move_only_pointer_is_not_copied_out)
+{
+	static_assert(!std::is_convertible_v<const memory::not_null_ptr<std::unique_ptr<int>>&, std::unique_ptr<int>>);
+	static_assert(std::is_nothrow_convertible_v<const memory::not_null_ptr<std::shared_ptr<int>>&, std::shared_ptr<int>>);
+}
+
+TEST_F(test_not_null_ptr, deleter_has_to_take_pointer)
+{
+	static_assert(!std::is_constructible_v<memory::not_null_ptr<int*>, int*, int>);
+	static_assert(std::is_constructible_v<memory::not_null_ptr<int*>, int*, void (*)(int*)>);
+}
+
+TEST_F(test_not_null_ptr, only_single_objects_are_made_in_place)
+{
+	static_assert(!can_make_not_null<int[3]>);
+	static_assert(!can_make_not_null<int&, int&>);
+	static_assert(can_make_not_null<int, int>);
+}
+
+TEST_F(test_not_null_ptr, function_pointers_are_compared)
+{
+	using function = int (*)();
+	const memory::not_null_ptr<function> one(+[]()
+		{
+			return 1;
+		},
+		memory::non_owning);
+	const memory::not_null_ptr<function> two(+[]()
+		{
+			return 2;
+		},
+		memory::non_owning);
+
+	ASSERT_TRUE(one == one);
+	ASSERT_FALSE(one == two);
+}
+
+TEST_F(test_not_null_ptr, pointer_to_volatile_is_owned)
+{
+	int deleted = 0;
+	int value = 5;
+	{
+		const memory::not_null_ptr<volatile int*> pointer(&value, [&deleted](volatile int*)
+			{
+				++deleted;
+			});
+	}
+
+	ASSERT_EQ(deleted, 1);
 }
 
 #if defined(JANECEKVIT_TEST_RAW_POINTER_MAKE_REQUIRED_IS_DEPRECATED)

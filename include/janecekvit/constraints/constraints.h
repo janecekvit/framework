@@ -24,6 +24,7 @@ Purpose:	header file contains set of extended constraints to describe stl contai
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <semaphore>
 #include <shared_mutex>
 #include <sstream>
@@ -322,6 +323,15 @@ inline constexpr bool is_explicitly_convertible_v = is_explicitly_convertible<_T
 template <class _T, class _U>
 inline constexpr bool is_convertible_v = std::is_convertible_v<std::decay_t<_T>, _U> && !std::is_same_v<std::decay_t<_T>, _U>;
 
+/// <summary>
+/// A container in which a _Key can be found: by its member find(), or by comparing its elements from begin() to end().
+/// </summary>
+template <class _Container, class _Key>
+concept searchable_container = is_foundable_v<_Container, _Key> || (std::ranges::common_range<_Container> && requires(_Container& container, const _Key& key) {
+	{ *container.begin() == key } -> std::convertible_to<bool>;
+	container.end();
+});
+
 template <class _Condition, class _Lock>
 concept condition_variable_notify = requires(_Condition& condition, _Lock& lock) {
 	{
@@ -356,7 +366,7 @@ concept format_output = std::is_same_v<_String, std::string> || std::is_same_v<_
 
 #if defined(JANECEKVIT_HAS_STD_FORMAT)
 /// <summary>
-/// True when std::formatter<_Type, _Char> is enabled, cv and reference of _Type ignored; what std::formattable tells from C++23.
+/// True when std::formatter<_Type, _Char> is enabled, cv and reference of _Type ignored; for a _Type without them what std::formattable tells from C++23.
 /// </summary>
 template <class _Type, class _Char>
 concept has_formatter = std::default_initializable<std::formatter<std::remove_cvref_t<_Type>, _Char>>;

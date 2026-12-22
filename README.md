@@ -17,6 +17,7 @@ Header-only C++ library of small building blocks: exceptions with formatted text
   - [Synchronization primitives](#synchronization-primitives): [Concurrent Data Structures](#concurrent-data-structures), [Mirrored Resource Owner](#mirrored-resource-owner), [Lock-owner Mechanisms](#lock-owner-mechanisms), [Signalization](#signalization), [Wait for Multiple Signals](#wait-for-multiple-signals)
   - [Multi-threaded Extensions](#multi-threaded-extensions): [Async](#async), [Sync Thread Pool](#sync-thread-pool)
   - [Tracing and Logging](#tracing-and-logging)
+- [Migrating from 2.4](#migrating-from-24)
 - [Migrating from 2.3](#migrating-from-23)
 - [Migrating from 2.2](#migrating-from-22)
 - [Migrating from 2.0](#migrating-from-20)
@@ -25,7 +26,7 @@ Header-only C++ library of small building blocks: exceptions with formatted text
 
 ## Requirements
 
-C++20 or C++23. CI builds and tests the library with MSVC (Visual Studio 2026), GCC 14, Clang 18 and Apple Clang.
+C++20 or C++23. CI builds and tests the library with MSVC (Visual Studio 2026), GCC 14, Clang 18 and Apple Clang. An older language version is reported by an `#error`. RTTI has to be on (no `-fno-rtti`, no `/GR-`), because lock tracking, `type_map`, `resource_wrapper`, `recast` and tracing use `typeid` or `dynamic_cast`.
 
 Two parts depend on the standard library, and a macro from `janecekvit/compatibility/compiler_support.h` tells whether they are there:
 
@@ -45,7 +46,7 @@ include(FetchContent)
 FetchContent_Declare(
     framework
     GIT_REPOSITORY https://github.com/janecekvit/framework.git
-    GIT_TAG        v2.4.1 # pin a release tag or a commit
+    GIT_TAG        v2.5.0 # pin a release tag or a commit
 )
 FetchContent_MakeAvailable(framework)
 
@@ -62,7 +63,7 @@ cmake --install framework-build --prefix <prefix>
 ```
 
 ```cmake
-find_package(framework 2.4 REQUIRED)
+find_package(framework 2.5 REQUIRED)
 target_link_libraries(my_app PRIVATE framework::framework)
 ```
 
@@ -120,7 +121,7 @@ Example: [`examples/exception.cpp`](examples/exception.cpp)
 `janecekvit/extensions/extension_method.h` brings C#-style extension methods to any type, including standard and third-party types: `subject | extension` calls `extension(subject)`.
 
 - **`extension_method`** wraps a callable that takes the subject. **`extension_method_with_arguments`** wraps one that takes further arguments as well; `extension(arguments...)` binds them and returns an `extension_method`.
-- **Composition**: `first | second` is a new extension that applies `first`, then `second`.
+- **Composition**: `first | second` is a new extension that applies `first`, then `second`. When `first` gives a temporary and `second` a reference, the composition returns a copy, because the reference could point into the temporary. A pointer or a borrowed range given by `first`, such as a `std::span`, keeps the reference.
 - **Predicates**: `!extension`, `first && second` and `first || second` are new extensions, so a combined predicate has a name and can be passed to algorithms without a lambda. `&&` and `||` short-circuit when the predicate is applied.
 - **Function objects**: Every extension can be called as `extension(subject)`, so it works as a predicate or a projection in `std::ranges`.
 - **Compile-time checks**: A subject that the extension does not accept gives "no match for operator|" instead of an error inside the lambda. Application is `constexpr` and propagates `noexcept`; a stateless extension is an empty object.
@@ -158,7 +159,7 @@ Example: [`examples/not_null_ptr.cpp`](examples/not_null_ptr.cpp)
 
 #### Recast
 
-`janecekvit/memory/recast.h` casts a `std::unique_ptr` to a base or derived type. An empty pointer gives an empty pointer. When the object is not of the target type, it throws `std::bad_cast` and the source keeps its object.
+`janecekvit/memory/recast.h` casts a `std::unique_ptr` to a base or derived type. An empty pointer gives an empty pointer. When the object is not of the target type, it throws `std::bad_cast` and the source keeps its object. A cast that `dynamic_cast` cannot make, such as one down from a type without virtual functions or one that drops `const`, does not compile.
 
 ```cpp
 std::unique_ptr<base> item = std::make_unique<derived>();
@@ -182,7 +183,7 @@ std::wstring wide = utility::conversions::to_wstring(utf8_text);
 
 #### Finally
 
-`janecekvit/utility/finally.h` calls a function when the scope ends. The optional second callback gets a `std::exception` that the first one throws; an exception that the second one throws is swallowed.
+`janecekvit/utility/finally.h` calls a function when the scope ends. The optional second callback gets a `std::exception` that the first one throws; an exception that the second one throws is swallowed. A callback passed as a temporary is stored; one passed as a variable is held by reference and has to outlive the action.
 
 ```cpp
 const auto cleanup = utility::make_finally(
@@ -217,7 +218,7 @@ The second and the third template parameter of both choose who may write and who
 | `property<int, utility::public_access, owner>` | `owner` | anyone |
 | `property<int, owner, owner>` | `owner` | `owner` |
 
-`property` is read by conversion (`int x = obj.value`) and written by assignment or `set()`.
+`property` is read by conversion (`int x = obj.value`) and written by assignment or `set()`. A conversion that is explicit for `T` stays explicit: a `property<std::vector<int>>` does not take `= 5`.
 
 - **Reference and pointer**: With public access on both sides the value can be reached directly (`int& r = prop`, `prop->member`, `&prop`). With a private getter these belong to the owner, even when the setter is public.
 - **Reading with a private setter**: On a non-const object `int x = obj.value` selects the mutable reference, which is private then, and does not compile. Read through `std::as_const(obj).value`.
@@ -265,13 +266,13 @@ Example: [`examples/type_map.cpp`](examples/type_map.cpp)
 
 #### Parameter Pack
 
-`janecekvit/storage/parameter_pack.h` packs any number of arguments into one object, for example for a virtual function whose overrides take different arguments, and gives them back by type. `get_pack<Types...>()` throws `std::invalid_argument` when the number or a type of the arguments does not match. Arrays and pointers behave as in `type_map`.
+`janecekvit/storage/parameter_pack.h` packs any number of arguments into one object, for example for a virtual function whose overrides take different arguments, and gives them back by type, as copies. `get_pack<Types...>()` takes no reference types and throws `std::invalid_argument` when the number or a type of the arguments does not match. Arrays and pointers behave as in `type_map`.
 
 Example: [`examples/parameter_pack.cpp`](examples/parameter_pack.cpp)
 
 #### Resource Wrapper
 
-`janecekvit/storage/resource_wrapper.h` releases a resource with a custom deleter when the last copy of the wrapper goes out of scope. An optional callback gets the exception of a deleter that throws. As with `std::unique_ptr`, the deleter never runs for a resource equal to `nullptr`, such as the result of a failed `fopen`. `reset()` leaves a value-initialized resource in the wrapper and releases the old one at once, unless a copy of the wrapper still holds it. A move or an assignment of a wrapper takes the deleter and the callback along with the resource, also those without an assignment of their own, such as a lambda that captures; their move then has to be `noexcept`. A wrapper that cannot be created, because its allocation fails, releases the resource it was given. A constant wrapper iterates over constant elements. The callback may be left out even when its type is a `std::function`, and an exception that it throws is swallowed.
+`janecekvit/storage/resource_wrapper.h` releases a resource with a custom deleter when the last copy of the wrapper goes out of scope. An optional callback gets the exception of a deleter that throws. As with `std::unique_ptr`, the deleter never runs for a resource equal to `nullptr`, such as the result of a failed `fopen`. `reset()` leaves a value-initialized resource in the wrapper and releases the old one at once, unless a copy of the wrapper still holds it. A move or an assignment of a wrapper takes the deleter and the callback along with the resource, also those without an assignment of their own, such as a lambda that captures; their move then has to be `noexcept`. A wrapper that cannot be created, because an allocation or the copy of the deleter or the callback fails, releases the resource it was given. A wrapper that was moved from holds no resource: it converts to `false`, and until another wrapper is assigned to it only its conversion to `bool`, assignment and destruction may be used. A constant wrapper iterates over constant elements. The callback may be left out even when its type is a `std::function`, and an exception that it throws is swallowed.
 
 Example: [`examples/resource_wrapper.cpp`](examples/resource_wrapper.cpp)
 
@@ -284,7 +285,7 @@ Example: [`examples/resource_wrapper.cpp`](examples/resource_wrapper.cpp)
 - **Reading** gives const references and const iterators only; on maps use `at()` or `find()` instead of `operator[]`.
 - **Holder lifetime**: A reference, pointer or iterator from a holder is valid only while the holder lives. `const auto& values = owner.concurrent().get();` outlives the lock; Clang reports it as `-Wdangling`, other compilers stay silent. Keep the holder in a variable, or copy the value.
 - **Construction**: An owner takes a resource to move in, or `std::in_place` and the arguments to build it from: `concurrent::vector<int> numbers(std::in_place, 3, 7);`. The second also holds a resource that cannot be moved. Both constructors are explicit: a resource does not turn into an owner by itself.
-- **Shallow copy**: A copy of an owner shares the resource and its mutex, like a copy of a `std::shared_ptr`, and `set()` is seen by every copy. A move is such a copy as well: the source keeps the resource. Assigning one owner to another is not synchronized: do not assign to an owner while one of its holders lives.
+- **Shallow copy**: A copy of an owner shares the resource and its mutex, like a copy of a `std::shared_ptr`, and `set()` is seen by every copy. A move is such a copy as well: the source keeps the resource. Assigning one owner to another is not synchronized: do not assign to an owner while one of its holders lives. A holder may outlive the copy of the owner that it came from, as long as another copy lives.
 - **Who holds the lock**: See lock tracking in [Lock-owner Mechanisms](#lock-owner-mechanisms).
 
 Example: [`examples/concurrent.cpp`](examples/concurrent.cpp)
@@ -295,7 +296,7 @@ Example: [`examples/concurrent.cpp`](examples/concurrent.cpp)
 
 - **`read(callable)`** calls the callable with the instance that readers see and returns its result by value. Return a copy of the data: a `std::string_view`, a `std::span`, an iterator or a pointer into the instance is invalid once `read` has returned, because a writer changes the instance in place. Reads scale with the number of threads. A long read delays every writer.
 - **`update(callable)`** applies the change to one instance, switches the readers over to it, waits for the running reads to leave the other one and applies the change there too. The callable runs twice, so it must be deterministic: no random numbers, clocks, generated ids or moving out of captured state. A throw from the first run publishes nothing, a throw from the second keeps the change; both instances end equal either way.
-- **Deadlock**: `update()` from inside `read()` or `update()` of the same owner deadlocks, and so does a read that waits for something only the waiting writer can provide. Without `NDEBUG` the nested `update()` throws `std::logic_error` instead. Build every translation unit that shares an owner with the same `NDEBUG` setting.
+- **Deadlock**: `update()` from inside `read()` or `update()` of the same owner deadlocks, and so does a read that waits for something only the waiting writer can provide. Without `NDEBUG` the nested `update()` throws `std::logic_error` instead. Build everything that is linked together and includes `mirrored.h` with the same `NDEBUG` setting, also when no owner is shared: the linker keeps one of the two variants. MSVC refuses to link a mix (`LNK2038` for `janecekvit_mirrored_checks`).
 - **When not to use it**: for a change that cannot run twice, for writes that run back to back, or for a `T` that must not exist twice in memory. Use `concurrent::resource_owner` or a `std::mutex` there.
 
 `T` must be copy-constructible and copy-assignable. A reader that needs a snapshot beyond one call can keep a `std::shared_ptr<const X>` inside `T` and copy it out.
@@ -316,7 +317,7 @@ Example: [`examples/mirrored.cpp`](examples/mirrored.cpp)
 
 - **Reading it**: `get_exclusive_lock_details()` and `get_concurrent_lock_details()` tell who holds the lock now; a holder that waits on a condition variable does not hold it and is not listed until its wait returns. Copies of an owner share the mutex and tell the same, and a moved owner is such a copy. The `_release` types do not have them.
 - **Without a suffix**: The name means `_runtime` with `SYNCHRONIZATION_RUNTIME_TRACKING`, otherwise `_release` with `NDEBUG` or `SYNCHRONIZATION_NO_TRACKING`, otherwise `_debug`. Build everything that is linked together with the same setting, or use the names with a suffix; MSVC refuses to link a mix (`LNK2038` for `janecekvit_lock_tracking`).
-- **Logging**: `set_logging_callback` gets every tracked lock. The callback runs on the locking thread under the lock it reports, so it must not lock the same owner. Locks that it takes on other owners are not reported, but a tracked owner that it writes into reports to it every lock taken elsewhere, also the one of the code that reads the log, and the callback then waits for the lock it runs under. Write into an owner that is not tracked, `concurrent::resource_owner_release`, or into a `tracing::trace`. `set_logging_callback` and `clear_logging_callback` wait for a running callback to return; a lock acquired meanwhile is not reported.
+- **Logging**: `set_logging_callback` gets every tracked lock. The callback runs on the locking thread under the lock it reports, so it must not lock the same owner. Locks that it takes on other owners are not reported, but a tracked owner that it writes into reports to it every lock taken elsewhere, also the one of the code that reads the log, and the callback then waits for the lock it runs under. Write into an owner that is not tracked, `concurrent::resource_owner_release`, or into a `tracing::trace`. `set_logging_callback` and `clear_logging_callback` replace the callback at once and return when no call of a replaced one is running any more. Called from the callback itself, they take effect once it returns and wait for no other thread. The callback is released when the program ends. In a DLL on Windows, call `clear_logging_callback` before the process exits: Windows stops the threads first, and the release would wait forever for a call that one of them had not finished. A lock taken later, in the destructor of a static object, is not reported.
 
 Example: [`examples/lock_owner.cpp`](examples/lock_owner.cpp)
 
@@ -324,8 +325,8 @@ Example: [`examples/lock_owner.cpp`](examples/lock_owner.cpp)
 
 `janecekvit/synchronization/signal.h` lets threads wait for a signal, with a timeout or a predicate if needed. It works over `std::condition_variable_any`, `std::condition_variable` or `std::binary_semaphore`.
 
-- **Auto reset**: `signalize()` releases one waiter, `signalize_all()` (condition variables only) all current ones. When nobody waits, the signal stays set for the next waiter. A thread waits from its call of `wait` until that call returns.
-- **Predicate**: A wait with a predicate also ends once the predicate is true, and takes no signal then: a waiter that a signal woke and that leaves through its predicate passes the signal on to another waiter, or leaves it set when nobody else waits. The predicate runs under the lock of the caller only, never under a lock of the signal, so it may take the locks that the thread calling `signalize()` holds.
+- **Auto reset**: `signalize()` releases one waiter, `signalize_all()` (condition variables only) all current ones. Several calls release as many waiters as there are; when nobody waits, one signal stays set for the next waiter. A thread waits from its call of `wait` until that call returns.
+- **Predicate**: A wait with a predicate also ends once the predicate is true, and takes no signal then: a waiter that a signal woke and that leaves through its predicate passes the signal of `signalize()` on to another waiter, or leaves it set when nobody else waits. The predicate runs under the lock of the caller only, never under a lock of the signal, so it may take the locks that the thread calling `signalize()` holds.
 - **Manual reset** (condition variables only): The signal stays set and releases every waiter until `reset()`, like a Windows manual-reset event. Waiters blocked at the time of `signalize()` are released even when `reset()` follows at once.
 - **Lifetime**: A waiter may destroy the signal as soon as its wait has returned with the signal.
 
@@ -339,6 +340,7 @@ Example: [`examples/signal.cpp`](examples/signal.cpp)
 - **Order**: The state with the lowest value comes first. Put the one that must win, such as a stop request, first in the enum.
 - **Predicate**: A wait that its predicate ends while no state is signaled returns the state signalized last, and the value 0 of the enum when none ever was. Where that has to be told apart, give the enum a value 0 that is never signalized.
 - **Timeout**: `wait_for` and `wait_until` return an empty `std::optional` when the time runs out.
+- **Lifetime**: A waiter may destroy the object as soon as its wait has returned with a state.
 
 Example: [`examples/wait_for_multiple_signals.cpp`](examples/wait_for_multiple_signals.cpp)
 
@@ -397,6 +399,7 @@ How it behaves:
 - **A discarded `spawned_task` or `std::future`** leaves the work running and loses its exception.
 - **`completion_source<T>`** gives its task with `get_task()` and finishes it with `set_value(...)` or `set_exception(error)`. The source and its copies give the task once; a second `get_task()` throws `std::future_error`. Copies finish the same task, so a `std::function` can hold one. The first result wins, whichever copy and thread it comes from; a later call returns `false`, changes nothing and leaves its arguments as they were. The value is built inside `set_value`, and a call from another thread waits for it; the constructor of the value must not call the same source. When the last copy is destroyed without a result, the `co_await` throws `operation_canceled`. Move the source into the callback for that: a copy kept by the awaiting coroutine would never be destroyed. A source that was moved from has no task: its `get_task()`, `set_value(...)` and `set_exception(error)` throw `std::future_error`.
 - **No reference as a result**: `task<T&>` and `completion_source<T&>` do not compile. Return a pointer or a `std::reference_wrapper<T>`.
+- **No over-aligned result**: The compilers allocate the frame of a coroutine without regard to an alignment above `__STDCPP_DEFAULT_NEW_ALIGNMENT__`. Keep such a value and other over-aligned locals behind a `std::unique_ptr`.
 - **`when_all`** takes `task` and `spawned_task`, as arguments or in a `std::vector`, and gives the results in that order, `std::monostate` for a `task<>` among the arguments. The first exception in that order is rethrown once everything has finished.
 - **The thread after `co_await`** is the one that finished the awaited work, or the same one when the work had finished before. To move a coroutine for certain, write `co_await pool.schedule()`.
 - **`run` without a pool** calls `std::async` every time. That starts a new thread, which costs more than a pool; MSVC takes a thread of the Windows thread pool instead. The program waits for these threads when it ends; where they have to finish sooner, use a pool, whose destructor waits for them. In a DLL on Windows that wait never ends while a function still runs, because Windows stops the threads before it destroys the objects of the DLL; there, use a pool or wait for the work before the process exits.
@@ -420,7 +423,7 @@ Example: [`examples/async.cpp`](examples/async.cpp) uses every row of the table.
 
 - **`add_task`** queues a task; an exception it throws is discarded. **`add_waitable_task`** returns a `std::future` with the result or the exception. Both throw when the task cannot be copied or queued, or when it is a `std::packaged_task` without a task in it (`std::future_error`), and queue nothing then.
 - **`co_await pool.schedule()`** moves a coroutine to a thread of the pool, and `async::run(pool, function)` calls a function there; see [Async](#async).
-- **Destruction** runs every queued task first. **`clear()`** drops those that no worker has taken yet: the future of a dropped task throws `std::future_error`, and a dropped coroutine continues on the thread that called `clear()`, where its `co_await` throws `operation_canceled`.
+- **Destruction** runs every queued task first, also one that a running task queues meanwhile. A task must not destroy its own pool, for example as the last holder of a `std::shared_ptr` to it. **`clear()`** drops those that no worker has taken yet: the future of a dropped task throws `std::future_error`, and a dropped coroutine continues on the thread that called `clear()`, where its `co_await` throws `operation_canceled`.
 
 Example: [`examples/sync_thread_pool.cpp`](examples/sync_thread_pool.cpp)
 
@@ -439,6 +442,33 @@ Example: [`examples/sync_thread_pool.cpp`](examples/sync_thread_pool.cpp)
 - **Queue limit**: The queue of a `queued_trace` grows without a limit unless `set_queue_limit(n)` is set; a full queue then drops its oldest event, and `dropped_events()` counts them.
 
 Example: [`examples/trace.cpp`](examples/trace.cpp)
+
+## Migrating from 2.4
+
+Version 2.5 changes these signatures and behaviors:
+
+| 2.4 | 2.5 |
+| --- | --- |
+| a value converts to a `utility::property<T>` also by an explicit constructor of `T` | only where it converts to `T`; otherwise write `property = T(value)` |
+| `first \| second` of two extensions returns a reference that may point into the temporary result of `first` | it returns a copy; a type that cannot be copied does not compile. Let `first` return a pointer to keep the reference |
+| `storage::resource_wrapper` compares every resource that it can with `nullptr` | not a range or a type built from characters, such as `std::string`: the comparison would take `nullptr` for text. Its deleter always runs |
+| `operator bool`, `begin()`, `end()` and `size()` of `storage::resource_wrapper` are `noexcept` | only where the resource has them `noexcept`; a wrapper that was moved from converts to `false` |
+| `lock()` of a holder whose tracking cannot allocate throws and keeps the lock | it throws and releases the lock |
+| `set_logging_callback` and `clear_logging_callback` called from the callback deadlock | they take effect once the callback returns |
+| a holder waits with a `std::stop_token` on any condition variable | on `std::condition_variable_any` only; the other one did not compile |
+| files that include `mirrored.h` or `framework.h` link with a mix of `NDEBUG` settings | MSVC refuses to link them, also when none uses `mirrored` |
+| `storage::parameter_pack::get_pack<const T&>()` returns a dangling reference | it does not compile; ask for a `T` |
+| `to_locale_string` and `to_locale_wstring` stop at an embedded zero | they convert the whole text |
+| Two calls of `signal::signalize()` close together release one of two waiters | they release both |
+| a task calls the protected `sync_thread_pool::_work` with a stopped token while the pool is destroyed, and it returns | it waits for the running tasks, its caller included, and never returns |
+| `sync_thread_pool::add_task` drops an empty `std::packaged_task<int()>` | it throws `std::future_error`, as for `void()` |
+| `utility::property<T>` of a `T` without a default constructor, or of one that cannot be moved, seems to have the missing operation | the type traits tell the truth |
+| `memory::not_null_ptr<std::unique_ptr<T>>` seems to convert to `std::unique_ptr<T>` | it does not |
+| `thread::async::start` and `sync_wait` of a `task<const T>` give a `const T` | a `T` |
+| the protected `_owner` of a lock holder | `_records`, the state that the copies of an owner share |
+| the CMake option `ENABLE_CPPCHECK` | removed, it never ran |
+
+Constraints of `async::run`, `type_map::call_all`, `conversions::to_string`, `finally`, `signal`, `wait_for_multiple_signals`, `sync_thread_pool`, `container.h`, `recast`, `concurrent` and `not_null_ptr` now test what the function does with its arguments. They refuse calls that did not compile before, and accept a callable that can be called only as an lvalue.
 
 ## Migrating from 2.3
 

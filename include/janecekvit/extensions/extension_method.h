@@ -14,6 +14,7 @@ Purpose:	header file contains extension methods applied through operator |
 
 #include <concepts>
 #include <functional>
+#include <ranges>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -45,6 +46,18 @@ namespace details
 template <class _First, class _Second>
 class composed_extension
 {
+	template <class _Subject>
+	using first_result = std::invoke_result_t<const _First&, _Subject>;
+
+	template <class _Subject>
+	using second_result = std::invoke_result_t<const _Second&, first_result<_Subject>>;
+
+	template <class _FirstResult>
+	static constexpr bool _may_dangle = !std::is_reference_v<_FirstResult> && !std::is_pointer_v<_FirstResult> && !std::ranges::borrowed_range<_FirstResult>;
+
+	template <class _Subject>
+	using result_type = std::conditional_t<_may_dangle<first_result<_Subject>>, std::remove_cvref_t<second_result<_Subject>>, second_result<_Subject>>;
+
 public:
 	constexpr composed_extension(_First first, _Second second) noexcept(std::is_nothrow_move_constructible_v<_First> && std::is_nothrow_move_constructible_v<_Second>)
 		: _first(std::move(first))
@@ -53,8 +66,9 @@ public:
 	}
 
 	template <class _Subject>
-	constexpr auto operator()(_Subject&& subject) const noexcept(std::is_nothrow_invocable_v<const _First&, _Subject> && std::is_nothrow_invocable_v<const _Second&, std::invoke_result_t<const _First&, _Subject>>)
-		-> std::invoke_result_t<const _Second&, std::invoke_result_t<const _First&, _Subject>>
+		requires std::same_as<result_type<_Subject>, second_result<_Subject>> || std::convertible_to<second_result<_Subject>, result_type<_Subject>>
+	constexpr auto operator()(_Subject&& subject) const noexcept(std::is_nothrow_invocable_v<const _First&, _Subject> && std::is_nothrow_invocable_v<const _Second&, first_result<_Subject>> && (std::is_same_v<result_type<_Subject>, second_result<_Subject>> || std::is_nothrow_convertible_v<second_result<_Subject>, result_type<_Subject>>))
+		-> result_type<_Subject>
 	{
 		return std::invoke(_second, std::invoke(_first, std::forward<_Subject>(subject)));
 	}

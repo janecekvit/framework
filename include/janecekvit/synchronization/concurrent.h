@@ -45,6 +45,15 @@ namespace janecekvit::synchronization::concurrent
 template <class _Type, lock_tracking_policy _Policy = lock_tracking_disabled>
 class resource_owner_base;
 
+namespace details
+{
+template <class _Resource, class _Key>
+concept indexable = requires(_Resource& resource, const _Key& key) { resource[key]; };
+
+template <class _Resource, class _Key>
+concept gives_value_by_index = requires(_Resource& resource, const _Key& key) { { resource[key] } -> std::same_as<typename _Resource::value_type>; };
+} // namespace details
+
 /// <summary>
 /// Exclusive (read-write) access to the resource of a resource_owner_base for the lifetime of the holder.
 /// </summary>
@@ -56,13 +65,13 @@ class [[nodiscard]] exclusive_resource_holder : public exclusive_lock_holder<std
 public:
 	constexpr exclusive_resource_holder(resource_owner_base<_Type, _Policy>& owner)
 		: base_type(owner)
-		, _owner(&owner)
+		, _resource(owner._resource.get())
 	{
 	}
 
 	constexpr exclusive_resource_holder(resource_owner_base<_Type, _Policy>& owner, std::source_location&& location)
 		: base_type(owner, std::move(location), typeid(_Type))
-		, _owner(&owner)
+		, _resource(owner._resource.get())
 	{
 	}
 
@@ -72,7 +81,7 @@ public:
 
 	constexpr exclusive_resource_holder(exclusive_resource_holder&& other) noexcept
 		: base_type(std::move(other))
-		, _owner(other._owner)
+		, _resource(other._resource)
 	{
 	}
 
@@ -81,7 +90,7 @@ public:
 	constexpr exclusive_resource_holder& operator=(exclusive_resource_holder&& other) noexcept
 	{
 		base_type::operator=(std::move(other));
-		_owner = other._owner;
+		_resource = other._resource;
 		return *this;
 	}
 
@@ -93,33 +102,33 @@ public:
 	[[nodiscard]] constexpr _Type* operator->() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
-		return std::addressof(_owner->_get_resource());
+		return _resource;
 	}
 
 	[[nodiscard]] constexpr _Type& get() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
-		return _owner->_get_resource();
+		return *_resource;
 	}
 
 	template <class _FwdType>
-		requires std::is_constructible_v<_Type, _FwdType> || std::is_same_v<_Type, _FwdType>
+		requires std::constructible_from<_Type, _FwdType> && std::is_move_assignable_v<_Type>
 	constexpr void set(_FwdType&& object) const
 	{
 		this->_check_ownership();
-		_owner->_set_resource(std::forward<_FwdType>(object));
+		*_resource = _Type(std::forward<_FwdType>(object));
 	}
 
 	constexpr void swap(_Type& object) const
 	{
 		this->_check_ownership();
-		_owner->_swap_resource(object);
+		std::swap(object, *_resource);
 	}
 
 	[[nodiscard]] constexpr _Type move() const
 	{
 		this->_check_ownership();
-		return _owner->_move_resource();
+		return std::move(*_resource);
 	}
 
 	[[nodiscard]] constexpr _Type& operator()() const JANECEKVIT_LIFETIMEBOUND
@@ -131,42 +140,58 @@ public:
 	[[nodiscard]] constexpr decltype(auto) begin() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
-		return _owner->_get_resource().begin();
+		return _resource->begin();
 	}
 
 	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) end() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
-		return _owner->_get_resource().end();
+		return _resource->end();
 	}
 
 	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) size() const
 	{
 		this->_check_ownership();
-		return _owner->_get_resource().size();
+		return _resource->size();
 	}
 
 	template <class _Key>
 	[[nodiscard]] constexpr decltype(auto) operator[](const _Key& key) JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
-		return _owner->_get_resource()[key];
+		return (*_resource)[key];
+	}
+
+	template <class _Key>
+		requires details::gives_value_by_index<_Type, _Key>
+	[[nodiscard]] constexpr decltype(auto) operator[](const _Key& key)
+	{
+		this->_check_ownership();
+		return (*_resource)[key];
 	}
 
 	template <class _Key>
 	[[nodiscard]] constexpr decltype(auto) operator[](const _Key& key) const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
-		if constexpr (requires(const _Type& resource) { resource[key]; })
-			return std::as_const(_owner->_get_resource())[key];
+		if constexpr (details::indexable<const _Type, _Key>)
+			return std::as_const(*_resource)[key];
 		else
-			return std::as_const(_owner->_get_resource()[key]);
+			return std::as_const((*_resource)[key]);
+	}
+
+	template <class _Key>
+		requires details::gives_value_by_index<const _Type, _Key>
+	[[nodiscard]] constexpr decltype(auto) operator[](const _Key& key) const
+	{
+		this->_check_ownership();
+		return std::as_const(*_resource)[key];
 	}
 
 private:
-	resource_owner_base<_Type, _Policy>* _owner;
+	_Type* _resource;
 };
 
 /// <summary>
@@ -180,13 +205,13 @@ class [[nodiscard]] concurrent_resource_holder : public concurrent_lock_holder<s
 public:
 	constexpr concurrent_resource_holder(resource_owner_base<_Type, _Policy>& owner)
 		: base_type(owner)
-		, _owner(&owner)
+		, _resource(owner._resource.get())
 	{
 	}
 
 	constexpr concurrent_resource_holder(resource_owner_base<_Type, _Policy>& owner, std::source_location&& location)
 		: base_type(owner, std::move(location), typeid(_Type))
-		, _owner(&owner)
+		, _resource(owner._resource.get())
 	{
 	}
 
@@ -196,7 +221,7 @@ public:
 
 	constexpr concurrent_resource_holder(concurrent_resource_holder&& other) noexcept
 		: base_type(std::move(other))
-		, _owner(other._owner)
+		, _resource(other._resource)
 	{
 	}
 
@@ -205,7 +230,7 @@ public:
 	constexpr concurrent_resource_holder& operator=(concurrent_resource_holder&& other) noexcept
 	{
 		base_type::operator=(std::move(other));
-		_owner = other._owner;
+		_resource = other._resource;
 		return *this;
 	}
 
@@ -217,13 +242,13 @@ public:
 	[[nodiscard]] constexpr const _Type* operator->() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
-		return std::addressof(_owner->_get_resource());
+		return _resource;
 	}
 
 	[[nodiscard]] constexpr const _Type& get() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
-		return _owner->_get_resource();
+		return *_resource;
 	}
 
 	[[nodiscard]] constexpr const _Type& operator()() const JANECEKVIT_LIFETIMEBOUND
@@ -231,36 +256,44 @@ public:
 		return get();
 	}
 
-	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
+	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<const _Quantified&>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) begin() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
-		return _owner->_get_resource().begin();
+		return _resource->begin();
 	}
 
-	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
+	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<const _Quantified&>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) end() const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
-		return _owner->_get_resource().end();
+		return _resource->end();
 	}
 
-	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
+	template <class _Quantified = _Type, std::enable_if_t<constraints::is_container_v<const _Quantified&>, int> = 0>
 	[[nodiscard]] constexpr decltype(auto) size() const
 	{
 		this->_check_ownership();
-		return _owner->_get_resource().size();
+		return _resource->size();
 	}
 
 	template <class _Key>
 	[[nodiscard]] constexpr decltype(auto) operator[](const _Key& key) const JANECEKVIT_LIFETIMEBOUND
 	{
 		this->_check_ownership();
-		return _owner->_get_resource()[key];
+		return (*_resource)[key];
+	}
+
+	template <class _Key>
+		requires details::gives_value_by_index<const _Type, _Key>
+	[[nodiscard]] constexpr decltype(auto) operator[](const _Key& key) const
+	{
+		this->_check_ownership();
+		return (*_resource)[key];
 	}
 
 private:
-	const resource_owner_base<_Type, _Policy>* _owner;
+	const _Type* _resource;
 };
 
 /// <summary>
@@ -307,6 +340,7 @@ public:
 	}
 
 	constexpr explicit resource_owner_base(_Type&& object)
+		requires std::move_constructible<_Type>
 		: base_type()
 		, _resource(std::make_shared<_Type>(std::forward<_Type>(object)))
 	{
@@ -365,32 +399,6 @@ public:
 	}
 
 private:
-	template <class _FwdType>
-	constexpr void _set_resource(_FwdType&& object)
-	{
-		*_resource = _Type(std::forward<_FwdType>(object));
-	}
-
-	constexpr void _swap_resource(_Type& object)
-	{
-		std::swap(object, *_resource);
-	}
-
-	[[nodiscard]] constexpr _Type _move_resource()
-	{
-		return std::move(*_resource);
-	}
-
-	[[nodiscard]] constexpr _Type& _get_resource() noexcept
-	{
-		return *_resource;
-	}
-
-	[[nodiscard]] constexpr const _Type& _get_resource() const noexcept
-	{
-		return *_resource;
-	}
-
 	std::shared_ptr<_Type> _resource = std::make_shared<_Type>();
 };
 
