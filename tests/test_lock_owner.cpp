@@ -1828,5 +1828,98 @@ TEST_F(test_lock_owner, wait_with_stop_token_needs_condition_variable_any)
 }
 #endif
 
+TEST_F(test_lock_owner, new_callback_is_used_while_replaced_one_still_runs)
+{
+	std::promise<void> replaced_entered;
+	std::promise<void> replaced_release;
+	std::promise<void> new_entered;
+	std::atomic<bool> replaced_called = false;
+	std::atomic<bool> new_called = false;
+	std::atomic<bool> stop = false;
+	debug_owner reporting_owner;
+	debug_owner other_owner;
+	synchronization::lock_tracking_enabled::set_logging_callback(
+		[&, released = replaced_release.get_future().share()](const synchronization::lock_information&, const void*)
+		{
+			if (replaced_called.exchange(true))
+				return;
+
+			replaced_entered.set_value();
+			released.wait();
+		});
+	auto reporting = std::async(std::launch::async, [&reporting_owner]()
+		{
+			reporting_owner.exclusive().unlock();
+		});
+	replaced_entered.get_future().wait();
+
+	auto replacing = std::async(std::launch::async, [&]()
+		{
+			synchronization::lock_tracking_enabled::set_logging_callback(
+				[&](const synchronization::lock_information&, const void*)
+				{
+					if (!new_called.exchange(true))
+						new_entered.set_value();
+				});
+		});
+	auto locking = std::async(std::launch::async, [&]()
+		{
+			while (!stop)
+				other_owner.exclusive().unlock();
+		});
+	const auto new_used = new_entered.get_future().wait_for(wait_timeout);
+	const auto replaced = replacing.wait_for(0ms);
+	stop = true;
+	replaced_release.set_value();
+	locking.wait();
+	replacing.wait();
+
+	ASSERT_EQ(new_used, std::future_status::ready);
+	ASSERT_EQ(replaced, std::future_status::timeout);
+}
+
+TEST_F(test_lock_owner, callback_clearing_itself_waits_for_no_other_callback)
+{
+	std::promise<void> first_entered;
+	std::promise<void> release;
+	std::atomic<bool> first_called = false;
+	debug_owner first_owner;
+	debug_owner second_owner;
+	synchronization::lock_tracking_enabled::set_logging_callback(
+		[&, released = release.get_future().share()](const synchronization::lock_information&, const void*)
+		{
+			if (first_called.exchange(true))
+			{
+				synchronization::lock_tracking_enabled::clear_logging_callback();
+				return;
+			}
+
+			first_entered.set_value();
+			released.wait();
+		});
+	auto first = std::async(std::launch::async, [&first_owner]()
+		{
+			first_owner.exclusive().unlock();
+		});
+	first_entered.get_future().wait();
+	auto second = std::async(std::launch::async, [&second_owner]()
+		{
+			second_owner.exclusive().unlock();
+		});
+	const auto second_finished = second.wait_for(wait_timeout);
+
+	auto clearing = std::async(std::launch::async, []()
+		{
+			synchronization::lock_tracking_enabled::clear_logging_callback();
+		});
+	const auto cleared_during_first = clearing.wait_for(50ms);
+	release.set_value();
+	const auto cleared_after_first = clearing.wait_for(wait_timeout);
+
+	ASSERT_EQ(second_finished, std::future_status::ready);
+	ASSERT_EQ(cleared_during_first, std::future_status::timeout);
+	ASSERT_EQ(cleared_after_first, std::future_status::ready);
+}
+
 } // namespace
 } // namespace framework_tests

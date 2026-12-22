@@ -243,18 +243,10 @@ public:
 		requires std::is_invocable_v<std::decay_t<_Fn>&> && std::constructible_from<std::decay_t<_Fn>, _Fn>
 	void add_task(_Fn&& fn)
 	{
-		std::scoped_lock lock(_mutex);
-		_tasks.emplace([function = std::forward<_Fn>(fn)]() mutable
+		_queue([function = std::forward<_Fn>(fn)]() mutable
 			{
-				try
-				{
-					std::invoke(function);
-				}
-				catch (...)
-				{
-				}
+				std::invoke(function);
 			});
-		_condition.notify_one();
 	}
 
 	template <class _R>
@@ -263,9 +255,7 @@ public:
 		if (!fn.valid())
 			throw std::future_error(std::future_errc::no_state);
 
-		std::scoped_lock lock(_mutex);
-		_tasks.emplace(std::move(fn));
-		_condition.notify_one();
+		_queue(std::move(fn));
 	}
 
 	template <typename _Fn>
@@ -278,10 +268,8 @@ public:
 	template <class _R>
 	[[nodiscard]] std::future<_R> add_waitable_task(std::packaged_task<_R()>&& fn)
 	{
-		std::scoped_lock lock(_mutex);
 		auto future = fn.get_future();
-		_tasks.emplace(std::move(fn));
-		_condition.notify_one();
+		_queue(std::move(fn));
 		return future;
 	}
 
@@ -338,7 +326,13 @@ protected:
 			++_running_tasks;
 			lock.unlock();
 
-			current_task();
+			try
+			{
+				current_task();
+			}
+			catch (...)
+			{
+			}
 			current_task = {};
 
 			lock.lock();
@@ -360,6 +354,13 @@ protected:
 	}
 
 private:
+	void _queue(task queued)
+	{
+		std::scoped_lock lock(_mutex);
+		_tasks.push(std::move(queued));
+		_condition.notify_one();
+	}
+
 	static size_t _require_workers(size_t size)
 	{
 		if (size == 0)

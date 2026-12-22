@@ -20,7 +20,10 @@ Purpose:	header file contains lock ownership tracking for concurrent containers.
 #include <cerrno>
 #include <chrono>
 #include <concepts>
+#include <condition_variable>
 #include <csignal>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -30,6 +33,7 @@ Purpose:	header file contains lock ownership tracking for concurrent containers.
 #include <stop_token>
 #include <system_error>
 #include <thread>
+#include <tuple>
 #include <type_traits>
 #include <typeindex>
 #include <unordered_map>
@@ -156,8 +160,12 @@ private:
 
 	struct logging_state
 	{
-		std::shared_mutex mutex;
-		lock_event_callback callback;
+		std::mutex mutex;
+		std::condition_variable replaced_finished;
+		std::shared_ptr<const lock_event_callback> callback;
+		std::uint64_t generation = 0;
+		std::size_t running = 0;
+		std::size_t running_replaced = 0;
 	};
 
 	static void _install(replacement&& callback)
@@ -168,10 +176,25 @@ private:
 			return;
 		}
 
+		const auto replaced = _replace(std::move(callback));
 		logging_state& state = _logging_state();
 		std::unique_lock lock(state.mutex);
-		_has_logging_callback().store(callback.has_value(), std::memory_order_release);
-		state.callback = callback ? std::move(*callback) : nullptr;
+		state.replaced_finished.wait(lock, [&state]()
+			{
+				return state.running_replaced == 0;
+			});
+	}
+
+	static std::shared_ptr<const lock_event_callback> _replace(replacement&& callback)
+	{
+		auto installed = callback ? std::make_shared<const lock_event_callback>(std::move(*callback)) : nullptr;
+		logging_state& state = _logging_state();
+		std::lock_guard lock(state.mutex);
+		_has_logging_callback().store(installed != nullptr, std::memory_order_release);
+		state.callback.swap(installed);
+		state.running_replaced += std::exchange(state.running, 0);
+		++state.generation;
+		return installed;
 	}
 
 	static void _log_event(const lock_information& lock_info, const void* mutex_ptr) noexcept
@@ -184,9 +207,23 @@ private:
 		try
 		{
 			logging_state& state = _logging_state();
-			std::shared_lock lock(state.mutex, std::try_to_lock);
-			if (lock && state.callback)
-				state.callback(lock_info, mutex_ptr);
+			std::unique_lock lock(state.mutex);
+			if (auto callback = state.callback)
+			{
+				const auto generation = state.generation;
+				++state.running;
+				lock.unlock();
+				const auto finished = utility::make_finally([&]()
+					{
+						callback.reset();
+						lock.lock();
+						if (generation == state.generation)
+							--state.running;
+						else if (--state.running_replaced == 0)
+							state.replaced_finished.notify_all();
+					});
+				(*callback)(lock_info, mutex_ptr);
+			}
 		}
 		catch (...)
 		{
@@ -196,7 +233,7 @@ private:
 		try
 		{
 			if (running.requested)
-				_install(std::move(*running.requested));
+				std::ignore = _replace(std::move(*running.requested));
 		}
 		catch (...)
 		{

@@ -317,7 +317,7 @@ Example: [`examples/mirrored.cpp`](examples/mirrored.cpp)
 
 - **Reading it**: `get_exclusive_lock_details()` and `get_concurrent_lock_details()` tell who holds the lock now; a holder that waits on a condition variable does not hold it and is not listed until its wait returns. Copies of an owner share the mutex and tell the same, and a moved owner is such a copy. The `_release` types do not have them.
 - **Without a suffix**: The name means `_runtime` with `SYNCHRONIZATION_RUNTIME_TRACKING`, otherwise `_release` with `NDEBUG` or `SYNCHRONIZATION_NO_TRACKING`, otherwise `_debug`. Build everything that is linked together with the same setting, or use the names with a suffix; MSVC refuses to link a mix (`LNK2038` for `janecekvit_lock_tracking`).
-- **Logging**: `set_logging_callback` gets every tracked lock. The callback runs on the locking thread under the lock it reports, so it must not lock the same owner. Locks that it takes on other owners are not reported, but a tracked owner that it writes into reports to it every lock taken elsewhere, also the one of the code that reads the log, and the callback then waits for the lock it runs under. Write into an owner that is not tracked, `concurrent::resource_owner_release`, or into a `tracing::trace`. `set_logging_callback` and `clear_logging_callback` wait for a running callback to return; a lock acquired meanwhile is not reported. Called from the callback itself, they take effect once it returns. The callback is released when the program ends; a lock taken later, in the destructor of a static object, is not reported.
+- **Logging**: `set_logging_callback` gets every tracked lock. The callback runs on the locking thread under the lock it reports, so it must not lock the same owner. Locks that it takes on other owners are not reported, but a tracked owner that it writes into reports to it every lock taken elsewhere, also the one of the code that reads the log, and the callback then waits for the lock it runs under. Write into an owner that is not tracked, `concurrent::resource_owner_release`, or into a `tracing::trace`. `set_logging_callback` and `clear_logging_callback` replace the callback at once and return when no call of a replaced one is running any more. Called from the callback itself, they take effect once it returns and wait for no other thread. The callback is released when the program ends; a lock taken later, in the destructor of a static object, is not reported.
 
 Example: [`examples/lock_owner.cpp`](examples/lock_owner.cpp)
 
@@ -325,7 +325,7 @@ Example: [`examples/lock_owner.cpp`](examples/lock_owner.cpp)
 
 `janecekvit/synchronization/signal.h` lets threads wait for a signal, with a timeout or a predicate if needed. It works over `std::condition_variable_any`, `std::condition_variable` or `std::binary_semaphore`.
 
-- **Auto reset**: `signalize()` releases one waiter, `signalize_all()` (condition variables only) all current ones. When nobody waits, the signal stays set for the next waiter. A thread waits from its call of `wait` until that call returns.
+- **Auto reset**: `signalize()` releases one waiter, `signalize_all()` (condition variables only) all current ones. Several calls release as many waiters as there are; when nobody waits, one signal stays set for the next waiter. A thread waits from its call of `wait` until that call returns.
 - **Predicate**: A wait with a predicate also ends once the predicate is true, and takes no signal then: a waiter that a signal woke and that leaves through its predicate passes the signal on to another waiter, or leaves it set when nobody else waits. The predicate runs under the lock of the caller only, never under a lock of the signal, so it may take the locks that the thread calling `signalize()` holds.
 - **Manual reset** (condition variables only): The signal stays set and releases every waiter until `reset()`, like a Windows manual-reset event. Waiters blocked at the time of `signalize()` are released even when `reset()` follows at once.
 - **Lifetime**: A waiter may destroy the signal as soon as its wait has returned with the signal.
@@ -459,6 +459,7 @@ Version 2.5 changes these signatures and behaviors:
 | files that include `mirrored.h` or `framework.h` link with a mix of `NDEBUG` settings | MSVC refuses to link them, also when none uses `mirrored` |
 | `storage::parameter_pack::get_pack<const T&>()` returns a dangling reference | it does not compile; ask for a `T` |
 | `to_locale_string` and `to_locale_wstring` stop at an embedded zero | they convert the whole text |
+| Two calls of `signal::signalize()` close together release one of two waiters | they release both |
 | `sync_thread_pool::add_task` drops an empty `std::packaged_task<int()>` | it throws `std::future_error`, as for `void()` |
 | `utility::property<T>` of a `T` without a default constructor, or of one that cannot be moved, seems to have the missing operation | the type traits tell the truth |
 | `memory::not_null_ptr<std::unique_ptr<T>>` seems to convert to `std::unique_ptr<T>` | it does not |

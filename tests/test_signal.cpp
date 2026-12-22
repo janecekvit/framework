@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <concepts>
 #include <condition_variable>
 #include <future>
 #include <gtest/gtest.h>
@@ -242,6 +243,56 @@ struct lvalue_only_predicate
 	{
 		return true;
 	}
+};
+
+template <class _Signal, class _Predicate>
+[[nodiscard]] bool wait_for_signal(_Signal& signal, _Predicate&& predicate)
+{
+	if constexpr (std::same_as<_Signal, semaphore_signal>)
+	{
+		return signal.wait_for(wait_timeout, predicate);
+	}
+	else
+	{
+		std::mutex mutex;
+		std::unique_lock lock(mutex);
+		return signal.wait_for(lock, wait_timeout, predicate);
+	}
+}
+
+template <class _Signal>
+struct signals_of_two_waiters
+{
+	explicit signals_of_two_waiters(bool leaves_through_predicate)
+	{
+		std::latch waiting{ 2 };
+		std::latch signalized{ 1 };
+		auto wait = [&]()
+		{
+			return wait_for_signal(signal, [&, announced = false]() mutable
+				{
+					if (std::exchange(announced, true))
+						return false;
+
+					waiting.count_down();
+					signalized.wait();
+					return leaves_through_predicate;
+				});
+		};
+		auto first_waiter = std::async(std::launch::async, wait);
+		auto second_waiter = std::async(std::launch::async, wait);
+		waiting.wait();
+		signal.signalize();
+		signal.signalize();
+		signal.signalize();
+		signalized.count_down();
+		first_released = first_waiter.get();
+		second_released = second_waiter.get();
+	}
+
+	_Signal signal;
+	bool first_released = false;
+	bool second_released = false;
 };
 
 class test_signal : public ::testing::Test
@@ -1100,6 +1151,84 @@ TEST_F(test_signal, predicate_needs_only_call_through_lvalue)
 	semaphore_signal signal;
 
 	ASSERT_TRUE(signal.wait_for(10s, lvalue_only_predicate{}));
+}
+
+TEST_F(test_signal, semaphore_signals_close_together_release_as_many_waiters)
+{
+	const signals_of_two_waiters<semaphore_signal> waiters(false);
+
+	ASSERT_TRUE(waiters.first_released);
+	ASSERT_TRUE(waiters.second_released);
+	ASSERT_FALSE(waiters.signal.is_signalized());
+}
+
+TEST_F(test_signal, semaphore_waiters_leaving_through_predicate_leave_one_signal)
+{
+	signals_of_two_waiters<semaphore_signal> waiters(true);
+	const auto never = []()
+	{
+		return false;
+	};
+
+	ASSERT_TRUE(waiters.signal.is_signalized());
+	ASSERT_TRUE(wait_for_signal(waiters.signal, never));
+	ASSERT_FALSE(waiters.signal.is_signalized());
+}
+
+TEST_F(test_signal, condition_signals_close_together_release_as_many_waiters)
+{
+	const signals_of_two_waiters<condition_signal> waiters(false);
+
+	ASSERT_TRUE(waiters.first_released);
+	ASSERT_TRUE(waiters.second_released);
+	ASSERT_FALSE(waiters.signal.is_signalized());
+}
+
+TEST_F(test_signal, condition_waiters_leaving_through_predicate_leave_one_signal)
+{
+	signals_of_two_waiters<condition_signal> waiters(true);
+	const auto never = []()
+	{
+		return false;
+	};
+
+	ASSERT_TRUE(waiters.signal.is_signalized());
+	ASSERT_TRUE(wait_for_signal(waiters.signal, never));
+	ASSERT_FALSE(waiters.signal.is_signalized());
+}
+
+TEST_F(test_signal, signalize_all_releases_waiter_in_its_first_predicate)
+{
+	condition_signal signal;
+	std::latch first_waiting{ 1 };
+	std::latch second_waiting{ 1 };
+	std::latch signalized{ 1 };
+	auto first_waiter = std::async(std::launch::async, [&]()
+		{
+			std::unique_lock lock(_condition_mutex);
+			first_waiting.count_down();
+			signal.wait(lock);
+		});
+	wait_until_waiters_released_mutex(first_waiting);
+	auto second_waiter = std::async(std::launch::async, [&]()
+		{
+			return wait_for_signal(signal, [&, announced = false]() mutable
+				{
+					if (!std::exchange(announced, true))
+					{
+						second_waiting.count_down();
+						signalized.wait();
+					}
+					return false;
+				});
+		});
+	second_waiting.wait();
+
+	signal.signalize_all();
+	signalized.count_down();
+
+	ASSERT_TRUE(finishes_in_time(first_waiter));
+	ASSERT_TRUE(second_waiter.get());
 }
 
 } // namespace

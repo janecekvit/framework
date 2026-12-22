@@ -17,6 +17,7 @@
 #include <chrono>
 #include <format>
 #include <future>
+#include <memory>
 #include <optional>
 #include <source_location>
 #include <stdexcept>
@@ -1123,6 +1124,23 @@ TEST_F(test_trace, longest_timeout_waits_for_line)
 
 	ASSERT_EQ(status_before_line, std::future_status::timeout);
 	ASSERT_TRUE(waiting.get().has_value());
+}
+
+TEST_F(test_trace, queue_may_be_destroyed_as_soon_as_last_event_is_taken)
+{
+	for (int round = 0; round < 5000; round++)
+	{
+		auto trace = std::make_unique<tracing::queued_trace<>>();
+		auto writer = std::async(std::launch::async, [written = trace.get()]()
+			{
+				written->log(tracing::level::info, L"last");
+			});
+
+		while (!trace->get_next_trace())
+			std::this_thread::yield();
+		trace.reset();
+		writer.get();
+	}
 }
 
 } // namespace

@@ -71,9 +71,12 @@ public:
 	void wait(_Lock& lock, _Predicate&& predicate) const
 		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate&>
 	{
-		std::ignore = _wait_on_condition(lock, predicate, [this](std::unique_lock<std::mutex>& state_lock)
+		std::ignore = _wait_for_release(predicate, [this, &lock](std::unique_lock<std::mutex>& state_lock)
 			{
+				lock.unlock();
 				_primitive.wait(state_lock);
+				state_lock.unlock();
+				lock.lock();
 				return false;
 			});
 	}
@@ -88,14 +91,12 @@ public:
 	void wait(_Predicate&& predicate) const
 		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate&>
 	{
-		const auto initial_version = _get_initial_version();
-		bool woken = false;
-		const auto leaving = _pass_signal_on_when_leaving(woken);
-		while (!(predicate() || _check_signal(initial_version)))
-		{
-			_primitive.acquire();
-			woken = true;
-		}
+		std::ignore = _wait_for_release(predicate, [this](std::unique_lock<std::mutex>& state_lock)
+			{
+				state_lock.unlock();
+				_primitive.acquire();
+				return false;
+			});
 	}
 
 	template <class _Lock, class _Rep, class _Period>
@@ -137,9 +138,13 @@ public:
 	[[nodiscard]] bool wait_until(_Lock& lock, const std::chrono::time_point<_Clock, _Duration>& abs_time, _Predicate&& predicate) const
 		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate&>
 	{
-		return _wait_on_condition(lock, predicate, [this, &abs_time](std::unique_lock<std::mutex>& state_lock)
+		return _wait_for_release(predicate, [this, &lock, &abs_time](std::unique_lock<std::mutex>& state_lock)
 			{
-				return _primitive.wait_until(state_lock, abs_time) == std::cv_status::timeout;
+				lock.unlock();
+				const bool timed_out = _primitive.wait_until(state_lock, abs_time) == std::cv_status::timeout;
+				state_lock.unlock();
+				lock.lock();
+				return timed_out;
 			});
 	}
 
@@ -154,31 +159,28 @@ public:
 	[[nodiscard]] bool wait_until(const std::chrono::time_point<_Clock, _Duration>& abs_time, _Predicate&& predicate) const
 		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate&>
 	{
-		const auto initial_version = _get_initial_version();
-		bool woken = false;
-		const auto leaving = _pass_signal_on_when_leaving(woken);
-		while (!(predicate() || _check_signal(initial_version)))
-		{
-			if (!_primitive.try_acquire_until(abs_time))
-				return predicate() || _check_signal(initial_version);
-
-			woken = true;
-		}
-
-		return true;
+		return _wait_for_release(predicate, [this, &abs_time](std::unique_lock<std::mutex>& state_lock)
+			{
+				state_lock.unlock();
+				return !_primitive.try_acquire_until(abs_time);
+			});
 	}
 
 	void signalize()
-		requires constraints::condition_variable_type<_SyncPrimitive>
 	{
 		std::lock_guard lock(_state.state_mutex);
-		_state.signalized.store(true, std::memory_order_release);
 		_state.signal_version.fetch_add(1, std::memory_order_acq_rel);
 
 		if constexpr (_ManualReset)
+		{
+			_state.pending_signals.store(1, std::memory_order_release);
 			_primitive.notify_all();
+		}
 		else
-			_primitive.notify_one();
+		{
+			_keep_signals(_state.pending_signals.load(std::memory_order_relaxed) + 1);
+			_wake_one();
+		}
 	}
 
 	void signalize_all()
@@ -187,41 +189,31 @@ public:
 		std::lock_guard lock(_state.state_mutex);
 		_state.signal_version.fetch_add(1, std::memory_order_acq_rel);
 
-		// Auto reset: current waiters are released by the version; the flag is kept for a next waiter only when nobody waits.
+		// Auto reset: current waiters are released by the version; a signal is kept for a next waiter only when nobody waits.
 		if constexpr (_ManualReset)
 		{
-			_state.signalized.store(true, std::memory_order_release);
+			_state.pending_signals.store(1, std::memory_order_release);
 		}
 		else
 		{
 			_state.auto_reset_version.fetch_add(1, std::memory_order_acq_rel);
-			_state.signalized.store(_state.waiters == 0, std::memory_order_release);
+			_state.pending_signals.store(_state.waiters == 0 ? 1 : 0, std::memory_order_release);
 		}
 
 		_primitive.notify_all();
-	}
-
-	void signalize()
-		requires constraints::semaphore_type<_SyncPrimitive, 1>
-	{
-		std::lock_guard lock(_state.state_mutex);
-		_state.signalized.store(true, std::memory_order_release);
-		_state.signal_version.fetch_add(1, std::memory_order_acq_rel);
-		std::ignore = _primitive.try_acquire();
-		_primitive.release();
 	}
 
 	void reset()
 		requires _ManualReset
 	{
 		std::lock_guard lock(_state.state_mutex);
-		_state.signalized.store(false, std::memory_order_release);
+		_state.pending_signals.store(0, std::memory_order_release);
 		_state.manual_reset_version.fetch_add(1, std::memory_order_acq_rel);
 	}
 
 	[[nodiscard]] bool is_signalized() const noexcept
 	{
-		return _state.signalized.load(std::memory_order_acquire);
+		return _state.pending_signals.load(std::memory_order_acquire) != 0;
 	}
 
 	[[nodiscard]] std::uint64_t get_signal_version() const noexcept
@@ -240,17 +232,11 @@ private:
 		return false;
 	};
 
-	template <class _Lock, class _Predicate, class _Block>
-	[[nodiscard]] bool _wait_on_condition(_Lock& lock, _Predicate& predicate, _Block&& block) const
+	template <class _Predicate, class _Block>
+	[[nodiscard]] bool _wait_for_release(_Predicate& predicate, _Block&& block) const
 	{
-		if (predicate())
-			return true;
-
 		std::unique_lock state_lock(_state.state_mutex);
 		const auto initial_version = _get_initial_version();
-		if (_check_signal(initial_version))
-			return true;
-
 		++_state.waiters;
 		const auto counted = utility::make_finally([this, &state_lock]()
 			{
@@ -260,17 +246,15 @@ private:
 				--_state.waiters;
 				if constexpr (!_ManualReset)
 				{
-					if (_state.waiters > 0 && _state.signalized.load(std::memory_order_acquire))
-						_primitive.notify_one();
+					_keep_signals(_state.pending_signals.load(std::memory_order_relaxed));
+					if (_state.waiters > 0 && is_signalized())
+						_wake_one();
 				}
 			});
+		state_lock.unlock();
 
-		for (;;)
+		for (bool timed_out = false;;)
 		{
-			lock.unlock();
-			const bool timed_out = block(state_lock);
-			state_lock.unlock();
-			lock.lock();
 			if (predicate())
 				return true;
 
@@ -280,20 +264,28 @@ private:
 
 			if (timed_out)
 				return false;
+
+			timed_out = block(state_lock);
 		}
 	}
 
-	[[nodiscard]] auto _pass_signal_on_when_leaving(const bool& woken) const
+	void _keep_signals(std::uint64_t count) const noexcept
 	{
-		return utility::make_finally([this, &woken]()
-			{
-				std::lock_guard lock(_state.state_mutex);
-				if (woken && _state.signalized.load(std::memory_order_acquire))
-				{
-					std::ignore = _primitive.try_acquire();
-					_primitive.release();
-				}
-			});
+		const std::uint64_t limit = _state.waiters == 0 ? 1 : _state.waiters;
+		_state.pending_signals.store(count < limit ? count : limit, std::memory_order_release);
+	}
+
+	void _wake_one() const
+	{
+		if constexpr (constraints::condition_variable_type<_SyncPrimitive>)
+		{
+			_primitive.notify_one();
+		}
+		else
+		{
+			std::ignore = _primitive.try_acquire();
+			_primitive.release();
+		}
 	}
 
 	std::uint64_t _get_initial_version() const noexcept
@@ -314,7 +306,7 @@ private:
 		if (_state.signal_version.load(std::memory_order_acquire) != initial_version)
 			return true;
 
-		return _state.signalized.load(std::memory_order_acquire);
+		return is_signalized();
 	}
 
 	bool _check_signal(std::uint64_t initial_version) const noexcept
@@ -323,13 +315,17 @@ private:
 		if (_state.auto_reset_version.load(std::memory_order_acquire) != initial_version)
 			return true;
 
-		return _state.signalized.exchange(false, std::memory_order_acq_rel);
+		if (!is_signalized())
+			return false;
+
+		_state.pending_signals.fetch_sub(1, std::memory_order_acq_rel);
+		return true;
 	}
 
 	struct signal_state
 	{
 		mutable std::mutex state_mutex;
-		std::atomic<bool> signalized{ false };
+		std::atomic<std::uint64_t> pending_signals{ 0 };
 		std::atomic<std::uint64_t> signal_version{ 0 };
 		std::atomic<std::uint64_t> auto_reset_version{ 0 };
 		std::atomic<std::uint64_t> manual_reset_version{ 0 };

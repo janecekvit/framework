@@ -469,14 +469,11 @@ protected:
 			return;
 		}
 
-		{
-			auto&& scope = _traceQueue.exclusive();
-			for (; scope->size() >= limit; _dropped_events++)
-				scope->pop_front();
+		auto&& scope = _traceQueue.exclusive();
+		for (; scope->size() >= limit; _dropped_events++)
+			scope->pop_front();
 
-			scope->emplace_back(std::move(new_event));
-		}
-
+		scope->emplace_back(std::move(new_event));
 		_event.notify_one();
 	}
 
