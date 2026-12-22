@@ -333,10 +333,10 @@ protected:
 	template <typename _FwdType>
 	[[nodiscard]] constexpr std::shared_ptr<_Resource> _create_resource(_FwdType&& resource, const _ResourceDeleter& deleter, const _ExceptionCallback& exception_callback)
 	{
+		std::shared_ptr<owned_resource> owned;
 		try
 		{
-			auto owned = std::make_shared<owned_resource>(std::forward<_FwdType>(resource), deleter, exception_callback);
-			return std::shared_ptr<_Resource>(owned, owned->resource.get());
+			owned = std::make_shared<owned_resource>(std::forward<_FwdType>(resource), deleter, exception_callback);
 		}
 		catch (...)
 		{
@@ -352,6 +352,12 @@ protected:
 
 			throw;
 		}
+
+		_Resource* created = owned->resource.get();
+		return std::shared_ptr<_Resource>(created, [owned = std::move(owned)](_Resource*) mutable noexcept
+			{
+				owned.reset();
+			});
 	}
 
 	static void _release(_Resource& released, const _ResourceDeleter& deleter, [[maybe_unused]] const _ExceptionCallback& exception_callback) noexcept

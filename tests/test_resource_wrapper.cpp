@@ -305,6 +305,10 @@ struct mutable_range
 	int value = 0;
 };
 
+struct self_sharing_resource : std::enable_shared_from_this<self_sharing_resource>
+{
+};
+
 class test_resource_wrapper : public ::testing::Test
 {
 protected:
@@ -1134,6 +1138,27 @@ TEST_F(test_resource_wrapper, assignment_of_callback_moved_only_by_throwing_cons
 	ASSERT_TRUE(static_cast<bool>(target));
 }
 #endif
+
+TEST_F(test_resource_wrapper, resource_shares_itself_until_last_owner_releases_it)
+{
+	int calls = 0;
+	std::shared_ptr<self_sharing_resource> shared;
+	{
+		storage::resource_wrapper<self_sharing_resource> wrapper(self_sharing_resource(), [&calls](self_sharing_resource&)
+			{
+				++calls;
+			});
+		wrapper.update([&shared](self_sharing_resource& resource)
+			{
+				shared = resource.shared_from_this();
+			});
+	}
+	const int calls_while_shared = calls;
+	shared.reset();
+
+	ASSERT_EQ(calls_while_shared, 0);
+	ASSERT_EQ(calls, 1);
+}
 
 } // namespace
 } // namespace framework_tests

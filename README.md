@@ -460,6 +460,7 @@ Version 2.5 changes these signatures and behaviors:
 | `storage::parameter_pack::get_pack<const T&>()` returns a dangling reference | it does not compile; ask for a `T` |
 | `to_locale_string` and `to_locale_wstring` stop at an embedded zero | they convert the whole text |
 | Two calls of `signal::signalize()` close together release one of two waiters | they release both |
+| a task calls the protected `sync_thread_pool::_work` with a stopped token while the pool is destroyed, and it returns | it waits for the running tasks, its caller included, and never returns |
 | `sync_thread_pool::add_task` drops an empty `std::packaged_task<int()>` | it throws `std::future_error`, as for `void()` |
 | `utility::property<T>` of a `T` without a default constructor, or of one that cannot be moved, seems to have the missing operation | the type traits tell the truth |
 | `memory::not_null_ptr<std::unique_ptr<T>>` seems to convert to `std::unique_ptr<T>` | it does not |
