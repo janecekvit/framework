@@ -232,8 +232,11 @@ public:
 public:
 	virtual ~sync_thread_pool()
 	{
-		std::scoped_lock lock(_mutex);
-		_destroyed = true;
+		std::unique_lock lock(_mutex);
+		_all_finished.wait(lock, [this]()
+			{
+				return _tasks.empty() && _running_tasks == 0;
+			});
 	}
 
 	template <typename _Fn>
@@ -318,29 +321,28 @@ protected:
 				_condition.notify_all();
 			});
 
-		std::unique_lock lock(_mutex);
 		for (;;)
 		{
+			std::unique_lock lock(_mutex);
 			_condition.wait(lock, [this, &token]()
 				{
-					return !_tasks.empty() || (token.stop_requested() && (!_destroyed || _running_tasks == 0));
+					return !_tasks.empty() || token.stop_requested();
 				});
 
-			if (_tasks.empty())
+			if (token.stop_requested() && _tasks.empty())
 				return;
 
-			{
-				auto current_task = std::move(_tasks.front());
-				_tasks.pop();
-				++_running_tasks;
-				lock.unlock();
+			auto current_task = std::move(_tasks.front());
+			_tasks.pop();
+			++_running_tasks;
+			lock.unlock();
 
-				current_task();
-			}
+			current_task();
+			current_task = {};
 
 			lock.lock();
-			if (--_running_tasks == 0 && _destroyed)
-				_condition.notify_all();
+			if (--_running_tasks == 0 && _tasks.empty())
+				_all_finished.notify_all();
 		}
 	}
 
@@ -367,9 +369,9 @@ private:
 
 	mutable std::mutex _mutex;
 	std::condition_variable _condition;
+	std::condition_variable _all_finished;
 	std::queue<task> _tasks;
 	size_t _running_tasks = 0;
-	bool _destroyed = false;
 	std::list<std::jthread> _workers;
 };
 
