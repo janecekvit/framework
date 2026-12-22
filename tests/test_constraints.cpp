@@ -255,6 +255,16 @@ TEST_F(test_constraints, is_foundable_needs_find_comparable_with_end)
 	static_assert(!constraints::is_foundable_v<std::map<int, int>, std::string>);
 }
 
+TEST_F(test_constraints, searchable_container_needs_find_or_comparable_elements)
+{
+	static_assert(constraints::searchable_container<std::map<int, int>, int>);
+	static_assert(constraints::searchable_container<const std::vector<int>, int>);
+	static_assert(constraints::searchable_container<std::string, char>);
+	static_assert(!constraints::searchable_container<std::map<int, int>, std::string>);
+	static_assert(!constraints::searchable_container<std::vector<int>, std::string>);
+	static_assert(!constraints::searchable_container<int, int>);
+}
+
 TEST_F(test_constraints, is_container_accepts_standard_containers)
 {
 	static_assert(constraints::is_container_v<std::vector<int>>);

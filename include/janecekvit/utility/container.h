@@ -45,12 +45,6 @@ template <class _Container, class _Key, class _Position>
 }
 
 template <class _Container, class _Key>
-concept searchable = constraints::is_foundable_v<_Container, _Key> || (std::ranges::common_range<_Container> && requires(_Container& container, const _Key& key) {
-	{ *container.begin() == key } -> std::convertible_to<bool>;
-	container.end();
-});
-
-template <class _Container, class _Key>
 using found_value_t = decltype(found_value<_Container, _Key>(std::declval<decltype(find_in_container(std::declval<_Container&>(), std::declval<const _Key&>()))>()));
 
 template <class _Func, class _Container, class _Key>
@@ -83,7 +77,7 @@ constexpr auto execute_on_container(
 /// An optional with the result of callback, empty when key is not found; for a callback that returns void, whether key was found.
 /// </returns>
 template <std::ranges::range _Container, class _Key, class _Func>
-	requires details::searchable<_Container, _Key> && details::found_value_callback<_Func, _Container, _Key>
+	requires constraints::searchable_container<_Container, _Key> && details::found_value_callback<_Func, _Container, _Key>
 [[nodiscard]] constexpr auto try_execute_on_container(
 	_Container& container,
 	const _Key& key,
