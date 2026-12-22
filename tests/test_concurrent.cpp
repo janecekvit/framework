@@ -92,6 +92,16 @@ struct resource_failing_to_move
 	~resource_failing_to_move() = default;
 };
 
+struct doubled_index
+{
+	using value_type = int;
+
+	int operator[](int index) const
+	{
+		return index * 2;
+	}
+};
+
 template <class _Resource, class _Value>
 concept can_set = requires(const typename concurrent::resource_owner<_Resource>::exclusive_holder_type& holder, _Value&& value) { holder.set(std::forward<_Value>(value)); };
 
@@ -842,11 +852,13 @@ TEST_F(test_concurrent, set_needs_constructor_and_assignment)
 
 TEST_F(test_concurrent, value_read_by_index_may_outlive_holder)
 {
-	concurrent::vector<bool> owner(std::vector<bool>{ false, true });
+	concurrent::resource_owner<doubled_index> owner;
 
-	const auto& flag = owner.concurrent()[1];
+	const auto& from_concurrent = owner.concurrent()[2];
+	const auto& from_exclusive = owner.exclusive()[3];
 
-	ASSERT_TRUE(flag);
+	ASSERT_EQ(from_concurrent, 4);
+	ASSERT_EQ(from_exclusive, 6);
 }
 
 } // namespace
