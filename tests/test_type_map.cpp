@@ -191,6 +191,9 @@ container_type make_callables()
 	return container_type(add_ten, add_twenty, first, second);
 }
 
+template <class _Func, class... _Args>
+concept calls_all = requires(const storage::type_map& container, _Args&&... args) { container.template call_all<_Func>(std::forward<_Args>(args)...); };
+
 class test_type_map : public ::testing::Test
 {
 };
@@ -1056,6 +1059,33 @@ TEST_F(test_type_map, const_array_and_pointer_are_accepted)
 	ASSERT_TRUE(emplaces_literal);
 }
 
+TEST_F(test_type_map, const_rvalue_is_copied)
+{
+	const container_type source(1, 2);
+
+	const container_type copy(std::move(source));
+
+	ASSERT_EQ(copy.size<int>(), size_t{ 2 });
+	ASSERT_EQ(source.size<int>(), size_t{ 2 });
+}
+
+TEST_F(test_type_map, constructor_rejects_values_that_cannot_be_copied)
+{
+	static_assert(!std::is_constructible_v<container_type, std::unique_ptr<int>>);
+	static_assert(!std::is_constructible_v<container_type, int, std::tuple<std::unique_ptr<int>>>);
+	static_assert(std::is_constructible_v<container_type, std::shared_ptr<int>>);
+}
+
+TEST_F(test_type_map, call_all_rejects_arguments_it_cannot_repeat)
+{
+	using sink = std::function<void(std::unique_ptr<int>)>;
+	using reader = std::function<void(const std::unique_ptr<int>&)>;
+
+	static_assert(!calls_all<sink, std::unique_ptr<int>>);
+	static_assert(calls_all<reader, std::unique_ptr<int>>);
+	static_assert(calls_all<std::function<void(std::string)>, std::string>);
+}
+
 #if defined(JANECEKVIT_TEST_BOOL_VALUE_IS_REJECTED)
 TEST_F(test_type_map, bool_value_is_rejected)
 {
@@ -1067,7 +1097,8 @@ TEST_F(test_type_map, bool_value_is_rejected)
 #if defined(JANECEKVIT_TEST_MOVE_ONLY_VALUE_IS_REJECTED)
 TEST_F(test_type_map, move_only_value_is_rejected)
 {
-	const container_type container(std::make_unique<int>(5));
+	container_type container;
+	container.emplace(std::make_unique<int>(5));
 	ASSERT_EQ(container.size(), size_t{ 1 });
 }
 #endif

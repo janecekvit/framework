@@ -117,5 +117,20 @@ TEST_F(test_parameter_pack, mutable_array_is_rejected)
 	ASSERT_FALSE(constructs_from_later_buffer);
 }
 
+TEST_F(test_parameter_pack, value_that_cannot_be_copied_is_rejected)
+{
+	static_assert(!std::is_constructible_v<storage::parameter_pack, std::unique_ptr<int>>);
+	static_assert(std::is_constructible_v<storage::parameter_pack, std::shared_ptr<int>, storage::parameter_pack>);
+}
+
+TEST_F(test_parameter_pack, empty_pack_gives_empty_tuple)
+{
+	const storage::parameter_pack empty;
+	const storage::parameter_pack filled(1);
+
+	ASSERT_EQ(empty.get_pack<>(), std::tuple<>());
+	ASSERT_THROW(std::ignore = filled.get_pack<>(), std::invalid_argument);
+}
+
 } // namespace
 } // namespace framework_tests

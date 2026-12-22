@@ -15,7 +15,7 @@ namespace janecekvit::memory
 /// </summary>
 template <class _From, class _To>
 [[nodiscard]] constexpr std::unique_ptr<_To> recast(std::unique_ptr<_From>&& item)
-	requires(std::derived_from<_To, _From> || std::derived_from<_From, _To>) && (!std::is_same_v<_From, _To>)
+	requires(std::derived_from<_To, _From> || std::derived_from<_From, _To>) && (!std::is_same_v<_From, _To>) && requires(_From* source) { dynamic_cast<_To*>(source); }
 {
 	if (!item)
 		return nullptr;

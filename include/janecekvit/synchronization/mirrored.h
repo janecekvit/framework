@@ -353,5 +353,10 @@ using functor = resource_owner<std::function<_Arg>>;
 } // namespace janecekvit::synchronization::mirrored
 
 #if defined(_MSC_VER)
+#if defined(NDEBUG)
+#pragma detect_mismatch("janecekvit_mirrored_checks", "disabled")
+#else
+#pragma detect_mismatch("janecekvit_mirrored_checks", "enabled")
+#endif
 #pragma warning(pop)
 #endif

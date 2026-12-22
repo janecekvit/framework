@@ -59,14 +59,14 @@ private: // private setter
 
 public: // public setter
 	template <class _FwdResource = _Resource, class _Access = _SetterAccess, std::enable_if_t<public_access_v<_Access> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property> && std::is_constructible_v<_Resource, _FwdResource>, int> = 0>
-	constexpr property(_FwdResource&& resource)
+	constexpr explicit(!std::is_convertible_v<_FwdResource, _Resource>) property(_FwdResource&& resource)
 		: _resource(std::forward<_FwdResource>(resource))
 	{
 	}
 
 private: // private setter
 	template <class _FwdResource = _Resource, class _Access = _SetterAccess, std::enable_if_t<!public_access_v<_Access> && !std::is_same_v<std::remove_cvref_t<_FwdResource>, property> && std::is_constructible_v<_Resource, _FwdResource>, int> = 0>
-	constexpr property(_FwdResource&& resource)
+	constexpr explicit(!std::is_convertible_v<_FwdResource, _Resource>) property(_FwdResource&& resource)
 		: _resource(std::forward<_FwdResource>(resource))
 	{
 	}
@@ -174,14 +174,14 @@ private: // private setter or getter
 	}
 
 public: // public getter
-	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access> && (constraints::is_convertible_v<_Quantified, bool> || constraints::is_explicitly_convertible_v<const _Quantified&, bool>), int> = 0>
+	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<public_access_v<_Access> && std::is_constructible_v<bool, const _Quantified&> && !std::is_same_v<std::remove_cv_t<_Quantified>, bool>, int> = 0>
 	[[nodiscard]] constexpr explicit operator bool() const
 	{
 		return static_cast<bool>(_resource);
 	}
 
 private: // private getter
-	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access> && (constraints::is_convertible_v<_Quantified, bool> || constraints::is_explicitly_convertible_v<const _Quantified&, bool>), int> = 0>
+	template <class _Quantified = _Resource, class _Access = _GetterAccess, std::enable_if_t<!public_access_v<_Access> && std::is_constructible_v<bool, const _Quantified&> && !std::is_same_v<std::remove_cv_t<_Quantified>, bool>, int> = 0>
 	[[nodiscard]] constexpr explicit operator bool() const
 	{
 		return static_cast<bool>(_resource);
@@ -287,7 +287,7 @@ private: // private setter or getter
 
 private:
 	template <class _Value>
-		requires std::same_as<std::remove_const_t<_Value>, _Resource>
+		requires std::same_as<std::remove_const_t<_Value>, std::remove_const_t<_Resource>>
 	[[nodiscard]] static constexpr auto _get_pointer(_Value& value) noexcept -> std::conditional_t<std::is_pointer_v<_Resource>, _Value&, _Value*>
 	{
 		if constexpr (std::is_pointer_v<_Resource>)

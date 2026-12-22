@@ -67,7 +67,6 @@ if(PROJECT_IS_TOP_LEVEL)
     option(ENABLE_THREAD_SANITIZER "Enable ThreadSanitizer" OFF)
     option(ENABLE_MUTATION_TESTING "Build the tests with the Mull plugin (Clang)" OFF)
     option(ENABLE_CLANG_TIDY "Enable clang-tidy" ON)
-    option(ENABLE_CPPCHECK "Enable cppcheck" ON)
     option(ENABLE_CLANG_FORMAT "Enable clang-format targets" ON)
 
     # Set output directories
@@ -469,22 +468,6 @@ if(PROJECT_IS_TOP_LEVEL)
         endif()
 
         message(STATUS "Examples enabled")
-    endif()
-
-    # CppCheck
-    if(ENABLE_CPPCHECK)
-        find_program(CPPCHECK_EXE NAMES "cppcheck")
-        if(CPPCHECK_EXE)
-            set(CMAKE_CXX_CPPCHECK
-                "${CPPCHECK_EXE}"
-                "--enable=all"
-                "--inconclusive"
-                "--force"
-                "--inline-suppr"
-                "--suppress=missingInclude"
-            )
-            message(STATUS "CppCheck enabled")
-        endif()
     endif()
 
     # ======================

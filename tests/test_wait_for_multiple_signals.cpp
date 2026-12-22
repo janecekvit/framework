@@ -1,10 +1,12 @@
 #include "janecekvit/synchronization/wait_for_multiple_signals.h"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <future>
 #include <gtest/gtest.h>
 #include <latch>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -54,6 +56,14 @@ public:
 private:
 	std::latch* _waiting = nullptr;
 	bool _announced = false;
+};
+
+struct lvalue_only_predicate
+{
+	bool operator()() &
+	{
+		return true;
+	}
 };
 
 class test_wait_for_multiple_signals : public ::testing::Test
@@ -304,6 +314,37 @@ TEST_F(test_wait_for_multiple_signals, condition_releases_waiter_for_each_signal
 	ASSERT_NE(first, std::nullopt);
 	ASSERT_NE(second, std::nullopt);
 	ASSERT_NE(first, second);
+}
+
+TEST_F(test_wait_for_multiple_signals, signals_may_be_destroyed_as_soon_as_wait_returns)
+{
+	for (int round = 0; round < 20000; round++)
+	{
+		auto signals = std::make_unique<semaphore_signals>();
+		std::latch start(2);
+		auto signaler = std::async(std::launch::async, [&start, signaled = signals.get()]()
+			{
+				start.arrive_and_wait();
+				signaled->signalize(test_state::ack);
+			});
+
+		start.arrive_and_wait();
+		for (std::atomic<int> spin = 0; spin < round % 400; ++spin)
+		{
+		}
+		const auto state = signals->wait();
+		signals.reset();
+		signaler.get();
+
+		ASSERT_EQ(state, test_state::ack);
+	}
+}
+
+TEST_F(test_wait_for_multiple_signals, predicate_needs_only_call_through_lvalue)
+{
+	semaphore_signals signals;
+
+	ASSERT_EQ(signals.wait_for(wait_timeout, lvalue_only_predicate{}), std::optional(test_state{}));
 }
 
 } // namespace

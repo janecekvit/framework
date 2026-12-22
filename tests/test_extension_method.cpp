@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <gtest/gtest.h>
 #include <memory>
 #include <numeric>
@@ -112,6 +113,11 @@ concept and_combinable = requires(const _Left& left, const _Right& right) {
 template <class _Subject, class _First, class _Second>
 concept applicable_without_parentheses = requires(const _Subject& subject, const _First& first, const _Second& second) {
 	subject | first && second;
+};
+
+struct named_person
+{
+	std::string name;
 };
 
 class test_extension_method : public ::testing::Test
@@ -334,6 +340,41 @@ TEST_F(test_extension_method, propagates_noexcept)
 	static_assert(noexcept(40 | add_two));
 	static_assert(!noexcept(std::declval<const std::string&>() | parse_int));
 	static_assert(!noexcept(std::declval<const std::string&>() | parse_twice));
+}
+
+TEST_F(test_extension_method, composition_owns_what_refers_into_result_of_first_step)
+{
+	constexpr extensions::extension_method load_person([](int length)
+		{
+			return named_person{ std::string(static_cast<std::size_t>(length), 'x') };
+		});
+	constexpr extensions::extension_method name_of([](const named_person& person) -> const std::string&
+		{
+			return person.name;
+		});
+	constexpr auto loaded_name = load_person | name_of;
+
+	const auto& name = 64 | loaded_name;
+
+	static_assert(std::is_same_v<decltype(64 | loaded_name), std::string>);
+	ASSERT_EQ(name, std::string(64, 'x'));
+}
+
+TEST_F(test_extension_method, composition_keeps_reference_that_does_not_depend_on_temporary)
+{
+	constexpr extensions::extension_method itself([](named_person& person) -> named_person&
+		{
+			return person;
+		});
+	constexpr extensions::extension_method name_of([](named_person& person) -> std::string&
+		{
+			return person.name;
+		});
+	named_person person{ "old" };
+
+	person | (itself | name_of) = "new";
+
+	ASSERT_EQ(person.name, "new");
 }
 
 } // namespace

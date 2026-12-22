@@ -2,7 +2,9 @@
 
 #include <cstddef>
 #include <gtest/gtest.h>
+#include <memory>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -15,6 +17,9 @@ namespace framework_tests
 {
 namespace
 {
+template <class _Container, class _Key, class _Func>
+concept can_execute = requires(_Container& container, const _Key& key, const _Func& callback) { utility::try_execute_on_container(container, key, callback); };
+
 class test_container : public ::testing::Test
 {
 };
@@ -134,6 +139,28 @@ TEST_F(test_container, try_execute_with_void_callback_tells_whether_key_was_foun
 	ASSERT_TRUE(found);
 	ASSERT_FALSE(missing);
 	ASSERT_EQ(visited, 2);
+}
+
+TEST_F(test_container, try_execute_rejects_what_it_cannot_search_or_return)
+{
+	const auto same = [](auto&& value) -> decltype(auto)
+	{
+		return std::forward<decltype(value)>(value);
+	};
+	const auto number = [](const auto&)
+	{
+		return 1;
+	};
+	const auto is_small = [](int value)
+	{
+		return value < 5;
+	};
+	const auto uncommon = std::views::iota(0, 10) | std::views::take_while(is_small);
+
+	static_assert(!can_execute<std::unordered_map<int, std::unique_ptr<int>>, int, decltype(same)>);
+	static_assert(can_execute<std::unordered_map<int, std::unique_ptr<int>>, int, decltype(number)>);
+	static_assert(!can_execute<std::string, std::string, decltype(number)>);
+	static_assert(!can_execute<decltype(uncommon), int, decltype(number)>);
 }
 
 } // namespace

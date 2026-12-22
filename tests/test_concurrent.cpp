@@ -92,6 +92,9 @@ struct resource_failing_to_move
 	~resource_failing_to_move() = default;
 };
 
+template <class _Resource, class _Value>
+concept can_set = requires(const typename concurrent::resource_owner<_Resource>::exclusive_holder_type& holder, _Value&& value) { holder.set(std::forward<_Value>(value)); };
+
 class test_concurrent : public ::testing::Test
 {
 protected:
@@ -812,6 +815,39 @@ TEST_F(test_concurrent, holder_reference_outliving_lock_is_reported)
 	ASSERT_TRUE(unlocked.empty());
 }
 #endif
+
+TEST_F(test_concurrent, holder_outlives_copy_of_owner_it_came_from)
+{
+	concurrent::resource_owner_debug<std::string> owner(std::string("value"));
+	auto copy = std::make_unique<concurrent::resource_owner_debug<std::string>>(owner);
+	auto holder = copy->exclusive();
+	copy.reset();
+
+	holder.get() += " changed";
+	const auto held = owner.get_exclusive_lock_details().has_value();
+	holder.unlock();
+
+	ASSERT_TRUE(held);
+	ASSERT_FALSE(owner.get_exclusive_lock_details().has_value());
+	ASSERT_EQ(owner.concurrent().get(), "value changed");
+}
+
+TEST_F(test_concurrent, set_needs_constructor_and_assignment)
+{
+	static_assert(!can_set<const int, int>);
+	static_assert(can_set<std::string, const char*>);
+	static_assert(can_set<std::unique_ptr<int>, std::unique_ptr<int>>);
+	static_assert(!can_set<std::unique_ptr<int>, std::unique_ptr<int>&>);
+}
+
+TEST_F(test_concurrent, value_read_by_index_may_outlive_holder)
+{
+	concurrent::vector<bool> owner(std::vector<bool>{ false, true });
+
+	const auto& flag = owner.concurrent()[1];
+
+	ASSERT_TRUE(flag);
+}
 
 } // namespace
 } // namespace framework_tests

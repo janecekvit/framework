@@ -15,9 +15,11 @@ Purpose:	header file contains RAII pattern
 #include "janecekvit/constraints/constraints.h"
 
 #include <concepts>
+#include <cstddef>
 #include <exception>
 #include <functional>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -56,6 +58,41 @@ public:
 		std::string _text;
 	};
 
+private:
+	struct null_literal
+	{
+		operator std::nullptr_t() const noexcept;
+	};
+
+	struct owned_resource
+	{
+		template <typename _FwdType>
+		owned_resource(_FwdType&& handed_resource, const _ResourceDeleter& handed_deleter, const _ExceptionCallback& handed_callback)
+			: deleter(handed_deleter)
+			, exception_callback(handed_callback)
+			, resource(std::make_unique<_Resource>(std::forward<_FwdType>(handed_resource)))
+		{
+		}
+
+		owned_resource(const owned_resource&) = delete;
+		owned_resource(owned_resource&&) = delete;
+		owned_resource& operator=(const owned_resource&) = delete;
+		owned_resource& operator=(owned_resource&&) = delete;
+
+		~owned_resource()
+		{
+			_release(*resource, deleter, exception_callback);
+		}
+
+		_ResourceDeleter deleter;
+		_ExceptionCallback exception_callback;
+		std::unique_ptr<_Resource> resource;
+	};
+
+	static constexpr bool _compares_with_nullptr = requires(const _Resource& resource) { { resource == nullptr } -> std::convertible_to<bool>; };
+	static constexpr bool _compares_with_null_literal = requires(const _Resource& resource, const null_literal& null) { { resource == null } -> std::convertible_to<bool>; };
+	static constexpr bool _is_nullable = _compares_with_nullptr && (!std::ranges::range<_Resource> || _compares_with_null_literal);
+
 public:
 	using accessor = typename std::function<void(_Resource&)>;
 	using const_accessor = typename std::function<void(const _Resource&)>;
@@ -89,34 +126,34 @@ public:
 	constexpr resource_wrapper() = delete;
 
 	constexpr resource_wrapper(_ResourceDeleter&& deleter)
-		: _resource(_create_resource(_Resource{}, _ResourceDeleter(deleter), _ExceptionCallback{}))
+		: _resource(_create_resource(_Resource{}, deleter, _ExceptionCallback{}))
 		, _deleter(std::forward<_ResourceDeleter>(deleter))
 	{
 	}
 
 	constexpr resource_wrapper(_Resource&& resource, _ResourceDeleter&& deleter)
-		: _resource(_create_resource(std::move(resource), _ResourceDeleter(deleter), _ExceptionCallback{}))
+		: _resource(_create_resource(std::move(resource), deleter, _ExceptionCallback{}))
 		, _deleter(std::forward<_ResourceDeleter>(deleter))
 	{
 	}
 
 	constexpr resource_wrapper(const _Resource& resource, _ResourceDeleter&& deleter)
-		: _resource(_create_resource(resource, _ResourceDeleter(deleter), _ExceptionCallback{}))
+		: _resource(_create_resource(resource, deleter, _ExceptionCallback{}))
 		, _deleter(std::forward<_ResourceDeleter>(deleter))
 	{
 	}
 
 	constexpr resource_wrapper(_Resource&& resource, _ResourceDeleter&& deleter, _ExceptionCallback&& exception_callback)
-		requires(std::is_invocable_v<_ExceptionCallback, const std::exception&>)
-		: _resource(_create_resource(std::move(resource), _ResourceDeleter(deleter), _ExceptionCallback(exception_callback)))
+		requires(std::is_invocable_v<const _ExceptionCallback&, const std::exception&>)
+		: _resource(_create_resource(std::move(resource), deleter, exception_callback))
 		, _deleter(std::forward<_ResourceDeleter>(deleter))
 		, _exception_callback(std::forward<_ExceptionCallback>(exception_callback))
 	{
 	}
 
 	constexpr resource_wrapper(const _Resource& resource, _ResourceDeleter&& deleter, _ExceptionCallback&& exception_callback)
-		requires(std::is_invocable_v<_ExceptionCallback, const std::exception&>)
-		: _resource(_create_resource(resource, _ResourceDeleter(deleter), _ExceptionCallback(exception_callback)))
+		requires(std::is_invocable_v<const _ExceptionCallback&, const std::exception&>)
+		: _resource(_create_resource(resource, deleter, exception_callback))
 		, _deleter(std::forward<_ResourceDeleter>(deleter))
 		, _exception_callback(std::forward<_ExceptionCallback>(exception_callback))
 	{
@@ -165,21 +202,21 @@ public:
 	constexpr resource_wrapper& operator=(const _Resource& resource)
 	{
 		_check_deleter();
-		_resource = _create_resource(resource, _ResourceDeleter(_deleter), _ExceptionCallback(_exception_callback));
+		_resource = _create_resource(resource, _deleter, _exception_callback);
 		return *this;
 	}
 
 	constexpr resource_wrapper& operator=(_Resource&& resource)
 	{
 		_check_deleter();
-		_resource = _create_resource(std::move(resource), _ResourceDeleter(_deleter), _ExceptionCallback(_exception_callback));
+		_resource = _create_resource(std::move(resource), _deleter, _exception_callback);
 		return *this;
 	}
 
 	constexpr void reset()
 	{
 		_check_deleter();
-		_resource = _create_resource(_Resource{}, _ResourceDeleter(_deleter), _ExceptionCallback(_exception_callback));
+		_resource = _create_resource(_Resource{}, _deleter, _exception_callback);
 	}
 
 	constexpr void retrieve(const const_accessor& access) const
@@ -208,37 +245,43 @@ public:
 	}
 
 	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_convertible_v<_Quantified, bool> || constraints::is_explicitly_convertible_v<_Quantified&, bool>, int> = 0>
-	[[nodiscard]] constexpr explicit operator bool() const noexcept
+	[[nodiscard]] constexpr explicit operator bool() noexcept(noexcept(static_cast<bool>(std::declval<_Resource&>())))
 	{
-		return static_cast<bool>(*_resource);
+		return static_cast<bool>(std::as_const(*this));
+	}
+
+	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_convertible_v<_Quantified, bool> || constraints::is_explicitly_convertible_v<_Quantified&, bool>, int> = 0>
+	[[nodiscard]] constexpr explicit operator bool() const noexcept(noexcept(static_cast<bool>(std::declval<_Resource&>())))
+	{
+		return _resource && static_cast<bool>(*_resource);
 	}
 
 	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) begin() noexcept
+	[[nodiscard]] constexpr decltype(auto) begin() noexcept(noexcept(std::declval<_Quantified&>().begin()))
 	{
 		return _resource->begin();
 	}
 
 	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) begin() const noexcept
+	[[nodiscard]] constexpr decltype(auto) begin() const noexcept(noexcept(std::declval<const _Quantified&>().begin()))
 	{
 		return std::as_const(*_resource).begin();
 	}
 
 	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) end() noexcept
+	[[nodiscard]] constexpr decltype(auto) end() noexcept(noexcept(std::declval<_Quantified&>().end()))
 	{
 		return _resource->end();
 	}
 
 	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) end() const noexcept
+	[[nodiscard]] constexpr decltype(auto) end() const noexcept(noexcept(std::declval<const _Quantified&>().end()))
 	{
 		return std::as_const(*_resource).end();
 	}
 
 	template <class _Quantified = _Resource, std::enable_if_t<constraints::is_container_v<_Quantified>, int> = 0>
-	[[nodiscard]] constexpr decltype(auto) size() const noexcept
+	[[nodiscard]] constexpr decltype(auto) size() const noexcept(noexcept(std::declval<_Quantified&>().size()))
 	{
 		return _resource->size();
 	}
@@ -286,62 +329,52 @@ public:
 
 protected:
 	template <typename _FwdType>
-	[[nodiscard]] constexpr std::shared_ptr<_Resource> _create_resource(_FwdType&& resource, _ResourceDeleter&& deleter, _ExceptionCallback&& exception_callback)
+	[[nodiscard]] constexpr std::shared_ptr<_Resource> _create_resource(_FwdType&& resource, const _ResourceDeleter& deleter, const _ExceptionCallback& exception_callback)
 	{
-		auto release = [stored_deleter = std::move(deleter), stored_callback = std::forward<_ExceptionCallback>(exception_callback)](_Resource& released) noexcept
-		{
-			try
-			{
-				if (_is_deleter_set(stored_deleter) && !_is_null(released))
-					stored_deleter(released);
-			}
-			catch (const std::exception& ex)
-			{
-				if constexpr (!is_default_exception_callback<std::remove_cvref_t<decltype(stored_callback)>>)
-				{
-					try
-					{
-						stored_callback(ex);
-					}
-					catch (...)
-					{
-					}
-				}
-				else
-				{
-					std::ignore = stored_callback;
-				}
-			}
-			catch (...)
-			{
-			}
-		};
-
-		_Resource* created = nullptr;
 		try
 		{
-			created = new _Resource(std::forward<_FwdType>(resource));
+			auto owned = std::make_shared<owned_resource>(std::forward<_FwdType>(resource), deleter, exception_callback);
+			return std::shared_ptr<_Resource>(owned, owned->resource.get());
 		}
 		catch (...)
 		{
 			if constexpr (std::is_const_v<std::remove_reference_t<_FwdType>>)
 			{
 				_Resource copied(resource);
-				release(copied);
+				_release(copied, deleter, exception_callback);
 			}
 			else
 			{
-				release(resource);
+				_release(resource, deleter, exception_callback);
 			}
 
 			throw;
 		}
+	}
 
-		return std::shared_ptr<_Resource>(created, [release = std::move(release)](_Resource* resource_pointer)
+	static void _release(_Resource& released, const _ResourceDeleter& deleter, [[maybe_unused]] const _ExceptionCallback& exception_callback) noexcept
+	{
+		try
+		{
+			if (_is_deleter_set(deleter) && !_is_null(released))
+				deleter(released);
+		}
+		catch (const std::exception& ex)
+		{
+			if constexpr (!is_default_exception_callback<_ExceptionCallback>)
 			{
-				release(*resource_pointer);
-				delete resource_pointer;
-			});
+				try
+				{
+					exception_callback(ex);
+				}
+				catch (...)
+				{
+				}
+			}
+		}
+		catch (...)
+		{
+		}
 	}
 
 	void _check_deleter() const
@@ -367,7 +400,7 @@ protected:
 
 	[[nodiscard]] static constexpr bool _is_null(const _Resource& resource)
 	{
-		if constexpr (requires { { resource == nullptr } -> std::convertible_to<bool>; })
+		if constexpr (_is_nullable)
 		{
 			if (resource == nullptr)
 				return true;

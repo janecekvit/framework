@@ -4,6 +4,7 @@
 #include <chrono>
 #include <concepts>
 #include <condition_variable>
+#include <cstdlib>
 #include <functional>
 #include <future>
 #include <gtest/gtest.h>
@@ -154,6 +155,46 @@ private:
 	std::future<void> _holder;
 	std::thread::id _thread;
 };
+
+#if defined(JANECEKVIT_HAS_JTHREAD)
+template <class _Holder, class _Condition>
+concept waits_with_stop_token = requires(const _Holder& holder, _Condition& condition, std::stop_token token) {
+	holder.wait(condition, token, std::true_type{});
+	holder.wait_for(condition, token, std::chrono::seconds(1), std::true_type{});
+};
+#endif
+
+struct locking_static
+{
+	~locking_static()
+	{
+		owner.exclusive().unlock();
+	}
+
+	debug_owner owner;
+};
+
+struct destruction_flag
+{
+	~destruction_flag()
+	{
+		destroyed = true;
+	}
+
+	static inline bool destroyed = false;
+};
+
+[[noreturn]] void lock_in_static_destructor()
+{
+	static const locking_static locked_at_exit;
+	synchronization::lock_tracking_enabled::set_logging_callback(
+		[flag = std::make_shared<destruction_flag>()](const synchronization::lock_information&, const void*)
+		{
+			if (destruction_flag::destroyed)
+				std::_Exit(3);
+		});
+	std::exit(0);
+}
 
 class test_lock_owner : public ::testing::Test
 {
@@ -1731,6 +1772,61 @@ TEST_F(test_lock_owner, locking_may_throw)
 	static_assert(!noexcept(std::declval<debug_owner&>().exclusive()));
 	static_assert(!noexcept(std::declval<const debug_owner&>().get_concurrent_lock_details()));
 }
+
+TEST_F(test_lock_owner, callback_may_clear_itself)
+{
+	int events = 0;
+	debug_owner owner;
+	synchronization::lock_tracking_enabled::set_logging_callback(
+		[&events](const synchronization::lock_information&, const void*)
+		{
+			++events;
+			synchronization::lock_tracking_enabled::clear_logging_callback();
+		});
+
+	owner.exclusive().unlock();
+	owner.exclusive().unlock();
+
+	ASSERT_EQ(events, 1);
+}
+
+TEST_F(test_lock_owner, callback_may_replace_itself)
+{
+	std::vector<int> events;
+	debug_owner owner;
+	synchronization::lock_tracking_enabled::set_logging_callback(
+		[&events](const synchronization::lock_information&, const void*)
+		{
+			synchronization::lock_tracking_enabled::set_logging_callback(
+				[&events](const synchronization::lock_information&, const void*)
+				{
+					events.emplace_back(2);
+				});
+			events.emplace_back(1);
+		});
+
+	owner.exclusive().unlock();
+	owner.exclusive().unlock();
+
+	ASSERT_EQ(events, (std::vector<int>{ 1, 2 }));
+}
+
+TEST_F(test_lock_owner, destroyed_callback_is_not_called_by_static_destructor)
+{
+	GTEST_FLAG_SET(death_test_style, "threadsafe");
+
+	ASSERT_EXIT(lock_in_static_destructor(), ::testing::ExitedWithCode(0), "");
+}
+
+#if defined(JANECEKVIT_HAS_JTHREAD)
+TEST_F(test_lock_owner, wait_with_stop_token_needs_condition_variable_any)
+{
+	using holder = decltype(std::declval<synchronization::lock_owner<std::mutex>&>().exclusive());
+
+	static_assert(waits_with_stop_token<holder, std::condition_variable_any>);
+	static_assert(!waits_with_stop_token<holder, std::condition_variable>);
+}
+#endif
 
 } // namespace
 } // namespace framework_tests

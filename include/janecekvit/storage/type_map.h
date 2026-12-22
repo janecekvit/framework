@@ -51,17 +51,19 @@ public:
 		const std::type_info& _type_info;
 	};
 
+private:
+	template <class _Arg>
+	static constexpr bool _is_storable = !constraints::mutable_array<_Arg> && std::is_copy_constructible_v<std::decay_t<_Arg>>;
+
+	template <class _Func, class... _Args>
+	static constexpr bool _is_repeatable = std::is_invocable_v<const _Func&, std::remove_reference_t<_Args>&...> || ((std::is_lvalue_reference_v<_Args> || std::is_copy_constructible_v<std::remove_cvref_t<_Args>>) && ...);
+
 public:
 	~type_map() = default;
 
 	type_map() = default;
 
 	type_map(const type_map&) = default;
-
-	type_map(type_map& other)
-		: type_map(std::as_const(other))
-	{
-	}
 
 	type_map(type_map&&) noexcept = default;
 
@@ -70,7 +72,7 @@ public:
 	type_map& operator=(type_map&&) noexcept = default;
 
 	template <class... _Args>
-		requires(!constraints::mutable_array<_Args> && ...)
+		requires(!(sizeof...(_Args) == 1 && (std::same_as<std::remove_cvref_t<_Args>, type_map> && ...))) && (_is_storable<_Args> && ...)
 	explicit(sizeof...(_Args) == 1) type_map(_Args&&... args)
 	{
 		_insert(std::forward<_Args>(args)...);
@@ -261,7 +263,7 @@ public:
 	}
 
 	template <class _Func, class... _Args>
-		requires std::is_invocable_v<const _Func&, _Args...>
+		requires std::is_invocable_v<const _Func&, _Args...> && _is_repeatable<_Func, _Args...>
 	decltype(auto) call_all(_Args&&... args) const
 	{
 		using result_type = std::invoke_result_t<const _Func&, _Args...>;

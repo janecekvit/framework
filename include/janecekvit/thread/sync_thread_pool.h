@@ -230,10 +230,14 @@ public:
 	sync_thread_pool& operator=(sync_thread_pool&&) = delete;
 
 public:
-	virtual ~sync_thread_pool() = default;
+	virtual ~sync_thread_pool()
+	{
+		std::scoped_lock lock(_mutex);
+		_destroyed = true;
+	}
 
 	template <typename _Fn>
-		requires std::is_invocable_v<_Fn>
+		requires std::is_invocable_v<std::decay_t<_Fn>&> && std::constructible_from<std::decay_t<_Fn>, _Fn>
 	void add_task(_Fn&& fn)
 	{
 		std::scoped_lock lock(_mutex);
@@ -261,10 +265,10 @@ public:
 	}
 
 	template <typename _Fn>
-		requires std::is_invocable_v<_Fn>
+		requires std::is_invocable_v<std::decay_t<_Fn>&> && std::constructible_from<std::decay_t<_Fn>, _Fn>
 	[[nodiscard]] auto add_waitable_task(_Fn&& fn)
 	{
-		return add_waitable_task(std::packaged_task<std::invoke_result_t<_Fn>()>(std::forward<_Fn>(fn)));
+		return add_waitable_task(std::packaged_task<std::invoke_result_t<std::decay_t<_Fn>&>()>(std::forward<_Fn>(fn)));
 	}
 
 	template <class _R>
@@ -314,22 +318,29 @@ protected:
 				_condition.notify_all();
 			});
 
+		std::unique_lock lock(_mutex);
 		for (;;)
 		{
-			std::unique_lock lock(_mutex);
 			_condition.wait(lock, [this, &token]()
 				{
-					return !_tasks.empty() || token.stop_requested();
+					return !_tasks.empty() || (token.stop_requested() && (!_destroyed || _running_tasks == 0));
 				});
 
-			if (token.stop_requested() && _tasks.empty())
+			if (_tasks.empty())
 				return;
 
-			auto current_task = std::move(_tasks.front());
-			_tasks.pop();
-			lock.unlock();
+			{
+				auto current_task = std::move(_tasks.front());
+				_tasks.pop();
+				++_running_tasks;
+				lock.unlock();
 
-			current_task();
+				current_task();
+			}
+
+			lock.lock();
+			if (--_running_tasks == 0 && _destroyed)
+				_condition.notify_all();
 		}
 	}
 
@@ -357,6 +368,8 @@ private:
 	mutable std::mutex _mutex;
 	std::condition_variable _condition;
 	std::queue<task> _tasks;
+	size_t _running_tasks = 0;
+	bool _destroyed = false;
 	std::list<std::jthread> _workers;
 };
 

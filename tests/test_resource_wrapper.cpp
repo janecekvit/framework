@@ -8,6 +8,7 @@
 #include <new>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <typeinfo>
 #include <utility>
@@ -217,6 +218,51 @@ pointer_deleter counting_deleter(int& calls)
 		++calls;
 	};
 }
+
+class limited_copies_deleter
+{
+public:
+	limited_copies_deleter(std::vector<int>& released, int& copies_left) noexcept
+		: _released(&released)
+		, _copies_left(&copies_left)
+	{
+	}
+
+	limited_copies_deleter(const limited_copies_deleter& other)
+		: _released(other._released)
+		, _copies_left(other._copies_left)
+	{
+		if (--*_copies_left < 0)
+			throw std::runtime_error("copy");
+	}
+
+	limited_copies_deleter(limited_copies_deleter&&) noexcept = default;
+	limited_copies_deleter& operator=(const limited_copies_deleter&) = default;
+	limited_copies_deleter& operator=(limited_copies_deleter&&) noexcept = default;
+	~limited_copies_deleter() = default;
+
+	void operator()(int& resource) const
+	{
+		_released->emplace_back(resource);
+	}
+
+private:
+	std::vector<int>* _released;
+	int* _copies_left;
+};
+
+class nullable_handle
+{
+public:
+	nullable_handle(std::nullptr_t = nullptr) noexcept
+	{
+	}
+
+	bool operator==(const nullable_handle&) const = default;
+
+private:
+	int _value = 0;
+};
 
 class test_resource_wrapper : public ::testing::Test
 {
@@ -922,6 +968,71 @@ TEST_F(test_resource_wrapper, destruction_without_deleter_reports_only_missing_d
 
 	ASSERT_EQ(missing_deleter_reports, 1);
 	ASSERT_EQ(other_reports, 0);
+}
+
+TEST_F(test_resource_wrapper, resource_is_released_when_deleter_cannot_be_copied)
+{
+	std::vector<int> released;
+	int copies_left = 0;
+
+	ASSERT_THROW(static_cast<void>(storage::resource_wrapper<int, limited_copies_deleter>(5, limited_copies_deleter(released, copies_left))), std::runtime_error);
+	ASSERT_EQ(released, std::vector<int>{ 5 });
+}
+
+TEST_F(test_resource_wrapper, assigned_resource_is_released_when_deleter_cannot_be_copied)
+{
+	std::vector<int> released;
+	int copies_left = 1;
+	{
+		storage::resource_wrapper<int, limited_copies_deleter> wrapper(5, limited_copies_deleter(released, copies_left));
+
+		ASSERT_THROW(wrapper = 6, std::runtime_error);
+		ASSERT_EQ(released, std::vector<int>{ 6 });
+	}
+
+	ASSERT_EQ(released, (std::vector<int>{ 6, 5 }));
+}
+
+TEST_F(test_resource_wrapper, moved_from_wrapper_is_false)
+{
+	int calls = 0;
+	pointer_wrapper source(new int(5), counting_deleter(calls));
+
+	const pointer_wrapper target(std::move(source));
+
+	ASSERT_FALSE(static_cast<bool>(source));
+	ASSERT_FALSE(static_cast<bool>(std::as_const(source)));
+	ASSERT_TRUE(static_cast<bool>(target));
+}
+
+TEST_F(test_resource_wrapper, text_resource_is_not_compared_with_nullptr)
+{
+	std::vector<std::string> released;
+	{
+		const storage::resource_wrapper<std::string_view> view("view", [&released](std::string_view& text)
+			{
+				released.emplace_back(text);
+			});
+		const storage::resource_wrapper<std::string> text("text", [&released](std::string& value)
+			{
+				released.emplace_back(value);
+			});
+	}
+
+	ASSERT_EQ(released, (std::vector<std::string>{ "text", "view" }));
+}
+
+TEST_F(test_resource_wrapper, deleter_is_not_called_for_null_handle_type)
+{
+	int calls = 0;
+	{
+		const storage::resource_wrapper<nullable_handle> wrapper(nullable_handle(nullptr), [&calls](nullable_handle&)
+			{
+				++calls;
+			});
+	}
+
+	ASSERT_EQ(calls, 0);
 }
 
 #if defined(JANECEKVIT_TEST_ASSIGNMENT_NEEDS_MOVE_THAT_CANNOT_THROW)

@@ -1110,6 +1110,21 @@ TEST_F(test_trace, wait_with_stop_token_returns_queued_event)
 }
 #endif
 
+TEST_F(test_trace, longest_timeout_waits_for_line)
+{
+	narrow_trace trace;
+	auto waiting = std::async(std::launch::async, [&trace]()
+		{
+			return trace.get_next_trace_wait_for(std::chrono::hours::max());
+		});
+	const auto status_before_line = waiting.wait_for(50ms);
+
+	trace.log(tracing::level::info, "late");
+
+	ASSERT_EQ(status_before_line, std::future_status::timeout);
+	ASSERT_TRUE(waiting.get().has_value());
+}
+
 } // namespace
 } // namespace framework_tests
 

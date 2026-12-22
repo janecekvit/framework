@@ -69,7 +69,7 @@ public:
 
 	template <class _Lock, class _Predicate>
 	void wait(_Lock& lock, _Predicate&& predicate) const
-		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate>
+		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate&>
 	{
 		std::ignore = _wait_on_condition(lock, predicate, [this](std::unique_lock<std::mutex>& state_lock)
 			{
@@ -86,7 +86,7 @@ public:
 
 	template <class _Predicate>
 	void wait(_Predicate&& predicate) const
-		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
+		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate&>
 	{
 		const auto initial_version = _get_initial_version();
 		bool woken = false;
@@ -107,7 +107,7 @@ public:
 
 	template <class _Lock, class _Rep, class _Period, class _Predicate>
 	[[nodiscard]] bool wait_for(_Lock& lock, const std::chrono::duration<_Rep, _Period>& rel_time, _Predicate&& predicate) const
-		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate>
+		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate&>
 	{
 		return wait_until(lock, details::steady_deadline(rel_time), std::forward<_Predicate>(predicate));
 	}
@@ -121,7 +121,7 @@ public:
 
 	template <class _Rep, class _Period, class _Predicate>
 	[[nodiscard]] bool wait_for(const std::chrono::duration<_Rep, _Period>& rel_time, _Predicate&& predicate) const
-		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
+		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate&>
 	{
 		return wait_until(details::steady_deadline(rel_time), std::forward<_Predicate>(predicate));
 	}
@@ -135,7 +135,7 @@ public:
 
 	template <class _Lock, class _Clock, class _Duration, class _Predicate>
 	[[nodiscard]] bool wait_until(_Lock& lock, const std::chrono::time_point<_Clock, _Duration>& abs_time, _Predicate&& predicate) const
-		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate>
+		requires constraints::condition_variable_type<_SyncPrimitive> && std::predicate<_Predicate&>
 	{
 		return _wait_on_condition(lock, predicate, [this, &abs_time](std::unique_lock<std::mutex>& state_lock)
 			{
@@ -152,7 +152,7 @@ public:
 
 	template <class _Clock, class _Duration, class _Predicate>
 	[[nodiscard]] bool wait_until(const std::chrono::time_point<_Clock, _Duration>& abs_time, _Predicate&& predicate) const
-		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate>
+		requires constraints::semaphore_type<_SyncPrimitive, 1> && std::predicate<_Predicate&>
 	{
 		const auto initial_version = _get_initial_version();
 		bool woken = false;

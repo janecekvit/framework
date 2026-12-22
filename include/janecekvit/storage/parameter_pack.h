@@ -25,6 +25,9 @@ namespace janecekvit::storage
 /// </summary>
 class parameter_pack
 {
+	template <class _Arg>
+	static constexpr bool _is_storable = !constraints::mutable_array<_Arg> && (std::derived_from<std::decay_t<_Arg>, parameter_pack> || std::is_copy_constructible_v<std::decay_t<_Arg>>);
+
 public:
 	using parameters = std::list<std::any>;
 
@@ -37,7 +40,7 @@ public:
 	parameter_pack& operator=(parameter_pack&&) = default;
 
 	template <class... _Args>
-		requires(!constraints::mutable_array<_Args> && ...)
+		requires(_is_storable<_Args> && ...)
 	constexpr parameter_pack(_Args&&... args)
 	{
 		_insert(std::forward<_Args>(args)...);
@@ -52,8 +55,15 @@ public:
 		if (_arguments.size() != sizeof...(_Args))
 			throw std::invalid_argument("Bad number of input arguments!");
 
-		auto position = _arguments.begin();
-		return _deserialize<_Args...>(position);
+		if constexpr (sizeof...(_Args) == 0)
+		{
+			return {};
+		}
+		else
+		{
+			auto position = _arguments.begin();
+			return _deserialize<_Args...>(position);
+		}
 	}
 
 	[[nodiscard]] size_t size() const noexcept

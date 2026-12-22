@@ -236,6 +236,14 @@ template <class _Wait>
 	return ::testing::AssertionSuccess();
 }
 
+struct lvalue_only_predicate
+{
+	bool operator()() &
+	{
+		return true;
+	}
+};
+
 class test_signal : public ::testing::Test
 {
 protected:
@@ -1085,6 +1093,13 @@ TEST_F(test_signal, signalize_and_reset_may_throw)
 	static_assert(!noexcept(std::declval<condition_signal&>().signalize()));
 	static_assert(!noexcept(std::declval<condition_signal&>().signalize_all()));
 	static_assert(!noexcept(std::declval<manual_signal&>().reset()));
+}
+
+TEST_F(test_signal, predicate_needs_only_call_through_lvalue)
+{
+	semaphore_signal signal;
+
+	ASSERT_TRUE(signal.wait_for(10s, lvalue_only_predicate{}));
 }
 
 } // namespace

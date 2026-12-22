@@ -693,9 +693,9 @@ private:
 /// </summary>
 /// <returns>The future of the result; its destructor does not wait for the task.</returns>
 template <details::lazy_or_running_task _Task>
-[[nodiscard]] std::future<details::task_result_t<_Task>> start(_Task awaited)
+[[nodiscard]] std::future<std::remove_cv_t<details::task_result_t<_Task>>> start(_Task awaited)
 {
-	std::promise<details::task_result_t<_Task>> result;
+	std::promise<std::remove_cv_t<details::task_result_t<_Task>>> result;
 	auto future = result.get_future();
 	details::complete_promise(std::move(awaited), std::move(result));
 	return future;
@@ -706,7 +706,7 @@ template <details::lazy_or_running_task _Task>
 /// </summary>
 /// <returns>The result of the task; an exception that left the task is rethrown.</returns>
 template <details::lazy_or_running_task _Task>
-details::task_result_t<_Task> sync_wait(_Task awaited)
+std::remove_cv_t<details::task_result_t<_Task>> sync_wait(_Task awaited)
 {
 	return start(std::move(awaited)).get();
 }

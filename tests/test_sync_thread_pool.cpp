@@ -120,6 +120,26 @@ private:
 	bool _released = false;
 };
 
+struct rvalue_only_task
+{
+	void operator()() &&
+	{
+	}
+};
+
+struct lvalue_only_task
+{
+	void operator()() &
+	{
+	}
+};
+
+template <class _Task>
+concept accepts_task = requires(sync_thread_pool& pool, _Task&& task) {
+	pool.add_task(std::forward<_Task>(task));
+	pool.add_waitable_task(std::forward<_Task>(task));
+};
+
 class test_sync_thread_pool : public ::testing::Test
 {
 };
@@ -437,6 +457,45 @@ TEST_F(test_sync_thread_pool, exception_from_copy_of_task_leaves_add_waitable_ta
 TEST_F(test_sync_thread_pool, add_workers_may_throw)
 {
 	static_assert(!noexcept(std::declval<exposed_pool&>()._add_workers(worker_count)));
+}
+
+TEST_F(test_sync_thread_pool, task_running_at_destruction_may_wait_for_task_it_queues)
+{
+	for (int round = 0; round < 10; round++)
+	{
+		auto pool = std::make_unique<sync_thread_pool>(2);
+		std::promise<std::shared_future<void>> destruction;
+		std::promise<void> started;
+		auto follow_up_finished = pool->add_waitable_task([&owner = *pool, &started, destroyed = destruction.get_future().share()]()
+			{
+				started.set_value();
+				std::ignore = destroyed.get().wait_for(50ms);
+				return finishes_in_time(owner.add_waitable_task([]()
+					{
+					}));
+			});
+		ASSERT_TRUE(finishes_in_time(started.get_future()));
+
+		std::promise<void> destroyed;
+		destruction.set_value(destroyed.get_future().share());
+		pool.reset();
+		destroyed.set_value();
+
+		ASSERT_TRUE(follow_up_finished.get());
+	}
+}
+
+TEST_F(test_sync_thread_pool, tasks_that_cannot_be_stored_or_called_are_rejected)
+{
+	const auto move_only = [owned = std::unique_ptr<int>()]()
+	{
+	};
+	using move_only_task = std::remove_const_t<decltype(move_only)>;
+
+	static_assert(accepts_task<move_only_task>);
+	static_assert(!accepts_task<move_only_task&>);
+	static_assert(!accepts_task<rvalue_only_task>);
+	static_assert(accepts_task<lvalue_only_task>);
 }
 
 } // namespace

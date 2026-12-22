@@ -1587,6 +1587,16 @@ TEST_F(test_async, run_with_pool_dropped_by_clear_does_not_call_function)
 
 #endif // defined(JANECEKVIT_HAS_JTHREAD)
 
+TEST_F(test_async, sync_wait_takes_task_of_constant_result)
+{
+	const auto answer = []() -> async::task<const int>
+	{
+		co_return 42;
+	};
+
+	ASSERT_EQ(async::sync_wait(answer()), 42);
+}
+
 #if defined(JANECEKVIT_TEST_TASK_OF_REFERENCE_IS_REJECTED)
 TEST_F(test_async, task_of_reference_is_rejected)
 {
