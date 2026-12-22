@@ -61,8 +61,8 @@ public:
 private:
 	struct null_literal
 	{
-		template <std::same_as<std::nullptr_t> _T>
-		operator _T() const noexcept;
+		template <std::same_as<std::nullptr_t> _Null>
+		operator _Null() const noexcept;
 	};
 
 	struct owned_resource

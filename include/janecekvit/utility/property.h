@@ -52,12 +52,12 @@ public:
 	~property() = default;
 
 	property& operator=(const property&)
-		requires public_access_v<_SetterAccess>
+		requires(public_access_v<_SetterAccess> && std::is_copy_assignable_v<_Resource>)
 	= default;
 
 private: // private setter
 	property& operator=(const property&)
-		requires(!public_access_v<_SetterAccess>)
+		requires(!public_access_v<_SetterAccess> && std::is_copy_assignable_v<_Resource>)
 	= default;
 
 public: // public setter

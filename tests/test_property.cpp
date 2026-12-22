@@ -965,6 +965,7 @@ TEST_F(test_property, operations_follow_resource)
 	static_assert(std::is_default_constructible_v<utility::property<const int>>);
 	static_assert(!std::is_move_constructible_v<utility::property<pinned>>);
 	static_assert(!std::is_move_assignable_v<utility::property<pinned>>);
+	static_assert(!std::is_copy_assignable_v<utility::property<std::unique_ptr<int>>>);
 	static_assert(!std::is_assignable_v<utility::property<std::unique_ptr<int>>&, std::unique_ptr<int>&>);
 	static_assert(std::is_assignable_v<utility::property<std::unique_ptr<int>>&, std::unique_ptr<int>>);
 }
