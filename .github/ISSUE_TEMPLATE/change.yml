@@ -1,0 +1,27 @@
+name: Defect or change
+description: Something the library does wrong, or a need it does not meet yet.
+body:
+  - type: markdown
+    attributes:
+      value: "A vulnerability does not belong here: report it privately, as SECURITY.md describes."
+  - type: textarea
+    id: need
+    attributes:
+      label: What is wrong or missing
+      description: What happens today, and what should happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: program
+    attributes:
+      label: Shortest program that shows it
+      render: cpp
+    validations:
+      required: false
+  - type: input
+    id: environment
+    attributes:
+      label: Version, compiler and language standard
+      placeholder: "v2.5.0, GCC 14, C++20"
+    validations:
+      required: false

@@ -1,5 +1,13 @@
 ﻿# C++ Utility Library
 
+[![Build and Test](https://github.com/janecekvit/framework/actions/workflows/cmake-multi-platform.yml/badge.svg?branch=master)](https://github.com/janecekvit/framework/actions/workflows/cmake-multi-platform.yml)
+[![Security](https://github.com/janecekvit/framework/actions/workflows/security.yml/badge.svg?branch=master)](https://github.com/janecekvit/framework/actions/workflows/security.yml)
+[![codecov](https://codecov.io/gh/janecekvit/framework/graph/badge.svg)](https://codecov.io/gh/janecekvit/framework)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/janecekvit/framework/badge)](https://scorecard.dev/viewer/?uri=github.com/janecekvit/framework)
+[![Latest release](https://img.shields.io/github/v/release/janecekvit/framework?sort=semver)](https://github.com/janecekvit/framework/releases/latest)
+[![C++20 | C++23](https://img.shields.io/badge/C%2B%2B-20%20%7C%2023-blue.svg)](#requirements)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Header-only C++ library of small building blocks: exceptions with formatted text and their place of throw, thread-safe containers, coroutine tasks and a thread pool, signals, tracing, properties, extension methods and resource wrappers.
 
 ## Table of Contents
@@ -22,6 +30,7 @@ Header-only C++ library of small building blocks: exceptions with formatted text
 - [Migrating from 2.2](#migrating-from-22)
 - [Migrating from 2.0](#migrating-from-20)
 - [Migrating from 1.x](#migrating-from-1x)
+- [Contributing](#contributing)
 - [License](#license)
 
 ## Requirements
@@ -561,6 +570,10 @@ Version 2.0 puts every header under `janecekvit/`: `synchronization/signal.h` be
 | `tracing/trace.h`: `trace_event`, `trace::create`, `event::priority` | `tracing/trace.h` | `trace::log` with a `tracing::level`; `event::line_level` |
 
 The installed package moves from `<prefix>/include/framework/` to `<prefix>/include/`, and `find_package(framework 1.x)` does not accept 2.0.
+
+## Contributing
+
+Defects and ideas go into an [issue](https://github.com/janecekvit/framework/issues), changes into a pull request as [CONTRIBUTING.md](CONTRIBUTING.md) describes. Report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 
 ## License
 
