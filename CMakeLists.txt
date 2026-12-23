@@ -134,7 +134,7 @@ if(PROJECT_IS_TOP_LEVEL)
 
         # Enable coverage for GCC
         if(CMAKE_CXX_COMPILER_ID MATCHES "GNU" AND ENABLE_COVERAGE)
-            add_compile_options(--coverage)
+            add_compile_options(--coverage -fprofile-update=atomic)
             add_link_options(--coverage)
             message(STATUS "Coverage enabled for GCC")
         endif()
