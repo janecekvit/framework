@@ -7,7 +7,7 @@
 
 ## Abandoned issues and pull requests
 
-Work made with an AI agent is welcome under the same rules as any other: its author understands it and answers questions about it. When a question of the maintainer stays without an answer for 14 days, the issue or the pull request gets the label `abandoned` and is closed, even when it is valid. An answer opens it again. The maintainer may still fix a valid defect from an abandoned issue.
+Work made with an AI agent is welcome under the same rules as any other: its author understands it and answers questions about it. An issue or a pull request that waits for its author carries the label `needs answer`, and a comment or a push removes it. After 14 days without either, it is closed with the label `abandoned`, even when it is valid. The maintainer opens it again once the author answers. The maintainer may still fix a valid defect from an abandoned issue.
 
 ## Merging
 
