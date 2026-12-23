@@ -1,0 +1,38 @@
+name: Abandoned
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: abandoned
+
+jobs:
+  close:
+    name: Close what waits for an answer too long
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      issues: write
+      pull-requests: write
+    steps:
+    - name: Close abandoned issues and pull requests
+      uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93 # v11.0.0
+      with:
+        days-before-stale: -1
+        days-before-close: 14
+        stale-issue-label: needs answer
+        stale-pr-label: needs answer
+        close-issue-label: abandoned
+        close-pr-label: abandoned
+        close-issue-message: >-
+          The question here got no answer for 14 days, so this issue is closed as abandoned.
+          That says nothing about whether the report is valid. Answer the question in a comment and it can be opened again.
+        close-pr-message: >-
+          The question here got no answer for 14 days, so this pull request is closed as abandoned.
+          That says nothing about whether the change is good. Answer the question in a comment and it can be opened again.

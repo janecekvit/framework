@@ -1,0 +1,47 @@
+name: Defect or change
+description: Something the library does wrong, or a need it does not meet yet.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A vulnerability does not belong here: report it privately, as SECURITY.md describes.
+
+        **Stay reachable.** Reports written with an AI agent are welcome, but somebody has to answer questions about them. An issue whose author does not answer within 14 days is closed as `abandoned`, even when the report is valid.
+  - type: textarea
+    id: need
+    attributes:
+      label: What is wrong or missing
+      description: What happens today, and what should happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: program
+    attributes:
+      label: Shortest program that shows it
+      render: cpp
+    validations:
+      required: false
+  - type: input
+    id: environment
+    attributes:
+      label: Version, compiler and language standard
+      placeholder: "v2.5.0, GCC 14, C++20"
+    validations:
+      required: false
+  - type: dropdown
+    id: origin
+    attributes:
+      label: Who found and wrote this
+      options:
+        - A person
+        - A person with the help of an AI agent, and the person checked it
+        - An AI agent on its own
+    validations:
+      required: true
+  - type: checkboxes
+    id: answers
+    attributes:
+      label: Follow-up
+      options:
+        - label: I will answer questions about this issue, and I know that it is closed as abandoned when I do not.
+          required: true

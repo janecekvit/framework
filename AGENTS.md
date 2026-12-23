@@ -139,6 +139,7 @@ out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1
   Repeat with `-std=c++23`.
 - CI runs the tests with GCC 14 (C++23 Debug) under AddressSanitizer with UndefinedBehaviorSanitizer (`-DENABLE_SANITIZERS=ON`) and under ThreadSanitizer (`-DENABLE_THREAD_SANITIZER=ON`); both options are for Linux and macOS. A report fails the test. Under WSL build and run the ThreadSanitizer variant through `setarch -R`, or it stops with `unexpected memory mapping`.
 - ThreadSanitizer does not see the reference count that libstdc++ keeps for an exception. It reports a race when one thread reads an exception (`what()`) and another thread, which still holds its `std::exception_ptr` (the task behind a `std::future`), releases it afterwards; that depends on timing, and `taskset -c 0` makes it likely. A test or an example reads an exception that came from another thread only after that thread has let go of it, as `examples/sync_thread_pool.cpp` does once its pool is gone.
+- CI measures the coverage of `include/janecekvit` with GCC 14 (`-DENABLE_COVERAGE=ON`, then `gcovr`) and sends it to Codecov, where it never fails a check (`codecov.yml`). A template that no test instantiates generates no code, so the report does not count it as uncovered.
 - Mutation testing runs on Linux with Clang and the [Mull](https://github.com/mull-project/mull) package for the same LLVM version. `-DENABLE_MUTATION_TESTING=ON` builds the tests with the Mull plugin, and `mull.yml` limits the mutants to `include/janecekvit`. Each mutant is one run of the whole test program, about 15 minutes in all on 20 workers:
 
   ```bash
@@ -167,7 +168,7 @@ out/build/cpp23-debug/bin/framework_tests.exe --gtest_brief=1
 ## Workflow
 
 - GitHub only: `github.com/janecekvit/framework`, GitHub Actions is the only CI. Track the work as a GitHub issue; the pull request closes it. The retired Azure DevOps repository (remote `ado` in older clones) gets no pushes and no PRs.
-- Actions in `.github/workflows` and googletest in `CMakeLists.txt` are pinned to a commit hash with the version in a trailing comment (`uses: actions/checkout@<hash> # v7.0.1`); change the hash and the comment together. The workflow token is read-only (`permissions: contents: read`).
+- Actions in `.github/workflows` and googletest in `CMakeLists.txt` are pinned to a commit hash with the version in a trailing comment (`uses: actions/checkout@<hash> # v7.0.1`); change the hash and the comment together. Dependabot proposes newer actions once a month, in one pull request; googletest is raised by hand. The workflow token is read-only (`permissions: contents: read`); a job that uploads results adds only the permission it needs.
 - Commit messages in English, imperative mood. Commits are signed. No `Co-Authored-By` trailer and no AI attribution in commits, PRs or issues.
 - Leave changes uncommitted for review unless asked to commit.
 - Git stores LF; the working copy is CRLF (`core.autocrlf=true`, `.clang-format` `LineEnding: CRLF`). Never mix line endings in one file.
